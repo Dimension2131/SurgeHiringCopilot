@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Secrets and local config (copy .env.example to .env and fill it in)
+.env
+.env.*
+!.env.example
+
+# Local database (the app creates data/app.db on first start)
+data/
+*.db
+*.db-wal
+*.db-shm
+
+tests/
+
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Archives
+*.zip

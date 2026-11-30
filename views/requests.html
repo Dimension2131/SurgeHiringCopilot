@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hiring requests - Surge Hiring Copilot</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/common.js" defer></script>
+  <script src="/js/requests.js" defer></script>
+</head>
+<body class="app-page">
+  <header class="topbar">
+    <p class="wordmark">surge <span class="product">Hiring Copilot</span></p>
+    <div class="who">
+      <a class="action-link" href="/app">Workspace</a>
+      <p class="who-text"><span id="user-name" class="who-name">Loading</span> <span id="user-role" class="who-role"></span></p>
+      <button type="button" id="signout" class="ghost">Sign out</button>
+    </div>
+  </header>
+
+  <main class="workspace wide">
+    <div class="page-heading">
+      <h1 id="page-title" tabindex="-1">Hiring requests</h1>
+      <button type="button" id="new-request" class="primary inline" hidden>New request</button>
+    </div>
+    <p id="page-lead" class="lead"></p>
+    <p id="page-error" class="error" role="alert" hidden></p>
+
+    <section id="list-view" aria-label="Hiring requests">
+      <p id="empty-state" class="empty" hidden></p>
+      <div class="table-wrap">
+        <table id="request-table" hidden>
+          <thead>
+            <tr>
+              <th scope="col">Reference</th>
+              <th scope="col">Job title</th>
+              <th scope="col">Job role</th>
+              <th scope="col" class="number">People</th>
+              <th scope="col" id="requester-heading">Requested by</th>
+              <th scope="col">Status</th>
+              <th scope="col">Last updated</th>
+            </tr>
+          </thead>
+          <tbody id="request-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="form-view" aria-label="Hiring request form" hidden>
+      <p><a id="form-back" class="action-link" href="#">Back to requests</a></p>
+      <h2 id="form-title"></h2>
+      <p id="form-intro" class="lead"></p>
+      <form id="request-form" novalidate>
+        <div class="field">
+          <label for="jobTitle">Job title</label>
+          <p id="jobTitle-hint" class="hint">The title shown on the job post, like Backend Developer.</p>
+          <input id="jobTitle" name="jobTitle" type="text" maxlength="80" required aria-describedby="jobTitle-hint jobTitle-error">
+          <p id="jobTitle-error" class="field-error" hidden></p>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="jobRoleId">Job role</label>
+            <select id="jobRoleId" name="jobRoleId" required aria-describedby="jobRoleId-error">
+              <option value="">Choose one</option>
+            </select>
+            <p id="jobRoleId-error" class="field-error" hidden></p>
+          </div>
+          <div class="field">
+            <label for="seniority">Seniority</label>
+            <select id="seniority" name="seniority" required aria-describedby="seniority-error">
+              <option value="">Choose one</option>
+              <option value="INTERN">Intern</option>
+              <option value="JUNIOR">Junior</option>
+              <option value="SENIOR">Senior</option>
+              <option value="LEAD">Lead</option>
+            </select>
+            <p id="seniority-error" class="field-error" hidden></p>
+          </div>
+        </div>
+        <div class="field">
+          <label for="team">Team or project</label>
+          <input id="team" name="team" type="text" maxlength="80" required aria-describedby="team-error">
+          <p id="team-error" class="field-error" hidden></p>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="positions">How many people?</label>
+            <input id="positions" name="positions" type="number" min="1" max="50" step="1" required aria-describedby="positions-error">
+            <p id="positions-error" class="field-error" hidden></p>
+          </div>
+          <div class="field">
+            <label for="targetStartDate">Target start date</label>
+            <input id="targetStartDate" name="targetStartDate" type="date" required aria-describedby="targetStartDate-error">
+            <p id="targetStartDate-error" class="field-error" hidden></p>
+          </div>
+        </div>
+        <div class="field">
+          <label for="reason">Why do you need this hire?</label>
+          <select id="reason" name="reason" required aria-describedby="reason-error">
+            <option value="">Choose one</option>
+            <option value="NEW_PROJECT">New project</option>
+            <option value="GROWTH">Team growth</option>
+            <option value="REPLACEMENT">Replacing someone</option>
+          </select>
+          <p id="reason-error" class="field-error" hidden></p>
+        </div>
+        <div class="field">
+          <label for="templateId">Interview template</label>
+          <p id="templateId-hint" class="hint">The interview phases candidates go through once they are shortlisted. Only templates that fit the job role and seniority above are listed.</p>
+          <select id="templateId" name="templateId" required aria-describedby="templateId-hint templateId-error">
+            <option value="">Choose one</option>
+          </select>
+          <p id="templateId-error" class="field-error" hidden></p>
+          <ol id="template-preview" class="phase-list" hidden></ol>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="location">Work location</label>
+            <p id="location-hint" class="hint">The city or office where the person will work, like Colombo.</p>
+            <input id="location" name="location" type="text" maxlength="80" required aria-describedby="location-hint location-error">
+            <p id="location-error" class="field-error" hidden></p>
+          </div>
+          <div class="field">
+            <label for="workArrangement">Work arrangement</label>
+            <p id="workArrangement-hint" class="hint">Where the day-to-day work happens.</p>
+            <select id="workArrangement" name="workArrangement" required aria-describedby="workArrangement-hint workArrangement-error">
+              <option value="">Choose one</option>
+              <option value="ON_SITE">On-site</option>
+              <option value="HYBRID">Hybrid</option>
+              <option value="REMOTE">Remote</option>
+            </select>
+            <p id="workArrangement-error" class="field-error" hidden></p>
+          </div>
+        </div>
+        <div class="field">
+          <label for="jobDescription">Draft job description</label>
+          <p id="jobDescription-hint" class="hint">Describe the role, the main responsibilities and the skills you need. HR will review and polish it, and your original draft is always kept.</p>
+          <textarea id="jobDescription" name="jobDescription" maxlength="4000" required aria-describedby="jobDescription-hint jobDescription-error"></textarea>
+          <p id="jobDescription-error" class="field-error" hidden></p>
+        </div>
+        <div class="field" id="comment-field" hidden>
+          <label for="comment">Note to HR (optional)</label>
+          <textarea id="comment" name="comment" class="short" maxlength="500" aria-describedby="comment-error"></textarea>
+          <p id="comment-error" class="field-error" hidden></p>
+        </div>
+        <p id="form-error" class="error" role="alert" hidden></p>
+        <div class="button-row">
+          <button type="submit" id="form-submit" class="primary inline">Submit request</button>
+          <button type="button" id="form-cancel" class="ghost">Cancel</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="detail-view" aria-label="Hiring request details" hidden>
+      <p><a class="action-link" href="#">Back to requests</a></p>
+      <div class="detail-heading">
+        <h2 id="detail-title"></h2>
+        <span id="detail-status" class="badge"></span>
+      </div>
+      <dl id="detail-facts" class="facts"></dl>
+
+      <div id="detail-actions" class="button-row" hidden>
+        <button type="button" id="edit-request" class="ghost">Edit request</button>
+      </div>
+
+      <h3>Job description</h3>
+      <p id="description-note" class="hint" hidden></p>
+      <pre id="detail-description" class="description"></pre>
+      <details id="original-draft" hidden>
+        <summary>See the Project Leader's original draft</summary>
+        <pre id="detail-original" class="description"></pre>
+      </details>
+
+      <h3>Interview phases</h3>
+      <p id="detail-template-note" class="hint"></p>
+      <ol id="detail-phases" class="phase-list"></ol>
+
+      <form id="description-form" class="panel-box" novalidate hidden>
+        <h3>Edit the job description</h3>
+        <div class="field">
+          <label for="description-text">Job description</label>
+          <textarea id="description-text" name="jobDescription" maxlength="4000" aria-describedby="description-text-error"></textarea>
+          <p id="description-text-error" class="field-error" hidden></p>
+        </div>
+        <div class="field">
+          <label for="description-comment">Note about your changes (optional)</label>
+          <textarea id="description-comment" name="comment" class="short" maxlength="500" aria-describedby="description-comment-error"></textarea>
+          <p id="description-comment-error" class="field-error" hidden></p>
+        </div>
+        <p id="description-error" class="error" role="alert" hidden></p>
+        <button type="submit" class="primary inline">Save job description</button>
+      </form>
+
+      <form id="status-form" class="panel-box" novalidate hidden>
+        <h3>Decision</h3>
+        <div class="field">
+          <label for="status-select">Move this request to</label>
+          <select id="status-select" name="status" aria-describedby="status-error"></select>
+          <p id="status-error" class="field-error" hidden></p>
+        </div>
+        <div class="field">
+          <label for="status-comment" id="status-comment-label">Note (optional)</label>
+          <textarea id="status-comment" name="comment" class="short" maxlength="500" aria-describedby="status-comment-error"></textarea>
+          <p id="status-comment-error" class="field-error" hidden></p>
+        </div>
+        <p id="status-form-error" class="error" role="alert" hidden></p>
+        <button type="submit" class="primary inline">Update status</button>
+      </form>
+
+      <h3>History</h3>
+      <ol id="detail-history" class="history"></ol>
+    </section>
+  </main>
+</body>
+</html>

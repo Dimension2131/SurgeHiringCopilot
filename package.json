@@ -1,0 +1,22 @@
+{
+  "name": "surge-hiring-copilot",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Surge Hiring Copilot - login portal (Node.js, Express, SQLite)",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --env-file=.env src/server.js",
+    "dev": "node --watch --env-file=.env src/server.js",
+    "users": "node --env-file=.env scripts/ManageUsers.js list",
+    "set-role": "node --env-file=.env scripts/ManageUsers.js set-role",
+    "create-user": "node --env-file=.env scripts/ManageUsers.js create-user",
+    "reset-password": "node --env-file=.env scripts/ManageUsers.js reset-password",
+    "set-profile": "node --env-file=.env scripts/ManageUsers.js set-profile"
+  },
+  "dependencies": {
+    "express": "5.3.0",
+    "express-rate-limit": "8.7.5",
+    "express-session": "1.19.0",
+    "helmet": "8.3.0"
+  }
+}

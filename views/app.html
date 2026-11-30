@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workspace - Surge Hiring Copilot</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/common.js" defer></script>
+  <script src="/js/app.js" defer></script>
+</head>
+<body class="app-page">
+  <header class="topbar">
+    <p class="wordmark">surge <span class="product">Hiring Copilot</span></p>
+    <div class="who">
+      <p class="who-text"><span id="user-name" class="who-name">Loading</span> <span id="user-role" class="who-role"></span></p>
+      <button type="button" id="signout" class="ghost">Sign out</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <h1 id="welcome">Just a moment</h1>
+    <p id="role-summary" class="lead"></p>
+    <p><a id="requests-link" class="action-link" href="/requests" hidden>Go to hiring requests</a></p>
+    <p><a id="job-roles-link" class="action-link" href="/job-roles" hidden>Manage job roles</a></p>
+    <div class="placeholder">
+      <p id="placeholder-text">Loading your account...</p>
+    </div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Job roles - Surge Hiring Copilot</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/common.js" defer></script>
+  <script src="/js/job-roles.js" defer></script>
+</head>
+<body class="app-page">
+  <header class="topbar">
+    <p class="wordmark">surge <span class="product">Hiring Copilot</span></p>
+    <div class="who">
+      <a class="action-link" href="/app">Workspace</a>
+      <p class="who-text"><span id="user-name" class="who-name">Loading</span> <span id="user-role" class="who-role"></span></p>
+      <button type="button" id="signout" class="ghost">Sign out</button>
+    </div>
+  </header>
+
+  <main class="workspace wide">
+    <h1 id="page-title" tabindex="-1">Job roles</h1>
+    <p class="lead">The kinds of work people are hired for, like Software Engineering or UI/UX Design. Project Leaders pick one when they ask for a hire. Add a new one here, or hide one you no longer use. Hiding it keeps existing requests working.</p>
+    <p id="page-error" class="error" role="alert" hidden></p>
+
+    <form id="job-role-form" class="panel-box" novalidate>
+      <h2>Add a job role</h2>
+      <div class="field">
+        <label for="name">Job role name</label>
+        <input id="name" name="name" type="text" maxlength="60" required aria-describedby="name-error">
+        <p id="name-error" class="field-error" hidden></p>
+      </div>
+      <button type="submit" id="add-button" class="primary inline">Add job role</button>
+    </form>
+
+    <div class="table-wrap">
+      <table id="job-role-table">
+        <thead>
+          <tr>
+            <th scope="col">Job role</th>
+            <th scope="col">Shown in the form</th>
+            <th scope="col"><span class="visually-hidden">Action</span></th>
+          </tr>
+        </thead>
+        <tbody id="job-role-rows"></tbody>
+      </table>
+    </div>
+  </main>
+</body>
+</html>
