@@ -64,5 +64,28 @@ window.Surge = (function CreateSurgeHelpers() {
     });
   }
 
-  return { SendJson, PostJson, GetJson, ShowText, HideText, SetUpPasswordToggle };
+  // Makes the Enter key move to the next box in a form (username, then password, and so on) instead of
+  // sending the form half-filled. On the last box Enter is left alone, so the browser presses the form's
+  // submit button as usual. Boxes for longer text (textareas) keep Enter for new lines, drop-down lists and
+  // buttons keep their own behaviour, and hidden or disabled boxes are skipped. Enter during text
+  // composition (for example typing Japanese or Chinese) is ignored, because there it confirms a word.
+  function SetUpEnterToAdvance(form) {
+    form.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.isComposing || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) {
+        return;
+      }
+      if (!(event.target instanceof HTMLInputElement)) {
+        return;
+      }
+      const boxes = Array.from(form.querySelectorAll('input, select, textarea'))
+        .filter((box) => !box.disabled && box.type !== 'hidden' && box.offsetParent !== null);
+      const nextBox = boxes[boxes.indexOf(event.target) + 1];
+      if (nextBox) {
+        event.preventDefault();
+        nextBox.focus();
+      }
+    });
+  }
+
+  return { SendJson, PostJson, GetJson, ShowText, HideText, SetUpPasswordToggle, SetUpEnterToAdvance };
 })();

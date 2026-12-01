@@ -9,6 +9,12 @@ const { CanManageJobRoles } = require('../config/JobRolePermissions');
 
 const SessionCookieName = 'surge.sid';
 
+// The one message shown whenever a sign-in does not work, whether the username does not exist, the password
+// is wrong, or the details are in a shape that could never be valid. Using the same words for every failure
+// means the answer never reveals which part was wrong, and the sign-in page shows exactly this text, so the
+// wording only has to be changed here.
+const SignInFailedMessage = "Username OR password is Incorrect. Please check them and try again.";
+
 // Waits for the given number of milliseconds. After a failed sign-in I pause briefly before answering,
 // which slows down anyone trying passwords one after another without bothering a person who just made a typo.
 function PauseForMilliseconds(milliseconds) {
@@ -78,14 +84,14 @@ function CreateAuthRouter({ accounts, config, logger }) {
     const body = req.body || {};
     const username = NormalizeUsername(body.username);
     if (!username || !IsLoginPassword(body.password)) {
-      return res.status(400).json({ error: 'Please enter both your username and password.' });
+      return res.status(400).json({ error: SignInFailedMessage });
     }
 
     const user = await accounts.Authenticate(username, body.password);
     if (!user) {
       logger.LogWarn('Sign-in failed for "' + username + '" from ' + req.ip);
       await PauseForMilliseconds(config.failureDelayMs);
-      return res.status(401).json({ error: "That username and password don't match. Please check them and try again." });
+      return res.status(401).json({ error: SignInFailedMessage });
     }
 
     await RegenerateSession(req);

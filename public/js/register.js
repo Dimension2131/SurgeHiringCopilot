@@ -30,6 +30,7 @@
   };
 
   Surge.SetUpPasswordToggle(document.getElementById('toggle-password'), [inputs.password, inputs.confirm]);
+  Surge.SetUpEnterToAdvance(form);
 
   // Ticks off each line of the checklist that the current password already satisfies, and updates the
   // hidden text for screen readers. This is what tells the person exactly what is still missing, instead

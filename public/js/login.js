@@ -11,9 +11,16 @@
   const notice = document.getElementById('notice');
 
   Surge.SetUpPasswordToggle(document.getElementById('toggle-password'), [passwordInput]);
+  Surge.SetUpEnterToAdvance(form);
 
   if (new URLSearchParams(window.location.search).get('registered') === '1') {
     Surge.ShowText(notice, 'Your account is ready. Sign in to get started.');
+  }
+
+  // Picks the message to show for a failed request: the server's own wording when it sent one (so the text
+  // for a wrong sign-in is written in one place, in AuthRoutes.js), or the built-in fallback when it did not.
+  function ChooseServerMessage(result, fallbackMessage) {
+    return result.data && typeof result.data.error === 'string' && result.data.error ? result.data.error : fallbackMessage;
   }
 
   // Shows an error above the button, clears the password box and puts the cursor back in it, so the
@@ -26,8 +33,8 @@
 
   // Runs when the form is submitted: checks both boxes are filled, sends the details to the server and
   // either moves on to the workspace or shows a friendly error. The button is disabled while waiting so
-  // a double click cannot send the request twice. The wording for wrong details is deliberately vague
-  // about which part was wrong, to match the server and not help anyone guess usernames.
+  // a double click cannot send the request twice. The wording for wrong details comes from the server and
+  // is deliberately vague about which part was wrong, so it cannot help anyone guess usernames.
   async function SubmitLogin(event) {
     event.preventDefault();
     Surge.HideText(errorBox);
@@ -49,9 +56,9 @@
         return;
       }
       if (result.status === 429) {
-        ShowError('Too many unsuccessful attempts. Please wait a few minutes before trying again.');
+        ShowError(ChooseServerMessage(result, 'Too many unsuccessful attempts. Please wait a few minutes before trying again.'));
       } else if (result.status === 400 || result.status === 401) {
-        ShowError("That username and password don't match. Please check them and try again.");
+        ShowError(ChooseServerMessage(result, "That username and password don't match. Please check them and try again."));
       } else {
         ShowError('Something went wrong on our side. Please try again in a moment.');
       }

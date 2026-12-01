@@ -558,6 +558,7 @@
   document.getElementById('jobRoleId').addEventListener('change', () => ShowMatchingTemplates());
   document.getElementById('seniority').addEventListener('change', () => ShowMatchingTemplates());
   document.getElementById('signout').addEventListener('click', SignOut);
+  Surge.SetUpEnterToAdvance(requestForm);
   requestForm.addEventListener('submit', SubmitRequestForm);
   descriptionForm.addEventListener('submit', SubmitDescriptionForm);
   statusForm.addEventListener('submit', SubmitStatusForm);
