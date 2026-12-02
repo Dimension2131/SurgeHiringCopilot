@@ -51,7 +51,7 @@
       <p><a id="form-back" class="action-link" href="#">Back to requests</a></p>
       <h2 id="form-title"></h2>
       <p id="form-intro" class="lead"></p>
-      <form id="request-form" novalidate>
+      <form id="request-form" novalidate autocomplete="off">
         <div class="field">
           <label for="jobTitle">Job title</label>
           <p id="jobTitle-hint" class="hint">The title shown on the job post, like Backend Developer.</p>
@@ -176,7 +176,7 @@
       <p id="detail-template-note" class="hint"></p>
       <ol id="detail-phases" class="phase-list"></ol>
 
-      <form id="description-form" class="panel-box" novalidate hidden>
+      <form id="description-form" class="panel-box" novalidate hidden autocomplete="off">
         <h3>Edit the job description</h3>
         <div class="field">
           <label for="description-text">Job description</label>
@@ -192,7 +192,7 @@
         <button type="submit" class="primary inline">Save job description</button>
       </form>
 
-      <form id="status-form" class="panel-box" novalidate hidden>
+      <form id="status-form" class="panel-box" novalidate hidden autocomplete="off">
         <h3>Decision</h3>
         <div class="field">
           <label for="status-select">Move this request to</label>

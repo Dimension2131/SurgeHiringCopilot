@@ -3,6 +3,8 @@
 // Wires up the workspace page: it shows who is signed in and handles the Sign out button.
 // It runs as soon as the page loads.
 (function SetUpWorkspacePage() {
+  Surge.SetUpBackButtonProtection({ signedInPage: true });
+
   // One plain sentence per role describing what that role will do once the workspace is built.
   const RoleSummaries = {
     IT_ADMIN: 'You manage accounts and roles.',

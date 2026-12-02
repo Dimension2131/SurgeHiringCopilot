@@ -90,17 +90,19 @@ function RequireSignedInPage(req, res, next) {
   return next();
 }
 
-// Builds a guard for a page that only some roles may open. Nobody signed in goes back to the sign-in page,
-// and someone signed in with the wrong role goes back to their workspace. "isAllowed" is a function that
-// takes a role and says yes or no, so the rule itself stays in the permissions file.
-function CreateRolePageGuard(isAllowed) {
+// Builds a guard for a page that only some roles may open. Nobody signed in goes back to the sign-in page.
+// Someone signed in with the wrong role gets a "no access" page (status 403) that warns them and returns
+// them to their workspace after 3 seconds, so a typed or bookmarked link to a page above their role never
+// shows anything. "isAllowed" is a function that takes a role and says yes or no, so the rule itself stays in
+// the permissions file, and "noAccessPage" is the file to show when the answer is no.
+function CreateRolePageGuard(isAllowed, noAccessPage) {
   // The guard itself.
   return function RolePageGuard(req, res, next) {
     if (!req.currentUser) {
       return res.redirect('/');
     }
     if (!isAllowed(req.currentUser.role)) {
-      return res.redirect('/app');
+      return res.status(403).sendFile(noAccessPage);
     }
     return next();
   };

@@ -6,7 +6,7 @@ const { promisify } = require('util');
 const scrypt = promisify(crypto.scrypt);
 
 // The settings for scrypt, the hashing method I use. It is built into Node, so there is nothing extra to
-// install, which makes mass password guessing expensive.
+// install, and it is deliberately slow and memory-hungry, which makes mass password guessing expensive.
 const Parameters = { N: 16384, r: 8, p: 1, keyLength: 64, maxmem: 64 * 1024 * 1024 };
 
 // Turns a password into a hash that is safe to store. I add a fresh random "salt" each time, so two

@@ -21,16 +21,19 @@ const { CanManageJobRoles } = require('./config/JobRolePermissions');
 
 const PublicDirectory = path.resolve(__dirname, '..', 'public');
 const ViewsDirectory = path.resolve(__dirname, '..', 'views');
+const NoAccessPage = path.join(ViewsDirectory, 'no-access.html');
 
-// Builds a handler that serves one of the public pages (sign in or sign up). Someone who is already
-// signed in has no reason to see those pages, so they are sent straight to the workspace instead.
+// Builds a handler that serves one of the pages that need no sign-in (sign in or sign up). Someone who is
+// already signed in has no reason to see those pages, so they are sent straight to the workspace instead.
+// Like every page in this app, they live in the views folder and are only served through a route like this,
+// so no page can be opened by typing its file name.
 function ServePublicPage(fileName) {
   // The handler itself.
   return function PublicPage(req, res) {
     if (req.currentUser) {
       return res.redirect('/app');
     }
-    return res.sendFile(path.join(PublicDirectory, fileName));
+    return res.sendFile(path.join(ViewsDirectory, fileName));
   };
 }
 
@@ -124,8 +127,11 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
     );
   }
 
-  app.get('/', ServePublicPage('index.html'));
-  app.get('/register', ServePublicPage('register.html'));
+  app.get('/', Middleware.DisableCaching, ServePublicPage('index.html'));
+  app.get('/register', Middleware.DisableCaching, ServePublicPage('register.html'));
+  app.get('/no-access', Middleware.DisableCaching, Middleware.RequireSignedInPage, (req, res) => {
+    res.status(403).sendFile(NoAccessPage);
+  });
   app.get('/app', Middleware.DisableCaching, Middleware.RequireSignedInPage, (req, res) => {
     res.sendFile(path.join(ViewsDirectory, 'app.html'));
   });
@@ -133,14 +139,14 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
   app.get(
     '/requests',
     Middleware.DisableCaching,
-    Middleware.CreateRolePageGuard(CanUseRequestsPage),
+    Middleware.CreateRolePageGuard(CanUseRequestsPage, NoAccessPage),
     (req, res) => res.sendFile(path.join(ViewsDirectory, 'requests.html'))
   );
 
   app.get(
     '/job-roles',
     Middleware.DisableCaching,
-    Middleware.CreateRolePageGuard(CanManageJobRoles),
+    Middleware.CreateRolePageGuard(CanManageJobRoles, NoAccessPage),
     (req, res) => res.sendFile(path.join(ViewsDirectory, 'job-roles.html'))
   );
 

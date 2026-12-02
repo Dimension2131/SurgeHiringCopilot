@@ -31,6 +31,7 @@
 
   Surge.SetUpPasswordToggle(document.getElementById('toggle-password'), [inputs.password, inputs.confirm]);
   Surge.SetUpEnterToAdvance(form);
+  Surge.SetUpBackButtonProtection({ signedInPage: false });
 
   // Ticks off each line of the checklist that the current password already satisfies, and updates the
   // hidden text for screen readers. This is what tells the person exactly what is still missing, instead
@@ -108,6 +109,7 @@
         password: inputs.password.value,
       });
       if (result.status === 201) {
+        form.reset();
         window.location.assign('/?registered=1');
         return;
       }

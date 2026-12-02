@@ -12,6 +12,7 @@
 
   Surge.SetUpPasswordToggle(document.getElementById('toggle-password'), [passwordInput]);
   Surge.SetUpEnterToAdvance(form);
+  Surge.SetUpBackButtonProtection({ signedInPage: false });
 
   if (new URLSearchParams(window.location.search).get('registered') === '1') {
     Surge.ShowText(notice, 'Your account is ready. Sign in to get started.');
@@ -52,6 +53,7 @@
     try {
       const result = await Surge.PostJson('/api/auth/login', { username, password });
       if (result.status === 200) {
+        form.reset();
         window.location.assign('/app');
         return;
       }

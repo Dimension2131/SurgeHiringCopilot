@@ -15,6 +15,8 @@
   const descriptionForm = document.getElementById('description-form');
   const statusForm = document.getElementById('status-form');
 
+  Surge.SetUpBackButtonProtection({ signedInPage: true });
+
   let signedInUser = null;
   let interviewTemplates = null;
   let jobRoles = null;
@@ -244,7 +246,7 @@
 
     const result = await Surge.GetJson('/api/requests');
     if (result.status === 403) {
-      window.location.replace('/app');
+      window.location.replace('/no-access');
       return;
     }
     if (result.status !== 200) {
@@ -485,6 +487,12 @@
   // history entry and the "original draft" section all appear.
   async function SubmitDescriptionForm(event) {
     event.preventDefault();
+    await Surge.RunWithButtonDisabled(event.submitter, SendDescriptionEdit);
+  }
+
+  // Does the actual work of sending HR's job description edit. It is separate from SubmitDescriptionForm so
+  // the button can be switched off while this runs, which stops a double click sending the edit twice.
+  async function SendDescriptionEdit() {
     ClearFormErrors(['description-text', 'description-comment'], 'description-error');
     const idFor = (name) => (name === 'jobDescription' ? 'description-text' : 'description-comment');
     const result = await Surge.SendJson('PATCH', '/api/requests/' + openRequest.request.id + '/job-description', {
@@ -504,6 +512,12 @@
   // status and the history. If someone else got there first, the server's message explains.
   async function SubmitStatusForm(event) {
     event.preventDefault();
+    await Surge.RunWithButtonDisabled(event.submitter, SendStatusChange);
+  }
+
+  // Does the actual work of sending HR's decision. It is separate from SubmitStatusForm so the button can be
+  // switched off while this runs, which stops a double click sending the decision twice.
+  async function SendStatusChange() {
     ClearFormErrors(['status', 'status-comment'], 'status-form-error');
     const idFor = (name) => (name === 'comment' ? 'status-comment' : 'status');
     const result = await Surge.PostJson('/api/requests/' + openRequest.request.id + '/status', {

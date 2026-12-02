@@ -4,6 +4,28 @@
 // Everything the server sends is put on the page with textContent, never innerHTML, so text coming
 // from the server can never be run as code (that would be a cross-site scripting hole).
 window.Surge = (function CreateSurgeHelpers() {
+  // The sign-in and sign-up requests are the only ones where a 401 is an ordinary answer ("wrong details"),
+  // so they must not trigger the automatic return to the sign-in page described below.
+  const EndpointsWhereUnauthorisedIsNormal = ['/api/auth/login', '/api/auth/register'];
+
+  // Sends the person back to the sign-in page when the server says they are no longer signed in (for example
+  // the session timed out while the page was open). Doing it here, for every request, means no page can forget
+  // to handle an expired session.
+  function ReturnToSignInIfSignedOut(url, response) {
+    if (response.status === 401 && !EndpointsWhereUnauthorisedIsNormal.some((endpoint) => url.startsWith(endpoint))) {
+      window.location.replace('/');
+    }
+  }
+
+  // Says whether the browser has just brought this page back from its history (the Back or Forward button)
+  // instead of loading it fresh. Browsers can restore a page exactly as it was left, including typed text, so
+  // pages use this to wipe what a previous visitor typed. I check both signs: "persisted" (restored from
+  // memory) and a navigation type of back_forward (reloaded from history).
+  function WasRevisited(event) {
+    const navigation = window.performance.getEntriesByType('navigation')[0];
+    return Boolean(event.persisted || (navigation && navigation.type === 'back_forward'));
+  }
+
   // Sends a JSON request (POST, PATCH...) to the server and gives back the status code plus the JSON reply.
   // It adds the headers the server's request guard requires. If the reply is not JSON I return null
   // for the data instead of crashing, so the page can still show a sensible message.
@@ -14,6 +36,7 @@ window.Surge = (function CreateSurgeHelpers() {
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'SurgeApp' },
       body: JSON.stringify(payload || {}),
     });
+    ReturnToSignInIfSignedOut(url, response);
     let data = null;
     try {
       data = await response.json();
@@ -32,6 +55,7 @@ window.Surge = (function CreateSurgeHelpers() {
   // data if the reply was not JSON). Reading data needs no special headers.
   async function GetJson(url) {
     const response = await fetch(url, { credentials: 'same-origin' });
+    ReturnToSignInIfSignedOut(url, response);
     let data = null;
     try {
       data = await response.json();
@@ -62,6 +86,46 @@ window.Surge = (function CreateSurgeHelpers() {
       toggleButton.setAttribute('aria-pressed', String(show));
       toggleButton.textContent = show ? 'Hide' : 'Show';
     });
+    // If the page comes back from history, the password must be hidden again, not left on show.
+    window.addEventListener('pageshow', (event) => {
+      if (WasRevisited(event)) {
+        inputs.forEach((input) => { input.type = 'password'; });
+        toggleButton.setAttribute('aria-pressed', 'false');
+        toggleButton.textContent = 'Show';
+      }
+    });
+  }
+
+  // Protects a page against the Back and Forward buttons. When the page is brought back from history it clears
+  // every form (so nothing typed earlier, especially a password, is still showing), and on a page for
+  // signed-in people it checks the session straight away, so someone who signed out cannot keep reading the
+  // page by pressing Back (the check sends them to the sign-in page if they are signed out).
+  function SetUpBackButtonProtection(options) {
+    window.addEventListener('pageshow', (event) => {
+      if (!WasRevisited(event)) {
+        return;
+      }
+      document.querySelectorAll('form').forEach((form) => form.reset());
+      if (options && options.signedInPage) {
+        GetJson('/api/auth/me').catch(() => {});
+      }
+    });
+  }
+
+  // Runs a piece of work while a button is switched off, then switches it back on. It stops a double click from
+  // sending the same change twice. If there is no button (for example an older browser that does not say which
+  // button submitted a form) the work simply runs.
+  async function RunWithButtonDisabled(button, work) {
+    if (button) {
+      button.disabled = true;
+    }
+    try {
+      await work();
+    } finally {
+      if (button) {
+        button.disabled = false;
+      }
+    }
   }
 
   // Makes the Enter key move to the next box in a form (username, then password, and so on) instead of
@@ -87,5 +151,8 @@ window.Surge = (function CreateSurgeHelpers() {
     });
   }
 
-  return { SendJson, PostJson, GetJson, ShowText, HideText, SetUpPasswordToggle, SetUpEnterToAdvance };
+  return {
+    SendJson, PostJson, GetJson, ShowText, HideText, SetUpPasswordToggle, SetUpEnterToAdvance,
+    SetUpBackButtonProtection, RunWithButtonDisabled,
+  };
 })();

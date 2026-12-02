@@ -9,6 +9,8 @@
   const nameError = document.getElementById('name-error');
   const addButton = document.getElementById('add-button');
 
+  Surge.SetUpBackButtonProtection({ signedInPage: true });
+
   // Creates an element with a CSS class and some text. Text goes in with textContent (never innerHTML), so
   // anything a person typed is shown as plain text and can never run as code.
   function CreateElement(tag, className, text) {
@@ -41,7 +43,7 @@
     Surge.HideText(pageError);
     const result = await Surge.GetJson('/api/job-roles/manage');
     if (result.status === 403) {
-      window.location.replace('/app');
+      window.location.replace('/no-access');
       return;
     }
     if (result.status !== 200) {
@@ -67,7 +69,7 @@
       const actionCell = document.createElement('td');
       const button = CreateElement('button', 'ghost small', jobRole.isActive ? 'Hide' : 'Show again');
       button.type = 'button';
-      button.addEventListener('click', () => ToggleJobRole(jobRole));
+      button.addEventListener('click', () => Surge.RunWithButtonDisabled(button, () => ToggleJobRole(jobRole)));
       actionCell.appendChild(button);
       row.appendChild(actionCell);
       rows.appendChild(row);

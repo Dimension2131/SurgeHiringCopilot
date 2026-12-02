@@ -15,6 +15,13 @@ const SessionCookieName = 'surge.sid';
 // wording only has to be changed here.
 const SignInFailedMessage = "Username OR password is Incorrect. Please check them and try again.";
 
+// Hides most of a username before it goes into the log: it keeps the first two characters and replaces the
+// rest with stars. A failed sign-in is logged so I can spot someone guessing, but people sometimes type their
+// password into the username box by mistake, and a password must never end up in a log file.
+function MaskUsername(username) {
+  return username.slice(0, 2) + '*'.repeat(Math.max(username.length - 2, 1));
+}
+
 // Waits for the given number of milliseconds. After a failed sign-in I pause briefly before answering,
 // which slows down anyone trying passwords one after another without bothering a person who just made a typo.
 function PauseForMilliseconds(milliseconds) {
@@ -89,7 +96,7 @@ function CreateAuthRouter({ accounts, config, logger }) {
 
     const user = await accounts.Authenticate(username, body.password);
     if (!user) {
-      logger.LogWarn('Sign-in failed for "' + username + '" from ' + req.ip);
+      logger.LogWarn('Sign-in failed for "' + MaskUsername(username) + '" from ' + req.ip);
       await PauseForMilliseconds(config.failureDelayMs);
       return res.status(401).json({ error: SignInFailedMessage });
     }
