@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Hiring requests - Surge Hiring Copilot</title>
+  <title>Job requisitions - Surge Hiring Copilot</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/css/site.css">
   <script src="/js/common.js" defer></script>
@@ -21,13 +21,13 @@
 
   <main class="workspace wide">
     <div class="page-heading">
-      <h1 id="page-title" tabindex="-1">Hiring requests</h1>
-      <button type="button" id="new-request" class="primary inline" hidden>New request</button>
+      <h1 id="page-title" tabindex="-1">Job requisitions</h1>
+      <button type="button" id="new-request" class="primary inline" hidden>New job requisition</button>
     </div>
     <p id="page-lead" class="lead"></p>
     <p id="page-error" class="error" role="alert" hidden></p>
 
-    <section id="list-view" aria-label="Hiring requests">
+    <section id="list-view" aria-label="Job requisitions">
       <p id="empty-state" class="empty" hidden></p>
       <div class="table-wrap">
         <table id="request-table" hidden>
@@ -47,8 +47,8 @@
       </div>
     </section>
 
-    <section id="form-view" aria-label="Hiring request form" hidden>
-      <p><a id="form-back" class="action-link" href="#">Back to requests</a></p>
+    <section id="form-view" aria-label="Job requisition form" hidden>
+      <p><a id="form-back" class="action-link" href="#">Back to job requisitions</a></p>
       <h2 id="form-title"></h2>
       <p id="form-intro" class="lead"></p>
       <form id="request-form" novalidate autocomplete="off">
@@ -146,14 +146,14 @@
         </div>
         <p id="form-error" class="error" role="alert" hidden></p>
         <div class="button-row">
-          <button type="submit" id="form-submit" class="primary inline">Submit request</button>
+          <button type="submit" id="form-submit" class="primary inline">Submit job requisition</button>
           <button type="button" id="form-cancel" class="ghost">Cancel</button>
         </div>
       </form>
     </section>
 
-    <section id="detail-view" aria-label="Hiring request details" hidden>
-      <p><a class="action-link" href="#">Back to requests</a></p>
+    <section id="detail-view" aria-label="Job requisition details" hidden>
+      <p><a class="action-link" href="#">Back to job requisitions</a></p>
       <div class="detail-heading">
         <h2 id="detail-title"></h2>
         <span id="detail-status" class="badge"></span>
@@ -161,7 +161,7 @@
       <dl id="detail-facts" class="facts"></dl>
 
       <div id="detail-actions" class="button-row" hidden>
-        <button type="button" id="edit-request" class="ghost">Edit request</button>
+        <button type="button" id="edit-request" class="ghost">Edit job requisition</button>
       </div>
 
       <h3>Job description</h3>
@@ -176,36 +176,32 @@
       <p id="detail-template-note" class="hint"></p>
       <ol id="detail-phases" class="phase-list"></ol>
 
-      <form id="description-form" class="panel-box" novalidate hidden autocomplete="off">
-        <h3>Edit the job description</h3>
+      <form id="review-form" class="panel-box" novalidate hidden autocomplete="off">
+        <h3>HR review</h3>
+        <p class="hint">HR doesn't approve, decline or edit the job description. Send it back if the Project Leader needs to add something, or move it on to requirements analysis.</p>
         <div class="field">
-          <label for="description-text">Job description</label>
-          <textarea id="description-text" name="jobDescription" maxlength="4000" aria-describedby="description-text-error"></textarea>
-          <p id="description-text-error" class="field-error" hidden></p>
+          <label for="review-comment">Note to the Project Leader (required to send back, optional to proceed)</label>
+          <textarea id="review-comment" name="comment" class="short" maxlength="500" aria-describedby="review-comment-error"></textarea>
+          <p id="review-comment-error" class="field-error" hidden></p>
         </div>
-        <div class="field">
-          <label for="description-comment">Note about your changes (optional)</label>
-          <textarea id="description-comment" name="comment" class="short" maxlength="500" aria-describedby="description-comment-error"></textarea>
-          <p id="description-comment-error" class="field-error" hidden></p>
+        <p id="review-form-error" class="error" role="alert" hidden></p>
+        <div class="button-row">
+          <button type="submit" id="send-back" class="ghost" value="send-back">Send back for more information</button>
+          <button type="submit" id="proceed" class="primary inline" value="proceed">Proceed to requirements analysis</button>
         </div>
-        <p id="description-error" class="error" role="alert" hidden></p>
-        <button type="submit" class="primary inline">Save job description</button>
       </form>
 
-      <form id="status-form" class="panel-box" novalidate hidden autocomplete="off">
-        <h3>Decision</h3>
+      <form id="withdraw-form" class="panel-box" novalidate hidden autocomplete="off">
+        <h3>Withdraw this job requisition</h3>
+        <p class="hint">Withdrawing stops the hiring for good. If the vacancy is open, it closes and every candidate gets an outcome message.</p>
         <div class="field">
-          <label for="status-select">Move this request to</label>
-          <select id="status-select" name="status" aria-describedby="status-error"></select>
-          <p id="status-error" class="field-error" hidden></p>
+          <label for="withdraw-comment">Reason (required)</label>
+          <textarea id="withdraw-comment" name="comment" class="short" maxlength="500" aria-describedby="withdraw-comment-error"></textarea>
+          <p id="withdraw-comment-error" class="field-error" hidden></p>
         </div>
-        <div class="field">
-          <label for="status-comment" id="status-comment-label">Note (optional)</label>
-          <textarea id="status-comment" name="comment" class="short" maxlength="500" aria-describedby="status-comment-error"></textarea>
-          <p id="status-comment-error" class="field-error" hidden></p>
-        </div>
-        <p id="status-form-error" class="error" role="alert" hidden></p>
-        <button type="submit" class="primary inline">Update status</button>
+        <p id="withdraw-form-error" class="error" role="alert" hidden></p>
+        <label class="check"><input type="checkbox" id="withdraw-confirm"> I understand this can't be undone</label>
+        <button type="submit" class="ghost danger" id="withdraw-submit" disabled>Withdraw job requisition</button>
       </form>
 
       <h3>History</h3>

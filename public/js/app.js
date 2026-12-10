@@ -8,8 +8,8 @@
   // One plain sentence per role describing what that role will do once the workspace is built.
   const RoleSummaries = {
     IT_ADMIN: 'You manage accounts and roles.',
-    PROJECT_LEADER: 'You request new hires for your team and follow each request until HR decides.',
-    HR_RECRUITER: 'You review hiring requests, open roles, shortlist candidates and run the hiring process.',
+    PROJECT_LEADER: 'You raise job requisitions for your team and follow each one until the role is filled.',
+    HR_RECRUITER: 'You review job requisitions, open vacancies, shortlist candidates and run the hiring process.',
     INTERVIEWER: 'You use the question pack and score candidates against the rubric.',
     HIRING_MANAGER: 'You make the final hiring decision.',
     CANDIDATE: 'You apply for roles, track your status and receive the outcomes.',

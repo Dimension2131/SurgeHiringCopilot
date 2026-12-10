@@ -37,7 +37,7 @@ function CreateRequestRouter({ requestService, config }) {
   function ReadRequestId(req, res) {
     const id = ParseRequestId(req.params.id);
     if (id === null) {
-      res.status(404).json({ error: "That request doesn't exist." });
+      res.status(404).json({ error: "That job requisition doesn't exist." });
     }
     return id;
   }
@@ -68,21 +68,32 @@ function CreateRequestRouter({ requestService, config }) {
     }
   });
 
-  // Lets HR edit the job description.
-  router.patch('/:id/job-description', writeLimiter, (req, res) => {
-    const id = ReadRequestId(req, res);
-    if (id !== null) {
-      SendServiceResult(res, requestService.EditJobDescription(req.currentUser, id, req.body || {}), 200);
-    }
-  });
+  // Runs one service action that takes the id from the address and the JSON body, answering 200 on success.
+  function RouteAction(action) {
+    return (req, res) => {
+      const id = ReadRequestId(req, res);
+      if (id !== null) {
+        SendServiceResult(res, action(req.currentUser, id, req.body || {}), 200);
+      }
+    };
+  }
 
-  // Lets HR change the status (review, ask for more information, approve or decline).
-  router.post('/:id/status', writeLimiter, (req, res) => {
-    const id = ReadRequestId(req, res);
-    if (id !== null) {
-      SendServiceResult(res, requestService.ChangeRequestStatus(req.currentUser, id, req.body || {}), 200);
-    }
-  });
+  // HR opened a submitted requisition: the page asks for it to move to In review. It is safe to repeat and
+  // happens on every open, so it is not counted against the write limit (which would block simply reading).
+  // It is a POST rather than a side effect of the GET, so the origin and header guard still applies.
+  router.post('/:id/start-review', RouteAction(requestService.StartReview));
+
+  // HR sends the requisition back to the Project Leader (note required).
+  router.post('/:id/send-back', writeLimiter, RouteAction(requestService.SendBack));
+
+  // HR moves the requisition on to requirements analysis (note optional).
+  router.post('/:id/proceed', writeLimiter, RouteAction(requestService.ProceedToAnalysis));
+
+  // The Project Leader withdraws their own requisition (reason required).
+  router.post('/:id/withdraw', writeLimiter, RouteAction(requestService.WithdrawRequest));
+
+  // There is deliberately no route for HR to edit the job description or to approve or decline: those
+  // were removed in Phase 1, so such calls get the standard "not found" answer.
 
   return router;
 }

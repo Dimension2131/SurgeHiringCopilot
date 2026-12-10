@@ -226,8 +226,17 @@ td.number, th.number { text-align: right; }
 .badge-submitted { background: #eceef1; color: #2b2f36; border-color: #cfd2d6; }
 .badge-in-review { background: #e3eefc; color: #12427a; border-color: #b7d3f5; }
 .badge-needs-info { background: #fff1d6; color: #6b4300; border-color: #f0cf8a; }
-.badge-approved { background: #e0f4e5; color: #14562a; border-color: #a9dcb7; }
-.badge-declined { background: #fde7e7; color: #8a1419; border-color: #f2b5b8; }
+.badge-requirements-analysis,
+.badge-requirements-review { background: #efe7fb; color: #4b2287; border-color: #d2bff0; }
+.badge-vacancy-open { background: #e0f4e5; color: #14562a; border-color: #a9dcb7; }
+.badge-filled { background: #d7ecdd; color: #0f3f1f; border-color: #93cba3; }
+.badge-withdrawn { background: #fde7e7; color: #8a1419; border-color: #f2b5b8; }
+/* The withdraw button: a red outline so a final, can't-undo step stands out from ordinary buttons. */
+.ghost.danger { color: var(--error); border-color: var(--error); }
+.ghost.danger:hover:not(:disabled) { background: var(--error-wash); }
+.ghost.danger:disabled { opacity: 0.5; cursor: not-allowed; }
+/* A checkbox with its sentence next to it, used to confirm withdrawing. */
+.check { display: flex; align-items: center; gap: 0.5rem; margin: 0.75rem 0; font-weight: 400; }
 
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 1rem 1.5rem; margin: 0 0 1.5rem; }
 .facts dt { font-size: 0.8125rem; color: var(--muted); font-weight: 600; }

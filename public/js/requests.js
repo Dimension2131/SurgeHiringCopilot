@@ -1,8 +1,6 @@
 'use strict';
 
-// Wires up the hiring requests page. One page does three jobs, switched by the part of the address after
-// the # sign: the list of requests ("#"), the form for a new or edited request ("#new" or "#edit-12"),
-// and the detail of one request ("#12"). Using the address means the Back button works as people expect.
+// Wires up the job requisitions page (the code still calls them "requests")
 (function SetUpRequestsPage() {
   const RequestFormFields = ['jobTitle', 'jobRoleId', 'seniority', 'team', 'positions', 'targetStartDate', 'reason', 'templateId', 'location', 'workArrangement', 'jobDescription', 'comment'];
 
@@ -12,8 +10,8 @@
   const pageError = document.getElementById('page-error');
   const pageTitle = document.getElementById('page-title');
   const requestForm = document.getElementById('request-form');
-  const descriptionForm = document.getElementById('description-form');
-  const statusForm = document.getElementById('status-form');
+  const reviewForm = document.getElementById('review-form');
+  const withdrawForm = document.getElementById('withdraw-form');
 
   Surge.SetUpBackButtonProtection({ signedInPage: true });
 
@@ -22,8 +20,8 @@
   let jobRoles = null;
   let openRequest = null;
   let editingId = null;
-  // A message waiting to be shown on the list (for example "that request doesn't exist"), because moving
-  // to the list clears the page error and the message would otherwise vanish straight away.
+  // A message waiting to be shown on the list (for example "that request doesn't exist"), because moving to the list clears
+  // the page error and the message would otherwise vanish straight away.
   let messageForList = null;
 
   // Creates an element with a CSS class and some text. Text goes in with textContent (never innerHTML), so
@@ -67,7 +65,12 @@
   // Builds the coloured label that shows a request's status. The status is always written out in words,
   // so the meaning never depends on colour alone.
   function CreateStatusBadge(status, label) {
-    return CreateElement('span', 'badge badge-' + status.toLowerCase().replace('_', '-'), label);
+    return CreateElement('span', BadgeClass(status), label);
+  }
+
+  // The CSS class for a status badge, like "badge badge-requirements-analysis". Every underscore becomes a dash.
+  function BadgeClass(status) {
+    return 'badge badge-' + status.toLowerCase().replace(/_/g, '-');
   }
 
   // Removes every red message from a form and its fields, using the prefix to find each field's message
@@ -238,10 +241,10 @@
     }
     const lead = document.getElementById('page-lead');
     lead.textContent = signedInUser.abilities.createRequests
-      ? 'Ask for new people for your team and follow each request until HR decides.'
+      ? 'Ask for new people for your team and follow each job requisition until the role is filled.'
       : signedInUser.abilities.reviewRequests
-        ? 'Review requests from Project Leaders, polish the job descriptions and make a decision.'
-        : 'Every hiring request and where it stands. You can look but not change anything.';
+        ? 'Check each job requisition has enough to work with: send it back for more information or move it on to requirements analysis.'
+        : 'Every job requisition and where it stands. You can look but not change anything.';
     ShowView(listView);
 
     const result = await Surge.GetJson('/api/requests');
@@ -250,7 +253,7 @@
       return;
     }
     if (result.status !== 200) {
-      ShowPageError('Something went wrong loading the requests. Please refresh the page.');
+      ShowPageError('Something went wrong loading the job requisitions. Please refresh the page.');
       return;
     }
     RenderList(result.data.requests);
@@ -269,8 +272,8 @@
     table.hidden = requests.length === 0;
     empty.hidden = requests.length !== 0;
     empty.textContent = signedInUser.abilities.createRequests
-      ? "You haven't made any requests yet. Choose New request to ask for your first hire."
-      : 'There are no hiring requests yet.';
+      ? "You haven't made any job requisitions yet. Choose New job requisition to ask for your first hire."
+      : 'There are no job requisitions yet.';
 
     requests.forEach((request) => {
       const row = document.createElement('tr');
@@ -293,18 +296,24 @@
     });
   }
 
-  // Loads one request and shows it in the detail view. If it does not exist (or is not theirs to see) the
-  // server says 404, and I send the person back to the list with a message.
+  // Loads one requisition and shows it in the detail view. If it does not exist (or is not theirs to see) the
+  // server says 404, and I send the person back to the list with a message. When HR opens a submitted one,
+  // I first ask the server to move it to In review (the agreed "starts when HR opens it" rule) and load it again,
+  // so HR sees the review buttons straight away and the Project Leader can no longer edit it underneath them.
   async function ShowDetail(id) {
     Surge.HideText(pageError);
-    const result = await Surge.GetJson('/api/requests/' + id);
+    let result = await Surge.GetJson('/api/requests/' + id);
+    if (result.status === 200 && result.data.allowedActions.startsReviewOnOpen) {
+      await Surge.PostJson('/api/requests/' + id + '/start-review', {});
+      result = await Surge.GetJson('/api/requests/' + id);
+    }
     if (result.status === 404 || result.status === 403) {
-      messageForList = "That request doesn't exist or isn't yours to see.";
+      messageForList = "That job requisition doesn't exist or isn't yours to see.";
       window.location.hash = '';
       return;
     }
     if (result.status !== 200) {
-      ShowPageError('Something went wrong loading that request. Please try again.');
+      ShowPageError('Something went wrong loading that job requisition. Please try again.');
       return;
     }
     openRequest = result.data;
@@ -335,21 +344,25 @@
     });
   }
 
-  // Writes one history entry in plain words, such as "Priya (HR / recruiter) changed the status from
-  // Submitted to In review".
+  // What each kind of history entry says, after the person's name and role. DESCRIPTION_EDITED and
+  // STATUS_CHANGED only appear on requisitions from before Phase 1 and are kept so old history still reads well.
+  const HistoryWording = {
+    SUBMITTED: 'submitted the job requisition',
+    EDITED: 'edited the job requisition',
+    RESUBMITTED: 'edited the job requisition and sent it back to HR',
+    REVIEW_STARTED: 'opened the job requisition and started the review',
+    SENT_BACK: 'sent the job requisition back for more information',
+    PROCEEDED: 'moved the job requisition on to requirements analysis',
+    WITHDRAWN: 'withdrew the job requisition',
+    DESCRIPTION_EDITED: 'edited the job description',
+  };
+
+  // Writes one history entry in plain words, such as "Priya (HR / recruiter) sent the job requisition back for
+  // more information". Anything without its own wording falls back to naming the two statuses.
   function DescribeHistoryEntry(entry) {
     const who = entry.actorName + ' (' + entry.actorRoleLabel + ') ';
-    if (entry.eventType === 'SUBMITTED') {
-      return who + 'submitted the request';
-    }
-    if (entry.eventType === 'EDITED') {
-      return who + 'edited the request';
-    }
-    if (entry.eventType === 'RESUBMITTED') {
-      return who + 'edited the request and sent it back to HR';
-    }
-    if (entry.eventType === 'DESCRIPTION_EDITED') {
-      return who + 'edited the job description';
+    if (HistoryWording[entry.eventType]) {
+      return who + HistoryWording[entry.eventType];
     }
     return who + 'changed the status from ' + entry.fromStatusLabel + ' to ' + entry.toStatusLabel;
   }
@@ -377,7 +390,7 @@
     const actions = data.allowedActions;
     document.getElementById('detail-title').textContent = request.reference + ': ' + request.jobTitle;
     const badge = document.getElementById('detail-status');
-    badge.className = 'badge badge-' + request.status.toLowerCase().replace('_', '-');
+    badge.className = BadgeClass(request.status);
     badge.textContent = request.statusLabel;
     RenderFacts(request);
     RenderPhases(document.getElementById('detail-phases'), data.phases);
@@ -385,45 +398,29 @@
       'Shortlisted candidates for this role go through these phases, in this order (' + request.templateName + ' template).';
 
     document.getElementById('detail-actions').hidden = !actions.canEdit;
-    document.getElementById('edit-request').textContent = request.status === 'NEEDS_INFO' ? 'Edit and resubmit' : 'Edit request';
+    document.getElementById('edit-request').textContent = request.status === 'NEEDS_INFO' ? 'Edit and resubmit' : 'Edit job requisition';
 
-    const description = document.getElementById('detail-description');
-    description.textContent = request.jobDescription;
-    description.hidden = actions.canEditDescription;
+    // Only job requisitions from before Phase 1 can have an HR edit; new ones show the Project Leader's text.
+    document.getElementById('detail-description').textContent = request.jobDescription;
     const note = document.getElementById('description-note');
     note.hidden = !request.descriptionWasEdited;
-    note.textContent = 'HR has edited this job description. The original draft is kept below.';
+    note.textContent = "HR edited this job description in an earlier version of the app. The Project Leader's original draft is kept below.";
     document.getElementById('original-draft').hidden = !request.descriptionWasEdited;
     document.getElementById('detail-original').textContent = request.originalDescription;
 
-    descriptionForm.hidden = !actions.canEditDescription;
-    document.getElementById('description-text').value = request.jobDescription;
-    document.getElementById('description-comment').value = '';
-    ClearFormErrors(['description-text', 'description-comment'], 'description-error');
+    reviewForm.hidden = !(actions.canSendBack || actions.canProceed);
+    document.getElementById('send-back').hidden = !actions.canSendBack;
+    document.getElementById('proceed').hidden = !actions.canProceed;
+    document.getElementById('review-comment').value = '';
+    ClearFormErrors(['review-comment'], 'review-form-error');
 
-    const select = document.getElementById('status-select');
-    select.replaceChildren();
-    actions.nextStatuses.forEach((next) => {
-      const option = CreateElement('option', '', next.label);
-      option.value = next.value;
-      option.dataset.commentRequired = String(next.commentRequired);
-      select.appendChild(option);
-    });
-    statusForm.hidden = actions.nextStatuses.length === 0;
-    document.getElementById('status-comment').value = '';
-    UpdateStatusNoteLabel();
-    ClearFormErrors(['status', 'status-comment'], 'status-form-error');
+    withdrawForm.hidden = !actions.canWithdraw;
+    document.getElementById('withdraw-comment').value = '';
+    document.getElementById('withdraw-confirm').checked = false;
+    document.getElementById('withdraw-submit').disabled = true;
+    ClearFormErrors(['withdraw-comment'], 'withdraw-form-error');
 
     RenderHistory(data.history);
-  }
-
-  // Changes the label of the decision note to say whether a note is required for the chosen status, so HR
-  // knows before they press the button (the server insists on it either way).
-  function UpdateStatusNoteLabel() {
-    const select = document.getElementById('status-select');
-    const chosen = select.options[select.selectedIndex];
-    const required = chosen && chosen.dataset.commentRequired === 'true';
-    document.getElementById('status-comment-label').textContent = required ? 'Note (required for this decision)' : 'Note (optional)';
   }
 
   // Opens the request form. With no request it is a blank "new request" form. With a request it is the edit
@@ -435,11 +432,11 @@
     }
     editingId = request ? request.id : null;
     const isResubmit = request && request.status === 'NEEDS_INFO';
-    document.getElementById('form-title').textContent = request ? 'Edit ' + request.reference : 'New hiring request';
+    document.getElementById('form-title').textContent = request ? 'Edit ' + request.reference : 'New job requisition';
     document.getElementById('form-intro').textContent = request
-      ? (isResubmit ? 'HR asked for more information. Update the request and send it back.' : 'You can change this request until HR makes a decision.')
-      : 'Tell HR who you need and why. You can edit the request until HR makes a decision.';
-    document.getElementById('form-submit').textContent = isResubmit ? 'Resubmit request' : (request ? 'Save changes' : 'Submit request');
+      ? (isResubmit ? 'HR asked for more information. Update the job requisition and send it back.' : 'You can change this job requisition until HR opens it.')
+      : 'Tell HR who you need and why. You can edit the job requisition until HR opens it.';
+    document.getElementById('form-submit').textContent = isResubmit ? 'Resubmit job requisition' : (request ? 'Save changes' : 'Submit job requisition');
     document.getElementById('comment-field').hidden = !request;
     document.getElementById('form-back').href = request ? '#' + request.id : '#';
     ClearFormErrors(RequestFormFields, 'form-error');
@@ -483,54 +480,38 @@
     }
   }
 
-  // Sends HR's edit of the job description. On success the detail page is reloaded so the new text, the
-  // history entry and the "original draft" section all appear.
-  async function SubmitDescriptionForm(event) {
-    event.preventDefault();
-    await Surge.RunWithButtonDisabled(event.submitter, SendDescriptionEdit);
-  }
-
-  // Does the actual work of sending HR's job description edit. It is separate from SubmitDescriptionForm so
-  // the button can be switched off while this runs, which stops a double click sending the edit twice.
-  async function SendDescriptionEdit() {
-    ClearFormErrors(['description-text', 'description-comment'], 'description-error');
-    const idFor = (name) => (name === 'jobDescription' ? 'description-text' : 'description-comment');
-    const result = await Surge.SendJson('PATCH', '/api/requests/' + openRequest.request.id + '/job-description', {
-      jobDescription: document.getElementById('description-text').value,
-      comment: document.getElementById('description-comment').value,
+  // Sends a note-carrying action (send back, proceed or withdraw) for the open requisition. On success the
+  // detail page is reloaded to show the new status and history; otherwise the server's message appears under
+  // the note or at the bottom of the form. If someone else acted first, the server's message explains.
+  async function SendNoteAction(action, noteId, errorId) {
+    ClearFormErrors([noteId], errorId);
+    const result = await Surge.PostJson('/api/requests/' + openRequest.request.id + '/' + action, {
+      comment: document.getElementById(noteId).value,
     });
     if (result.status === 200) {
       await ShowDetail(openRequest.request.id);
     } else if (result.data && result.data.fields) {
-      ShowFieldErrors(result.data.fields, idFor, 'description-error', result.data.error);
+      ShowFieldErrors(result.data.fields, () => noteId, errorId, result.data.error);
     } else {
-      Surge.ShowText(document.getElementById('description-error'), (result.data && result.data.error) || 'Something went wrong. Please try again.');
+      Surge.ShowText(document.getElementById(errorId), (result.data && result.data.error) || 'Something went wrong. Please try again.');
     }
   }
 
-  // Sends HR's decision (new status plus note). On success the detail page is reloaded to show the new
-  // status and the history. If someone else got there first, the server's message explains.
-  async function SubmitStatusForm(event) {
+  // HR pressed "Send back" or "Proceed". Both buttons submit the same form; the button's value says which.
+  // The button is switched off while this runs, so a double click can't send the step twice.
+  async function SubmitReviewForm(event) {
     event.preventDefault();
-    await Surge.RunWithButtonDisabled(event.submitter, SendStatusChange);
+    const action = event.submitter && event.submitter.value === 'proceed' ? 'proceed' : 'send-back';
+    await Surge.RunWithButtonDisabled(event.submitter, () => SendNoteAction(action, 'review-comment', 'review-form-error'));
   }
 
-  // Does the actual work of sending HR's decision. It is separate from SubmitStatusForm so the button can be
-  // switched off while this runs, which stops a double click sending the decision twice.
-  async function SendStatusChange() {
-    ClearFormErrors(['status', 'status-comment'], 'status-form-error');
-    const idFor = (name) => (name === 'comment' ? 'status-comment' : 'status');
-    const result = await Surge.PostJson('/api/requests/' + openRequest.request.id + '/status', {
-      status: document.getElementById('status-select').value,
-      comment: document.getElementById('status-comment').value,
-    });
-    if (result.status === 200) {
-      await ShowDetail(openRequest.request.id);
-    } else if (result.data && result.data.fields) {
-      ShowFieldErrors(result.data.fields, idFor, 'status-form-error', result.data.error);
-    } else {
-      Surge.ShowText(document.getElementById('status-form-error'), (result.data && result.data.error) || 'Something went wrong. Please try again.');
+  // The Project Leader confirmed and pressed "Withdraw".
+  async function SubmitWithdrawForm(event) {
+    event.preventDefault();
+    if (!document.getElementById('withdraw-confirm').checked) {
+      return;
     }
+    await Surge.RunWithButtonDisabled(event.submitter, () => SendNoteAction('withdraw', 'withdraw-comment', 'withdraw-form-error'));
   }
 
   // Decides what to show from the part of the address after #: nothing means the list, "new" the blank form,
@@ -567,15 +548,17 @@
   document.getElementById('new-request').addEventListener('click', () => { window.location.hash = '#new'; });
   document.getElementById('edit-request').addEventListener('click', () => { window.location.hash = '#edit-' + openRequest.request.id; });
   document.getElementById('form-cancel').addEventListener('click', () => { window.location.hash = editingId ? '#' + editingId : ''; });
-  document.getElementById('status-select').addEventListener('change', UpdateStatusNoteLabel);
+  document.getElementById('withdraw-confirm').addEventListener('change', (event) => {
+    document.getElementById('withdraw-submit').disabled = !event.target.checked;
+  });
   document.getElementById('templateId').addEventListener('change', ShowTemplatePreview);
   document.getElementById('jobRoleId').addEventListener('change', () => ShowMatchingTemplates());
   document.getElementById('seniority').addEventListener('change', () => ShowMatchingTemplates());
   document.getElementById('signout').addEventListener('click', SignOut);
   Surge.SetUpEnterToAdvance(requestForm);
   requestForm.addEventListener('submit', SubmitRequestForm);
-  descriptionForm.addEventListener('submit', SubmitDescriptionForm);
-  statusForm.addEventListener('submit', SubmitStatusForm);
+  reviewForm.addEventListener('submit', SubmitReviewForm);
+  withdrawForm.addEventListener('submit', SubmitWithdrawForm);
   window.addEventListener('hashchange', ShowViewForAddress);
 
   LoadSignedInUser()

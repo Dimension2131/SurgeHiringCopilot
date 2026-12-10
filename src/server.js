@@ -161,6 +161,10 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
 async function StartApplication() {
   const config = LoadEnvironment();
   const database = OpenDatabase(config.databasePath);
+  if (database.hiringRequests.removedOnUpgrade > 0) {
+    Logger.LogWarn('Database upgraded to the Phase 1 workflow: removed ' + database.hiringRequests.removedOnUpgrade +
+      ' job requisition(s) that were APPROVED or DECLINED (those statuses no longer exist).');
+  }
   const accounts = CreateAccountService(database, config, Logger);
   if (config.demoMode) {
     await accounts.SeedDemoAccounts();

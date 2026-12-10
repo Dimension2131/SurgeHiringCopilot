@@ -3,13 +3,13 @@
 const { RoleLabels } = require('../config/Roles');
 const {
   RequestStatuses, StatusLabels, ReasonLabels, SeniorityLabels, WorkArrangementLabels, InterviewerKinds,
-  StatusesNeedingComment, OwnerEditableStatuses, DescriptionEditableStatuses, IsKnownChoice, ListNextStatuses,
+  ReviewSteps, OwnerEditableStatuses, WithdrawableStatuses, CanTakeStep,
 } = require('../config/RequestWorkflow');
 const { FindInterviewerLevel, PickInterviewersForCandidate } = require('../interviews/InterviewerMatching');
 const {
   CanCreateRequests, CanSeeAllRequests, CanReviewRequests, CanUseRequestsPage,
 } = require('../config/RequestPermissions');
-const { ValidateHiringRequest, ValidateJobDescription, ValidateComment } = require('../util/RequestValidation');
+const { ValidateHiringRequest, ValidateComment } = require('../util/RequestValidation');
 
 // Builds the short, human-friendly code shown for a request, like REQ-0007, from its database id.
 function FormatReference(id) {
@@ -31,7 +31,7 @@ function Refuse(status, error, fields) {
 // The standard answer for a request that does not exist OR that this person is not allowed to know exists.
 // I use the same answer for both, so nobody can find out which request numbers exist by trying them.
 function RefuseNotFound() {
-  return Refuse(404, "That request doesn't exist.");
+  return Refuse(404, "That job requisition doesn't exist.");
 }
 
 // The standard answer when the role is not allowed to do something at all.
@@ -42,7 +42,19 @@ function RefuseNoAccess() {
 // The standard answer when two people acted at the same moment and the request is no longer how the
 // caller saw it.
 function RefuseChanged() {
-  return Refuse(409, 'Someone has just updated this request. Please reload the page and try again.');
+  return Refuse(409, 'Someone has just updated this job requisition. Please reload the page and try again.');
+}
+
+// Checks the note that goes with an action. When the note is required and missing, "missingMessage" says
+// why it is needed (the shared validation only has a general message). Returns { ok, value } or a refusal.
+function ReadNote(value, isRequired, missingMessage) {
+  const note = ValidateComment(value, isRequired);
+  if (note.ok) {
+    return note;
+  }
+  const isMissing = value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
+  const message = isMissing && missingMessage ? missingMessage : note.error;
+  return Refuse(400, message, { comment: message });
 }
 
 // Builds the short version of a request used in the list (no job description text), with friendly labels
@@ -127,7 +139,8 @@ function DescribePhases(phases, row, interviewerStore) {
 // The routes call this and know nothing about SQL, and the rules here know nothing about web requests,
 // which keeps each part easy to explain and to change. It needs the job role, template and interviewer stores
 // as well, because every request must point at a real job role and a template that fits it.
-function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore, interviewerStore, logger }) {
+// "onWithdrawn" is optional: a later phase passes a function that closes the vacancy and messages candidates.
+function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore, interviewerStore, logger, onWithdrawn }) {
   // Checks the job role and interview template a request names. The form validation can only see that they
   // are numbers; this checks they are real and still on offer, and that the template actually fits the
   // seniority and job role chosen (a template tied to the Intern level cannot go with a Senior hire).
@@ -157,20 +170,18 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
   }
 
   // Works out what this person can do with this request right now, so the page only offers real actions.
-  // The server checks the same rules again whenever someone actually tries to do one of them.
+  // The server checks the same rules again whenever someone actually tries to do one of them. HR has no
+  // approve, decline or job description edit: only send back or proceed, and only while in review.
+  // "startsReviewOnOpen" tells the page to move a submitted requisition to In review as HR opens it.
   function DescribeAllowedActions(user, row) {
     const isOwner = CanCreateRequests(user.role) && row.requestedBy === user.id;
     const canReview = CanReviewRequests(user.role);
     return {
       canEdit: isOwner && OwnerEditableStatuses.includes(row.status),
-      canEditDescription: canReview && DescriptionEditableStatuses.includes(row.status),
-      nextStatuses: canReview
-        ? ListNextStatuses(row.status).map((status) => ({
-          value: status,
-          label: StatusLabels[status],
-          commentRequired: StatusesNeedingComment.includes(status),
-        }))
-        : [],
+      canWithdraw: isOwner && WithdrawableStatuses.includes(row.status),
+      startsReviewOnOpen: canReview && CanTakeStep('START_REVIEW', row.status),
+      canSendBack: canReview && CanTakeStep('SEND_BACK', row.status),
+      canProceed: canReview && CanTakeStep('PROCEED', row.status),
     };
   }
 
@@ -226,7 +237,8 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
   }
 
   // Lets a Project Leader change their own request while it is still SUBMITTED or has been sent back
-  // (NEEDS_INFO). Editing a sent-back request resubmits it, so HR sees it again. After a decision it is locked.
+  // (NEEDS_INFO). Editing a sent-back request resubmits it, so HR sees it again. Once HR has opened it, it is
+  // locked unless HR sends it back.
   function EditOwnRequest(user, id, body) {
     if (!CanCreateRequests(user.role)) {
       return RefuseNoAccess();
@@ -236,7 +248,7 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
       return RefuseNotFound();
     }
     if (!OwnerEditableStatuses.includes(row.status)) {
-      return Refuse(409, 'This request is ' + StatusLabels[row.status].toLowerCase() + ", so it can't be edited any more.");
+      return Refuse(409, 'This job requisition is ' + StatusLabels[row.status].toLowerCase() + ", so it can't be edited any more.");
     }
 
     const checked = ValidateHiringRequest(body);
@@ -268,9 +280,11 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
     return { ok: true };
   }
 
-  // Lets HR rewrite the job description the Project Leader drafted. The Project Leader's original draft is
-  // kept untouched, and the edit is recorded in the history. It is locked once a decision has been made.
-  function EditJobDescription(user, id, body) {
+  // Runs one of HR's review steps (START_REVIEW, SEND_BACK or PROCEED, see RequestWorkflow) on a requisition.
+  // The step must be allowed from the current status; a note is required for sending back and optional for
+  // proceeding. START_REVIEW takes no note and is quietly accepted if the requisition is already in review, so
+  // two HR people opening it at once both just see it in review.
+  function TakeReviewStep(user, id, stepName, body) {
     if (!CanReviewRequests(user.role)) {
       return RefuseNoAccess();
     }
@@ -278,55 +292,81 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
     if (!row) {
       return RefuseNotFound();
     }
-    if (!DescriptionEditableStatuses.includes(row.status)) {
-      return Refuse(409, 'This request is ' + StatusLabels[row.status].toLowerCase() + ", so the job description can't be changed any more.");
+    const step = ReviewSteps[stepName];
+    if (stepName === 'START_REVIEW' && row.status === step.to) {
+      return { ok: true };
+    }
+    if (!CanTakeStep(stepName, row.status)) {
+      return Refuse(409, 'This job requisition is ' + StatusLabels[row.status].toLowerCase() + ", so that step isn't possible right now.");
     }
 
-    const description = ValidateJobDescription(body.jobDescription);
-    const note = ValidateComment(body.comment, false);
-    if (!description.ok || !note.ok) {
-      const errors = Object.assign({}, description.ok ? {} : { jobDescription: description.error }, note.ok ? {} : { comment: note.error });
-      return Refuse(400, 'Please check the details and try again.', errors);
-    }
-
-    const result = requestStore.UpdateDescription({
-      id, actorId: user.id, expectedStatus: row.status, description: description.value, comment: note.value,
-    });
-    if (!result.ok) {
-      return RefuseChanged();
-    }
-    logger.LogInfo('Job description of ' + FormatReference(id) + ' edited by "' + user.username + '"');
-    return { ok: true };
-  }
-
-  // Lets HR move a request along (in review, needs more information, approved or declined). It only allows
-  // moves the workflow permits, and it insists on a note when HR sends a request back or declines it.
-  function ChangeRequestStatus(user, id, body) {
-    if (!CanReviewRequests(user.role)) {
-      return RefuseNoAccess();
-    }
-    const row = requestStore.FindById(id);
-    if (!row) {
-      return RefuseNotFound();
-    }
-    if (!IsKnownChoice(StatusLabels, body.status)) {
-      return Refuse(400, 'Please choose a status.', { status: 'Please choose a status.' });
-    }
-    if (!ListNextStatuses(row.status).includes(body.status)) {
-      return Refuse(409, 'A request that is ' + StatusLabels[row.status].toLowerCase() + " can't be moved to " + StatusLabels[body.status].toLowerCase() + '.');
-    }
-    const note = ValidateComment(body.comment, StatusesNeedingComment.includes(body.status));
-    if (!note.ok) {
-      return Refuse(400, note.error, { comment: note.error });
+    let comment = null;
+    if (stepName !== 'START_REVIEW') {
+      const note = ReadNote((body || {}).comment, step.noteRequired,
+        'Please add a note saying what the Project Leader needs to add or change.');
+      if (!note.ok) {
+        return note;
+      }
+      comment = note.value;
     }
 
     const result = requestStore.ChangeStatus({
-      id, actorId: user.id, expectedStatus: row.status, newStatus: body.status, comment: note.value,
+      id, actorId: user.id, expectedStatus: row.status, newStatus: step.to, comment, eventType: step.eventType,
     });
     if (!result.ok) {
       return RefuseChanged();
     }
-    logger.LogInfo(FormatReference(id) + ' moved from ' + row.status + ' to ' + body.status + ' by "' + user.username + '"');
+    logger.LogInfo(FormatReference(id) + ' ' + step.eventType.toLowerCase().replace('_', ' ') + ' (' + row.status + ' to ' + step.to + ') by "' + user.username + '"');
+    return { ok: true };
+  }
+
+  // HR opens a submitted requisition: it moves to In review on its own.
+  function StartReview(user, id) {
+    return TakeReviewStep(user, id, 'START_REVIEW', null);
+  }
+
+  // HR sends a requisition back to the Project Leader with a required note (status Needs more information).
+  function SendBack(user, id, body) {
+    return TakeReviewStep(user, id, 'SEND_BACK', body);
+  }
+
+  // HR says there is enough to work with and moves the requisition on to requirements analysis.
+  function ProceedToAnalysis(user, id, body) {
+    return TakeReviewStep(user, id, 'PROCEED', body);
+  }
+
+  // Called after a requisition is withdrawn. Withdrawing must close its vacancy and send every active
+  // candidate an outcome message; vacancies and candidates only arrive in later phases (5 and 13), so for now
+  // this only logs. Later phases replace it through the "onWithdrawn" option of the service.
+  function NoticeWithdrawal(id) {
+    logger.LogInfo(FormatReference(id) + ' withdrawn: no vacancy or candidates to close yet.');
+  }
+
+  // Lets the Project Leader who owns a requisition withdraw it, with a required reason, from any status before
+  // Filled. Withdrawn is final.
+  function WithdrawRequest(user, id, body) {
+    if (!CanCreateRequests(user.role)) {
+      return RefuseNoAccess();
+    }
+    const row = requestStore.FindById(id);
+    if (!row || row.requestedBy !== user.id) {
+      return RefuseNotFound();
+    }
+    if (!WithdrawableStatuses.includes(row.status)) {
+      return Refuse(409, 'This job requisition is ' + StatusLabels[row.status].toLowerCase() + ", so it can't be withdrawn.");
+    }
+    const note = ReadNote((body || {}).comment, true, 'Please give a short reason for withdrawing this job requisition.');
+    if (!note.ok) {
+      return note;
+    }
+    const result = requestStore.ChangeStatus({
+      id, actorId: user.id, expectedStatus: row.status, newStatus: RequestStatuses.WITHDRAWN, comment: note.value, eventType: 'WITHDRAWN',
+    });
+    if (!result.ok) {
+      return RefuseChanged();
+    }
+    logger.LogInfo(FormatReference(id) + ' withdrawn from ' + row.status + ' by "' + user.username + '"');
+    (onWithdrawn || NoticeWithdrawal)(id);
     return { ok: true };
   }
 
@@ -335,8 +375,10 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
     GetRequestFor,
     SubmitRequest,
     EditOwnRequest,
-    EditJobDescription,
-    ChangeRequestStatus,
+    StartReview,
+    SendBack,
+    ProceedToAnalysis,
+    WithdrawRequest,
   };
 }
 

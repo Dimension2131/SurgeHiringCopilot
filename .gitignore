@@ -12,8 +12,6 @@ data/
 *.db-wal
 *.db-shm
 
-tests/
-
 *.log
 npm-debug.log*
 .DS_Store
