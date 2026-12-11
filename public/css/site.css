@@ -385,12 +385,7 @@ input[type="checkbox"], input[type="radio"] { min-height: 1.1rem; }
 }
 
 
-/* Phase 7.6 completion: keep the application frame still while only the work area scrolls. */
-@view-transition { navigation: auto; }
-::view-transition-old(root) { animation: 100ms ease-out both page-out; }
-::view-transition-new(root) { animation: 150ms ease-out both page-in; }
-@keyframes page-out { to { opacity: 0.82; } }
-@keyframes page-in { from { opacity: 0.82; } to { opacity: 1; } }
+/* I keep navigation immediate; the browser View Transition API was aborting on rapid page changes. */
 .detail-heading + .facts { margin-top: 1rem; }
 #detail-view > p:first-child { margin: 0 0 1.1rem; }
 #detail-view > p:first-child .button-link { margin-bottom: 0.25rem; }
@@ -412,18 +407,20 @@ input[type="checkbox"], input[type="radio"] { min-height: 1.1rem; }
 .candidate-preview-body h3 { margin: 1.25rem 0 0.45rem; }
 .candidate-preview-body p, .candidate-preview-body li { line-height: 1.65; }
 .candidate-preview-body ul { padding-left: 1.35rem; }
-@media (max-width: 52rem) { .rubric-row { grid-template-columns: 1fr; } .rubric-row h4 { grid-column: 1; } }
-@media (prefers-reduced-motion: reduce) { ::view-transition-old(root), ::view-transition-new(root), .skill-reveal { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .skill-reveal { animation: none !important; } }
 #vacancy-panel { max-width: none; }
-#rubric-editor { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 32rem), 1fr)); gap: 0.75rem; }
-.rubric-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.55rem 0.9rem; margin: 0; padding: 1rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--paper); }
-.rubric-row h4 { grid-column: 1 / -1; margin: 0; }
+#rubric-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.85rem; }
+.rubric-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; margin: 0; padding: clamp(1rem, 2vw, 1.4rem); border: 1px solid var(--line); border-radius: 0.65rem; background: var(--paper); }
+.rubric-row h4 { margin: 0; }
 .rubric-row .origin-tag { justify-self: start; }
-.rubric-row input, .rubric-row select { min-width: 0; }
-.rubric-fields { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 2fr) minmax(9rem, 1fr) minmax(7rem, 0.65fr); gap: 0.35rem 0.85rem; align-items: center; }
-.rubric-fields label { margin: 0; }
-.rubric-score-grid { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.rubric-row input, .rubric-row select { min-width: 0; width: 100%; }
+.rubric-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(12rem, 1fr) minmax(10rem, 0.8fr); gap: 0.75rem; align-items: end; }
+.rubric-field { min-width: 0; }
+.rubric-field label { display: block; margin: 0 0 0.35rem; }
+.rubric-score-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; }
 .rubric-score-card { min-width: 0; }
-.rubric-score-card label { margin: 0 0 0.3rem; }
-.rubric-row .rubric-description { display: block; width: 100%; min-height: 5rem; height: 5rem; resize: vertical; }
-@media (max-width: 52rem) { .rubric-fields, .rubric-score-grid { grid-template-columns: 1fr; } .rubric-row { grid-template-columns: 1fr; } .rubric-row h4, .rubric-fields, .rubric-score-grid { grid-column: 1; } }
+.rubric-score-card label { display: block; margin: 0 0 0.35rem; }
+.rubric-row .rubric-description { display: block; width: 100%; min-height: 5.5rem; height: 5.5rem; resize: vertical; }
+#advert-text.advert-editor { min-height: 18rem; height: 18rem; max-height: 32rem; line-height: 1.6; }
+@media (max-width: 60rem) { .rubric-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rubric-field:first-child { grid-column: 1 / -1; } .rubric-score-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 40rem) { .rubric-fields, .rubric-score-grid { grid-template-columns: 1fr; } .rubric-field:first-child { grid-column: auto; } }

@@ -29,6 +29,11 @@
   let loadedVacancyRequestId = null;
   let advertDraftDirty = false;
   let advertPreviewOpen = false;
+  let advertRevealFrame = null;
+  let advertRevealTarget = '';
+  let advertRevealLastTime = 0;
+  let advertRevealCarry = 0;
+  let advertRevealPending = false;
 
   // I create an element with a CSS class and some text. Text goes in with textContent (never innerHTML), so
   // anything a person typed is shown as plain text and can never run as code.
@@ -41,6 +46,37 @@
       element.textContent = text;
     }
     return element;
+  }
+
+  // I reveal generated advert text quickly without delaying the actual generation or blocking editing.
+  function RevealAdvertText(target) {
+    const field = document.getElementById('advert-text');
+    const text = String(target || '');
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      CancelAdvertReveal(); field.value = text; return;
+    }
+    if (!text.startsWith(field.value)) field.value = '';
+    advertRevealTarget = text;
+    if (advertRevealFrame !== null) return;
+    advertRevealLastTime = 0; advertRevealCarry = 0;
+    function StepReveal(now) {
+      if (!advertRevealLastTime) advertRevealLastTime = now;
+      advertRevealCarry += Math.min(64, now - advertRevealLastTime) * 0.34;
+      advertRevealLastTime = now;
+      const count = Math.max(1, Math.floor(advertRevealCarry));
+      advertRevealCarry -= count;
+      const remaining = advertRevealTarget.length - field.value.length;
+      if (remaining > 0) field.value += advertRevealTarget.slice(field.value.length, field.value.length + Math.min(count, remaining));
+      if (field.value.length < advertRevealTarget.length) advertRevealFrame = requestAnimationFrame(StepReveal);
+      else { advertRevealFrame = null; advertRevealLastTime = 0; advertRevealCarry = 0; UpdateAdvertPreview(); }
+    }
+    advertRevealFrame = requestAnimationFrame(StepReveal);
+  }
+
+  // I stop the reveal immediately if HR starts editing or changes requisitions.
+  function CancelAdvertReveal() {
+    if (advertRevealFrame !== null) cancelAnimationFrame(advertRevealFrame);
+    advertRevealFrame = null; advertRevealTarget = ''; advertRevealLastTime = 0; advertRevealCarry = 0;
   }
 
   // I stop one panel's timer when its requisition is no longer visible or its job has finished.
@@ -93,12 +129,16 @@
     if (view !== detailView) {
       StopPanelPoll('skills');
       StopPanelPoll('advert');
+      CancelAdvertReveal();
     }
     listView.hidden = view !== listView;
     formView.hidden = view !== formView;
     detailView.hidden = view !== detailView;
     document.getElementById('new-request').hidden = !(view === listView && signedInUser && signedInUser.abilities.createRequests);
     pageTitle.focus();
+    if (view && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && typeof view.animate === 'function') {
+      view.animate([{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 170, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' });
+    }
   }
 
   // I show a message at the top of the page for things that go wrong while loading.
@@ -619,11 +659,14 @@
       [1, 2, 3, 4, 5].forEach((value) => { const option = CreateElement('option', '', String(value)); option.value = String(value); weight.appendChild(option); });
       weight.value = String(criterion.weight);
       weight.addEventListener('change', () => { rubricDraft[index].weight = Number(weight.value); });
-      const nameLabel = CreateElement('label', '', 'Name'); nameLabel.htmlFor = name.id;
-      const categoryLabel = CreateElement('label', '', 'Category'); categoryLabel.htmlFor = category.id;
-      const weightLabel = CreateElement('label', '', 'Weight (1–5)'); weightLabel.htmlFor = weight.id;
       const fields = CreateElement('div', 'rubric-fields');
-      fields.append(nameLabel, name, categoryLabel, category, weightLabel, weight);
+      [[name, 'Name'], [category, 'Category'], [weight, 'Weight (1–5)']].forEach(([control, text]) => {
+        const field = CreateElement('div', 'rubric-field');
+        const label = CreateElement('label', '', text);
+        label.htmlFor = control.id;
+        field.append(label, control);
+        fields.appendChild(field);
+      });
       const scores = CreateElement('div', 'rubric-score-grid');
       criterion.scoreDescriptions.forEach((description, scoreIndex) => {
         const card = CreateElement('div', 'rubric-score-card');
@@ -672,6 +715,7 @@
     if (isNewRequest) {
       loadedVacancyRequestId = request.id;
       advertDraftDirty = false;
+      CancelAdvertReveal();
       advertText.value = advert ? advert.advertText : '';
       rubricDraft = (result.data.rubric || []).map((item) => ({
         name: item.name, category: item.category, weight: item.weight, assessmentScope: item.assessmentScope || 'CV',
@@ -680,10 +724,11 @@
       RenderRubricEditor(request.status !== 'REQUIREMENTS_REVIEW');
     } else if (isBusy && job && job.progressMode === 'STREAMING' && job.progressText && !advertDraftDirty) {
       // I show the provider's genuine streamed text in the editor without treating it as a saved HR edit.
-      advertText.value = job.progressText;
+      RevealAdvertText(job.progressText);
     } else if (advert && !advertDraftDirty && advertText.value !== advert.advertText) {
       // I replace stale or partial generated text as soon as the saved advert arrives, even if the first poll missed RUNNING.
-      advertText.value = advert.advertText;
+      if (advertRevealPending) { RevealAdvertText(advert.advertText); advertRevealPending = false; }
+      else advertText.value = advert.advertText;
     }
     error.hidden = true;
     advertText.disabled = false;
@@ -703,7 +748,8 @@
     else if (job && job.status === 'RUNNING') status.textContent = 'Gemini is preparing the advert…';
     else if (job && job.status === 'FAILED') status.textContent = 'Advert generation failed: ' + (job.errorMessage || 'Please retry. Any partial text is shown below.');
     else if (isPublished) status.textContent = 'Published. HR can edit this advert and save changes to the public listing.';
-    else if (job && job.status === 'COMPLETED') status.textContent = 'Advert generated and saved. Review or edit it before publishing.';
+    else if (job && job.status === 'COMPLETED' && advert && advert.advertText && advert.advertText.trim().length >= 100) status.textContent = 'Advert generated and saved. Review or edit it before publishing.';
+    else if (job && job.status === 'COMPLETED') status.textContent = 'Generation reported completion, but no valid saved advert was found. Please generate it again.';
     else if (advert) status.textContent = 'Advert draft saved. Review it and publish when ready.';
     else status.textContent = 'No advert draft yet. Generate one with AI or write it here.';
     const draftButton = document.getElementById('draft-advert');
@@ -770,6 +816,11 @@
     const queued = await RunPanelAction(button, document.getElementById('vacancy-error'), document.getElementById('advert-status'),
       () => Surge.PostJson('/api/vacancies/manage/' + request.id + '/draft', {}), 'Advert generation queued. Gemini text will appear below as it arrives.', 'Could not queue advert generation.');
     if (queued) {
+      // I let the next generation replace an intentionally cleared or discarded draft.
+      advertDraftDirty = false;
+      document.getElementById('advert-text').value = '';
+      advertRevealPending = true;
+      CancelAdvertReveal();
       button.disabled = true;
       try { await LoadVacancyEditor(request); } catch (error) {
         button.disabled = false;
@@ -1031,7 +1082,7 @@
       Surge.ShowText(document.getElementById('vacancy-error'), 'Could not reach the server. Please try again.');
     });
   });
-  document.getElementById('advert-text').addEventListener('input', () => { advertDraftDirty = true; if (document.getElementById('candidate-advert-preview').open) RenderCandidatePreview(); UpdateAdvertPreview(); });
+  document.getElementById('advert-text').addEventListener('input', () => { CancelAdvertReveal(); advertRevealPending = false; advertDraftDirty = true; if (document.getElementById('candidate-advert-preview').open) RenderCandidatePreview(); UpdateAdvertPreview(); });
   document.getElementById('publish-vacancy').addEventListener('click', PublishVacancy);
   document.getElementById('edit-request').addEventListener('click', () => { window.location.hash = '#edit-' + openRequest.request.id; });
   document.getElementById('form-cancel').addEventListener('click', () => { window.location.hash = editingId ? '#' + editingId : ''; });

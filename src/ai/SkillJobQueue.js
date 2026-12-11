@@ -54,7 +54,13 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
         workArrangement: request.workArrangement, positions: request.positions,
         jobDescription: request.jobDescription, skills: aiStore.ListSkills(job.requestId),
       }, (progressText, progressMode) => vacancyStore.UpdateAdvertProgress(job.id, progressText, progressMode));
-      vacancyStore.SaveDraft(job.requestId, advert);
+      if (typeof advert !== 'string' || advert.trim().length < 100 || advert.trim().length > 12000) {
+        throw new Error('Advert generation returned empty or incomplete text. No draft was saved.');
+      }
+      const savedAdvert = vacancyStore.SaveDraft(job.requestId, advert.trim());
+      if (!savedAdvert || typeof savedAdvert.advertText !== 'string' || savedAdvert.advertText.trim().length < 100) {
+        throw new Error('The generated advert could not be confirmed in storage. Please retry generation.');
+      }
       vacancyStore.FinishAdvertJob(job.id);
       logger.LogInfo('AI advert job ' + job.id + ' completed for requisition ' + job.requestId + '.');
     } catch (error) {

@@ -212,12 +212,12 @@
         <h3>Job advert</h3>
         <p id="advert-status" class="hint" role="status"></p>
         <label for="advert-text">Advert draft</label>
-        <textarea id="advert-text" rows="14" maxlength="12000" aria-describedby="advert-status"></textarea>
+        <textarea id="advert-text" class="advert-editor" rows="10" maxlength="12000" aria-describedby="advert-status"></textarea>
         <pre id="advert-progress" class="advert-progress" role="status" hidden></pre>
         <div class="button-row">
           <button type="button" id="draft-advert" class="ghost">Generate advert with AI</button>
           <button type="button" id="save-advert" class="primary inline">Save advert</button>
-          <button type="button" id="preview-advert" class="ghost" aria-haspopup="dialog" aria-expanded="false aria-controls="candidate-advert-preview">Preview</button>
+          <button type="button" id="preview-advert" class="ghost" aria-haspopup="dialog" aria-expanded="false" aria-controls="candidate-advert-preview">Preview</button>
           <button type="button" id="publish-vacancy" class="primary inline">Publish vacancy</button>
         </div>
         <dialog id="candidate-advert-preview" class="candidate-preview-dialog" aria-labelledby="candidate-preview-title">
