@@ -68,6 +68,9 @@ function ValidateRegistration(body) {
     displayName = '';
   }
 
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = 'Enter a valid email address.';
+
   const missing = FindMissingPasswordRequirements(body.password, username);
   if (missing.length > 0) {
     errors.password = 'Your password still needs a little work. ' + missing.join(' ');
@@ -76,7 +79,7 @@ function ValidateRegistration(body) {
   if (Object.keys(errors).length > 0) {
     return { ok: false, errors };
   }
-  return { ok: true, values: { username, displayName, password: body.password } };
+  return { ok: true, values: { username, displayName, password: body.password, email } };
 }
 
 module.exports = { NormalizeUsername, IsLoginPassword, FindMissingPasswordRequirements, ValidateRegistration };

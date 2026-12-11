@@ -55,23 +55,38 @@ function OpenDatabase(filePath) {
   AddColumnIfMissing(db, 'users', 'last_name', 'TEXT');
   AddColumnIfMissing(db, 'users', 'email', 'TEXT');
   AddColumnIfMissing(db, 'users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0');
+  AddColumnIfMissing(db, 'users', 'email_verified', 'INTEGER NOT NULL DEFAULT 0');
+  AddColumnIfMissing(db, 'users', 'verification_token_hash', 'TEXT');
+  AddColumnIfMissing(db, 'users', 'verification_expires_at', 'TEXT');
+  AddColumnIfMissing(db, 'users', 'password_reset_token_hash', 'TEXT');
+  AddColumnIfMissing(db, 'users', 'password_reset_expires_at', 'TEXT');
+  AddColumnIfMissing(db, 'users', 'auth_version', 'INTEGER NOT NULL DEFAULT 0');
+
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users(email COLLATE NOCASE) WHERE email IS NOT NULL AND email <> '';");
 
   // I prepare the queries once up front. The ? marks are filled in later with bound values.
   const statements = {
     findByUsername: db.prepare(
       'SELECT id, username, display_name AS displayName, password_hash AS passwordHash, role, is_active AS isActive,' +
-      ' job_role_id AS jobRoleId, seniority, first_name AS firstName FROM users WHERE username = ?'
+      ' job_role_id AS jobRoleId, seniority, first_name AS firstName, email, email_verified AS emailVerified, auth_version AS authVersion FROM users WHERE username = ?'
     ),
     findActiveById: db.prepare(
-      'SELECT id, username, display_name AS displayName, role, must_change_password AS mustChangePassword, email FROM users WHERE id = ? AND is_active = 1'
+      'SELECT id, username, display_name AS displayName, role, must_change_password AS mustChangePassword, email, email_verified AS emailVerified, auth_version AS authVersion FROM users WHERE id = ? AND is_active = 1'
     ),
-    insert: db.prepare('INSERT INTO users (username, display_name, password_hash, role) VALUES (?, ?, ?, ?)'),
+    insert: db.prepare('INSERT INTO users (username, display_name, password_hash, role, email, email_verified) VALUES (?, ?, ?, ?, ?, ?)'),
     recordLogin: db.prepare("UPDATE users SET last_login_at = datetime('now') WHERE id = ?"),
     setRole: db.prepare('UPDATE users SET role = ? WHERE username = ?'),
     setPassword: db.prepare('UPDATE users SET password_hash = ?, must_change_password = ? WHERE username = ?'),
     setNames: db.prepare('UPDATE users SET first_name = ?, last_name = ?, display_name = ?, email = ? WHERE username = ?'),
     setActive: db.prepare('UPDATE users SET is_active = ? WHERE username = ?'),
     setStaffProfile: db.prepare('UPDATE users SET job_role_id = ?, seniority = ? WHERE username = ?'),
+    setVerification: db.prepare('UPDATE users SET verification_token_hash = ?, verification_expires_at = ? WHERE id = ?'),
+    verifyEmail: db.prepare("UPDATE users SET email_verified = 1, verification_token_hash = NULL, verification_expires_at = NULL WHERE verification_token_hash = ? AND verification_expires_at > ? AND role = 'CANDIDATE' AND is_active = 1"),
+    findVerification: db.prepare('SELECT id, email, username FROM users WHERE verification_token_hash = ? AND verification_expires_at > ? AND is_active = 1'),
+    setReset: db.prepare('UPDATE users SET password_reset_token_hash = ?, password_reset_expires_at = ? WHERE id = ?'),
+    findReset: db.prepare('SELECT id, username, password_hash AS passwordHash FROM users WHERE password_reset_token_hash = ? AND password_reset_expires_at > ? AND is_active = 1'),
+    consumeReset: db.prepare('UPDATE users SET password_hash = ?, password_reset_token_hash = NULL, password_reset_expires_at = NULL, verification_token_hash = NULL, verification_expires_at = NULL, auth_version = auth_version + 1, must_change_password = 0 WHERE id = ? AND password_reset_token_hash = ? AND password_reset_expires_at > ? AND is_active = 1'),
+    findByEmail: db.prepare('SELECT id, username, email FROM users WHERE email = ? COLLATE NOCASE AND is_active = 1'),
     listActiveByRole: db.prepare('SELECT id, display_name AS displayName FROM users WHERE role = ? AND is_active = 1 ORDER BY display_name'),
     findActiveByRole: db.prepare('SELECT id, display_name AS displayName FROM users WHERE id = ? AND role = ? AND is_active = 1'),
     listInterviewersByJobRole: db.prepare(
@@ -147,16 +162,16 @@ function OpenDatabase(filePath) {
     // I add a new user. I check the role is a real one first, and I turn "that username already exists" into a
     // clean { ok: false, reason: 'taken' } answer instead of an error, because a taken username is a normal
     // situation on the sign-up form, not a crash.
-    CreateUser({ username, displayName, passwordHash, role }) {
+    CreateUser({ username, displayName, passwordHash, role, email = null, emailVerified = false }) {
       if (!IsValidRole(role)) {
         throw new Error('Unknown role: ' + role);
       }
       try {
-        statements.insert.run(username, displayName, passwordHash, role);
+        const result = statements.insert.run(username, displayName, passwordHash, role, email, emailVerified ? 1 : 0);
         return { ok: true };
       } catch (error) {
         if (/UNIQUE constraint failed/i.test(String(error.message))) {
-          return { ok: false, reason: 'taken' };
+          return { ok: false, reason: /users.email/i.test(String(error.message)) ? 'email_taken' : 'taken' };
         }
         throw error;
       }
@@ -166,6 +181,15 @@ function OpenDatabase(filePath) {
     RecordLogin(id) {
       statements.recordLogin.run(id);
     },
+
+    // I save and consume verification and reset tokens only by their hashes, never by the raw links.
+    SetVerificationToken(id, tokenHash, expiresAt) { statements.setVerification.run(tokenHash, expiresAt, id); },
+    VerifyEmail(tokenHash, now) { return Number(statements.verifyEmail.run(tokenHash, now).changes) > 0; },
+    FindVerification(tokenHash, now) { return ConvertDatabaseRowToObject(statements.findVerification.get(tokenHash, now)); },
+    SetPasswordResetToken(id, tokenHash, expiresAt) { statements.setReset.run(tokenHash, expiresAt, id); },
+    FindPasswordReset(tokenHash, now) { return ConvertDatabaseRowToObject(statements.findReset.get(tokenHash, now)); },
+    CompletePasswordReset(id, tokenHash, now, passwordHash) { return Number(statements.consumeReset.run(passwordHash, id, tokenHash, now).changes) > 0; },
+    FindActiveByEmail(email) { return ConvertDatabaseRowToObject(statements.findByEmail.get(email)); },
 
     // I change someone's role. I return true if that user was found. The accounts page and the command-line
     // tool both use this.

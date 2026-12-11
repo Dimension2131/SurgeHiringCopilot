@@ -1,6 +1,7 @@
 'use strict';
 
 const { HashPassword, VerifyPassword, VerifyAgainstDummy } = require('./PasswordHasher');
+const crypto = require('node:crypto');
 const { Roles } = require('../config/Roles');
 const { DemoAccounts } = require('../config/DemoAccounts');
 const { SeedRoster } = require('../config/SeedRoster');
@@ -26,7 +27,7 @@ function CreateAccountService(database, config, logger) {
       return null;
     }
     database.RecordLogin(record.id);
-    return { id: record.id, username: record.username, displayName: record.displayName, role: record.role };
+    return { id: record.id, username: record.username, displayName: record.displayName, role: record.role, email: record.email, emailVerified: Boolean(record.emailVerified), authVersion: record.authVersion || 0 };
   }
 
   // I look up a person by id, only if they are still active. The app calls this on every request so their
@@ -44,8 +45,52 @@ function CreateAccountService(database, config, logger) {
 
   // I create a candidate account for the public sign-up page. The role is fixed to CANDIDATE here in the
   // code, not read from the request, so nobody can sign themselves up as staff.
-  async function RegisterCandidate({ username, displayName, password }) {
-    return CreateUserWithRole({ username, displayName, password, role: Roles.CANDIDATE });
+  async function RegisterCandidate({ username, displayName, password, email }) {
+    const passwordHash = await HashPassword(password);
+    const created = database.CreateUser({ username, displayName, passwordHash, role: Roles.CANDIDATE, email, emailVerified: false });
+    return created.ok ? { ...created, id: database.FindByUsername(username).id } : created;
+  }
+
+  // I create an unpredictable verification link, save only its SHA-256 hash and give the raw token to the mailer.
+  function CreateVerification(userId) {
+    const token = crypto.randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + (config.verificationTokenMinutes || 60) * 60 * 1000).toISOString();
+    database.SetVerificationToken(userId, crypto.createHash('sha256').update(token).digest('hex'), expiresAt);
+    return token;
+  }
+
+  // I verify a candidate only when the matching hashed token is still within its one-hour window.
+  function VerifyCandidateEmail(token) {
+    if (typeof token !== 'string' || token.length < 32 || token.length > 128) return false;
+    const hash = crypto.createHash('sha256').update(token).digest('hex');
+    return database.VerifyEmail(hash, new Date().toISOString());
+  }
+
+  // I issue a reset link only for a real active account. The route always returns the same public response.
+  function CreatePasswordReset(email) {
+    const record = typeof email === 'string' ? database.FindActiveByEmail(email.trim().toLowerCase()) : null;
+    if (!record) return null;
+    const token = crypto.randomBytes(32).toString('base64url');
+    const hash = crypto.createHash('sha256').update(token).digest('hex');
+    const expiresAt = new Date(Date.now() + (config.passwordResetMinutes || 30) * 60 * 1000).toISOString();
+    database.SetPasswordResetToken(record.id, hash, expiresAt);
+    return { token, email: record.email, username: record.username };
+  }
+
+  // I consume a reset token in the same SQL update that changes the password, so it cannot be used twice.
+  async function ResetPassword(token, nextPassword) {
+    if (typeof token !== 'string' || token.length < 32 || token.length > 128) return false;
+    const hash = crypto.createHash('sha256').update(token).digest('hex');
+    const record = database.FindPasswordReset(hash, new Date().toISOString());
+    if (!record || FindMissingPasswordRequirements(nextPassword, record.username).length) return false;
+    return database.CompletePasswordReset(record.id, hash, new Date().toISOString(), await HashPassword(nextPassword));
+  }
+
+  // I let a signed-in candidate request another verification link without exposing account existence to visitors.
+  function ResendVerification(user) {
+    const record = database.FindByUsername(user.username);
+    if (!record || record.role !== Roles.CANDIDATE || record.emailVerified) return null;
+    return { token: CreateVerification(record.id), email: record.email };
   }
 
   // I create the demo accounts and the interviewer roster if they are not there yet, all using the shared
@@ -114,7 +159,7 @@ function CreateAccountService(database, config, logger) {
     }
   }
 
-  return { Authenticate, FindActiveUser, CreateUserWithRole, RegisterCandidate, SeedDemoAccounts, ChangePassword };
+  return { Authenticate, FindActiveUser, CreateUserWithRole, RegisterCandidate, CreateVerification, VerifyCandidateEmail, CreatePasswordReset, ResetPassword, ResendVerification, SeedDemoAccounts, ChangePassword };
 }
 
 module.exports = { CreateAccountService };

@@ -54,6 +54,7 @@ function ToPublicUserDetails(user) {
   return {
     username: user.username,
     email: user.email,
+    emailVerified: Boolean(user.emailVerified),
     displayName: user.displayName,
     role: user.role,
     roleLabel: RoleLabels[user.role],
@@ -67,10 +68,16 @@ function ToPublicUserDetails(user) {
   };
 }
 
+// I escape a candidate's display name before placing it in an HTML email.
+function EscapeHtml(value) {
+  return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('\"', '&quot;').replaceAll("'", '&#39;');
+}
+
 // I build the router that holds the account routes (sign in, who am I, sign out, change password and sign
 // up), all under /api/auth. Keeping them together in one router means the server file only has to mount it once.
-function CreateAuthRouter({ accounts, config, logger }) {
+function CreateAuthRouter({ accounts, config, logger, emailService }) {
   const router = express.Router();
+  const mailer = emailService || { Send: async () => ({ sent: false }) };
 
   // Only failed sign-in attempts count towards this limit, so normal use is never affected.
   const loginLimiter = CreateRateLimiter({
@@ -104,7 +111,7 @@ function CreateAuthRouter({ accounts, config, logger }) {
     }
 
     await RegenerateSession(req);
-    req.session.user = { id: user.id };
+    req.session.user = { id: user.id, authVersion: user.authVersion || 0 };
     req.session.createdAt = Date.now();
     await SaveSession(req);
 
@@ -144,13 +151,64 @@ function CreateAuthRouter({ accounts, config, logger }) {
     }
     const created = await accounts.RegisterCandidate(result.values);
     if (!created.ok) {
-      return res.status(409).json({
-        error: 'Someone already has that username. Please pick another one.',
-        fields: { username: 'Someone already has that username. Please pick another one.' },
-      });
+      const emailTaken = created.reason === 'email_taken';
+      const message = emailTaken ? 'That email address is already linked to an account.' : 'Someone already has that username. Please pick another one.';
+      return res.status(409).json({ error: message, fields: emailTaken ? { email: message } : { username: message } });
     }
     logger.LogInfo('New candidate account "' + result.values.username + '" from ' + req.ip);
-    return res.status(201).json({ ok: true, redirect: '/?registered=1' });
+    const token = accounts.CreateVerification(created.id);
+    const verifyUrl = config.appOrigin + '/api/auth/verify-email?token=' + encodeURIComponent(token);
+    let delivery = { sent: false };
+    try {
+      delivery = await mailer.Send({ to: result.values.email, redirectUsername: result.values.username, subject: 'Verify your Surge Hiring Copilot email',
+      text: 'Hello ' + result.values.displayName + ',\n\nVerify your email within one hour: ' + verifyUrl,
+      html: '<p>Hello ' + EscapeHtml(result.values.displayName) + ',</p><p><a href="' + verifyUrl + '">Verify your email</a>. This link expires in one hour.</p>' });
+    } catch (error) {
+      logger.LogError('Candidate verification email could not be sent: ' + error.message);
+    }
+    return res.status(201).json({ ok: true, emailSent: Boolean(delivery.sent), redirect: '/?registered=1' });
+  });
+
+
+  // I consume a verification link once and send the visitor back to sign-in with a simple result message.
+  router.get('/verify-email', (req, res) => res.redirect('/?verified=' + (accounts.VerifyCandidateEmail(req.query.token) ? '1' : '0')));
+
+  // I always return the same response for reset requests, whether or not the email belongs to an account.
+  router.post('/forgot-password', CreateRateLimiter({ windowMs: 60 * 60 * 1000, limit: 5, message: 'Too many reset requests. Please try again later.' }), async (req, res) => {
+    const reset = accounts.CreatePasswordReset((req.body || {}).email);
+    if (reset) {
+      const resetUrl = config.appOrigin + '/reset-password?token=' + encodeURIComponent(reset.token);
+      try {
+        await mailer.Send({ to: reset.email, redirectUsername: reset.username, subject: 'Reset your Surge Hiring Copilot password', text: 'Reset your password within 30 minutes: ' + resetUrl,
+          html: '<p><a href="' + resetUrl + '">Reset your password</a>. This link expires in 30 minutes.</p>' });
+      } catch (error) {
+        logger.LogError('Password reset email could not be sent: ' + error.message);
+      }
+    }
+    return res.json({ ok: true, message: 'If an account matches that email, a reset link will be sent.' });
+  });
+
+  // I accept a new password only when the one-time reset token is valid and unused.
+  router.post('/reset-password', CreateRateLimiter({ windowMs: 15 * 60 * 1000, limit: 10, message: 'Too many reset attempts. Please wait before trying again.' }), async (req, res) => {
+    const body = req.body || {};
+    const ok = await accounts.ResetPassword(body.token, body.password);
+    return ok ? res.json({ ok: true }) : res.status(400).json({ error: 'That reset link is invalid or has expired. Request a new one.' });
+  });
+
+  // I send a fresh one-hour verification link only to the signed-in, unverified candidate.
+  router.post('/resend-verification', RequireSignedInApi, CreateRateLimiter({ windowMs: 60 * 60 * 1000, limit: 3, message: 'Too many verification emails requested. Please wait before trying again.' }), async (req, res) => {
+    const pending = accounts.ResendVerification(req.currentUser);
+    if (pending) {
+      const verifyUrl = config.appOrigin + '/api/auth/verify-email?token=' + encodeURIComponent(pending.token);
+      try {
+        const delivery = await mailer.Send({ to: pending.email, redirectUsername: req.currentUser.username, subject: 'Verify your Surge Hiring Copilot email', text: 'Verify your email within one hour: ' + verifyUrl });
+        return res.json({ ok: true, message: delivery.sent ? 'A new verification link has been sent.' : 'Email delivery is disabled. Please contact the administrator.' });
+      } catch (error) {
+        logger.LogError('Candidate verification email could not be resent: ' + error.message);
+        return res.json({ ok: true, message: 'The email could not be sent just now. Please try again later.' });
+      }
+    }
+    return res.json({ ok: true, message: 'Your email is already verified.' });
   });
 
   return router;

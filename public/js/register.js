@@ -6,7 +6,7 @@
   const form = document.getElementById('register-form');
   const submitButton = document.getElementById('submit');
   const errorBox = document.getElementById('form-error');
-  const fields = ['displayName', 'username', 'password', 'confirm'];
+  const fields = ['displayName', 'email', 'username', 'password', 'confirm'];
 
   const inputs = {};
   const messages = {};
@@ -106,11 +106,12 @@
       const result = await Surge.PostJson('/api/auth/register', {
         displayName: inputs.displayName.value,
         username: inputs.username.value,
+        email: inputs.email.value,
         password: inputs.password.value,
       });
       if (result.status === 201) {
         form.reset();
-        window.location.assign('/?registered=1');
+        window.location.assign('/?registered=1' + (result.data.emailSent ? '' : '&email=off'));
         return;
       }
       if (result.data && result.data.fields) {

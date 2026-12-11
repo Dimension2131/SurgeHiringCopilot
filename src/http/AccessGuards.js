@@ -1,7 +1,5 @@
 'use strict';
 
-const rateLimit = require('express-rate-limit');
-
 const SafeMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 // I build the guard that protects every request that changes something (anything other than a plain read,
@@ -28,6 +26,7 @@ function CreateRequestGuard(config) {
 // job requisitions and job roles. "skipSuccessful" means only failed requests count, so normal use never
 // gets anyone locked out.
 function CreateRateLimiter(options) {
+  const rateLimit = require('express-rate-limit');
   return rateLimit({
     windowMs: options.windowMs,
     limit: options.limit,
@@ -68,6 +67,7 @@ function CreateCurrentUserLoader(accounts) {
     if (!user) {
       return req.session.regenerate((error) => next(error));
     }
+    if ((stored.authVersion || 0) !== (user.authVersion || 0)) return req.session.regenerate((error) => next(error));
     req.currentUser = user;
     return next();
   };
@@ -88,6 +88,11 @@ function RequireOwnPassword(req, res, next) {
 
 // I let a request through only if someone is signed in, otherwise I answer "not signed in" (401). I use it
 // on the API routes that need a signed-in person.
+function RequireVerifiedCandidate(req, res, next) {
+  if (req.currentUser && req.currentUser.role === 'CANDIDATE' && !req.currentUser.emailVerified) return res.status(403).json({ error: 'Please verify your email before applying.', code: 'EMAIL_NOT_VERIFIED' });
+  return next();
+}
+
 function RequireSignedInApi(req, res, next) {
   if (!req.currentUser) {
     return res.status(401).json({ error: "You're not signed in." });
@@ -181,6 +186,7 @@ module.exports = {
   CreateCurrentUserLoader,
   RequireOwnPassword,
   RequireSignedInApi,
+  RequireVerifiedCandidate,
   RequireSignedInPage,
   CreateRolePageGuard,
   DisableCaching,

@@ -30,6 +30,14 @@
     document.getElementById('user-role').textContent = data.user.roleLabel;
     document.getElementById('welcome').textContent = 'Welcome, ' + data.user.displayName;
     document.getElementById('role-summary').textContent = RoleSummaries[data.user.role] || '';
+    if (data.user.role === 'CANDIDATE' && !data.user.emailVerified) {
+      const panel = document.getElementById('verification-panel');
+      panel.hidden = false;
+      document.getElementById('resend-verification').addEventListener('click', async () => {
+        const sent = await Surge.PostJson('/api/auth/resend-verification', {});
+        Surge.ShowText(document.getElementById('verification-message'), sent.data.message || 'Please try again later.');
+      });
+    }
     if (data.user.abilities.viewRequests) {
       await ShowOverview();
     } else if (data.user.abilities.manageAccounts) {

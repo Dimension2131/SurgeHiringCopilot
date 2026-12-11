@@ -85,6 +85,12 @@ function LoadEnvironment(source, overrides) {
     ? path.resolve(ProjectRoot, env.DATABASE_PATH)
     : path.join(ProjectRoot, 'data', 'app.db');
 
+  const emailMode = (env.EMAIL_MODE || 'ethereal').toLowerCase();
+  if (!['ethereal', 'gmail_redirect', 'off'].includes(emailMode)) throw new Error('EMAIL_MODE must be ethereal, gmail_redirect or off.');
+  if (emailMode === 'gmail_redirect' && (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD || !/^.+\+\{username\}@gmail\.com$/i.test(env.GMAIL_REDIRECT_BASE || ''))) {
+    throw new Error('Gmail redirect mode needs GMAIL_USER, GMAIL_APP_PASSWORD and GMAIL_REDIRECT_BASE such as name+{username}@gmail.com.');
+  }
+
   const config = Object.assign(
     {
       // I only let this computer connect directly. The tunnel program runs here and connects locally, so
@@ -100,6 +106,13 @@ function LoadEnvironment(source, overrides) {
       sessionIdleMs: ReadWholeNumberSetting(env.SESSION_IDLE_MINUTES, 30, 'SESSION_IDLE_MINUTES', 1, 1440) * 60 * 1000,
       sessionMaxMs: ReadWholeNumberSetting(env.SESSION_MAX_HOURS, 8, 'SESSION_MAX_HOURS', 1, 168) * 60 * 60 * 1000,
       databasePath,
+      emailMode,
+      emailFrom: env.EMAIL_FROM || '',
+      gmailUser: env.GMAIL_USER || '',
+      gmailAppPassword: env.GMAIL_APP_PASSWORD || '',
+      gmailRedirectBase: env.GMAIL_REDIRECT_BASE || '',
+      verificationTokenMinutes: 60,
+      passwordResetMinutes: 30,
       demoMode,
       demoSharedPassword,
       // I keep the rate limits here so I can tune them in one place. Each limit counts requests inside its window.

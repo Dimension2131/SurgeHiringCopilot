@@ -9,6 +9,7 @@ const session = require('express-session');
 const { LoadEnvironment } = require('./config/AppSettings');
 const { OpenDatabase } = require('./database/Database');
 const { CreateAccountService } = require('./auth/AccountService');
+const { CreateEmailService } = require('./email/EmailService');
 const Logger = require('./util/Logger');
 const AccessGuards = require('./http/AccessGuards');
 const { CreateAuthRouter, SessionCookieName } = require('./http/AuthRoutes');
@@ -43,7 +44,7 @@ function ServePublicPage(fileName) {
 // listening here; that happens in StartApplication. Keeping the two apart lets me build an app without
 // opening a port, which is what my local tests do. The job requisition, template, job role and staff
 // account services are optional so the sign-in part of the app can still be built and checked on its own.
-function CreateApp(config, accounts, logger, requestService, templateService, jobRoleService, staffAccounts) {
+function CreateApp(config, accounts, logger, requestService, templateService, jobRoleService, staffAccounts, emailService) {
   const app = express();
   app.disable('x-powered-by');
   // I trust exactly one proxy hop (the tunnel program), so req.ip and HTTPS detection reflect the real
@@ -102,7 +103,7 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
     AccessGuards.DisableCaching,
     AccessGuards.CreateRequestGuard(config),
     express.json({ limit: '4kb', strict: true }),
-    CreateAuthRouter({ accounts, config, logger })
+    CreateAuthRouter({ accounts, config, logger, emailService })
   );
 
   if (templateService) {
@@ -150,6 +151,8 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
   // These pages are open to anyone (sign in and sign up), or to anyone signed in (no access and home).
   app.get('/', AccessGuards.DisableCaching, ServePublicPage('index.html'));
   app.get('/register', AccessGuards.DisableCaching, ServePublicPage('register.html'));
+  app.get('/forgot-password', AccessGuards.DisableCaching, (req, res) => res.sendFile(path.join(ViewsDirectory, 'forgot-password.html')));
+  app.get('/reset-password', AccessGuards.DisableCaching, (req, res) => res.sendFile(path.join(ViewsDirectory, 'reset-password.html')));
   app.get('/no-access', AccessGuards.DisableCaching, AccessGuards.RequireSignedInPage, (req, res) => {
     res.status(403).sendFile(NoAccessPage);
   });
@@ -189,6 +192,7 @@ async function StartApplication() {
       ' job requisition(s) that were APPROVED or DECLINED (those statuses no longer exist).');
   }
   const accounts = CreateAccountService(database, config, Logger);
+  const emailService = CreateEmailService(config, Logger);
   if (config.demoMode) {
     await accounts.SeedDemoAccounts();
   }
@@ -203,7 +207,7 @@ async function StartApplication() {
   });
   const templateService = CreateInterviewTemplateService(database.interviewTemplates);
   const jobRoleService = CreateJobRoleService(database.jobRoles, Logger);
-  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database));
+  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService);
   const server = app.listen(config.port, config.host);
   server.on('listening', () => {
     Logger.LogInfo('Surge Hiring Copilot is running at http://localhost:' + config.port);

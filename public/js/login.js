@@ -14,9 +14,12 @@
   Surge.SetUpEnterToAdvance(form);
   Surge.SetUpBackButtonProtection({ signedInPage: false });
 
-  if (new URLSearchParams(window.location.search).get('registered') === '1') {
-    Surge.ShowText(notice, 'Your account is ready. Sign in to get started.');
-  }
+  const query = new URLSearchParams(window.location.search);
+  if (query.get('registered') === '1') Surge.ShowText(notice, query.get('email') === 'off'
+    ? 'Your account was created, but email delivery is unavailable. Contact the administrator to arrange verification.'
+    : 'Your account was created. Check your email and verify it before applying.');
+  if (query.get('verified') === '1') Surge.ShowText(notice, 'Your email is verified. You can now sign in.');
+  if (query.get('verified') === '0') Surge.ShowText(notice, 'That verification link is invalid or expired. Sign in and request another link.');
 
   // I pick the message to show for a failed request: the server's own wording when it sent one (so the text
   // for a wrong sign-in is written in one place, in AuthRoutes.js), or the built-in fallback when it did not.
