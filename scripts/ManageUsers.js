@@ -10,12 +10,10 @@
 const { CreateStaffAccountService, GenerateTemporaryPassword } = require('../src/accounts/StaffAccountService');
 const { LoadEnvironment } = require('../src/config/AppSettings');
 const { OpenDatabase } = require('../src/database/Database');
-const { CreateAccountService } = require('../src/auth/AccountService');
 const { HashPassword } = require('../src/auth/PasswordHasher');
 const { Roles, IsValidRole } = require('../src/config/Roles');
 const { SeniorityLabels } = require('../src/config/RequestWorkflow');
 const { NormalizeUsername } = require('../src/util/InputValidation');
-const Logger = require('../src/util/Logger');
 
 // Prints a message and stops the tool with an error code. I use it for wrong usage, like a missing
 // username, so the tool explains what to type instead of failing quietly.
@@ -30,7 +28,6 @@ async function RunAdminCommand() {
   const [command, ...args] = process.argv.slice(2);
   const config = LoadEnvironment();
   const database = OpenDatabase(config.databasePath);
-  const accounts = CreateAccountService(database, config, Logger);
 
   if (command === 'list') {
     console.table(database.ListUsers());

@@ -19,7 +19,7 @@ const RequestColumns =
   ' r.work_arrangement AS workArrangement, r.job_role_id AS jobRoleId, jr.name AS jobRoleName,' +
   ' r.target_start_date AS targetStartDate, r.template_id AS templateId, t.name AS templateName,' +
   ' r.original_description AS originalDescription,' +
-  ' r.job_description AS jobDescription, r.status, r.created_at AS createdAt, r.updated_at AS updatedAt' +
+  ' r.job_description AS jobDescription, r.status, r.created_at AS createdAt, r.updated_at AS updatedAt, r.closed_at AS closedAt' +
   ' FROM hiring_requests r JOIN users u ON u.id = r.requested_by' +
   ' JOIN interview_templates t ON t.id = r.template_id' +
   ' JOIN job_roles jr ON jr.id = r.job_role_id' +
@@ -46,13 +46,14 @@ function RequestTableDefinition(tableName) {
     ' job_description TEXT NOT NULL,' +
     ' status TEXT NOT NULL CHECK (status IN (' + ToSqlList(Object.values(RequestStatuses)) + ')),' +
     " created_at TEXT NOT NULL DEFAULT (datetime('now'))," +
-    " updated_at TEXT NOT NULL DEFAULT (datetime('now'))" +
+    " updated_at TEXT NOT NULL DEFAULT (datetime('now'))," +
+    ' closed_at TEXT' +
     ');';
 }
 
 // These are the columns I copy from an old requisitions table into the new one. The text is fixed in my own code.
 const CopiedColumns = 'id, requested_by, hiring_manager_id, job_title, positions, reason, seniority, location, work_arrangement,' +
-  ' job_role_id, target_start_date, template_id, original_description, job_description, status, created_at, updated_at';
+  ' job_role_id, target_start_date, template_id, original_description, job_description, status, created_at, updated_at, closed_at';
 
 // I upgrade a requisitions table made by an older version of the app, whose CHECK rule only knows the old
 // statuses (including APPROVED and DECLINED). SQLite cannot change a CHECK rule in place, so I follow
@@ -123,9 +124,14 @@ function CreateHiringRequestTables(db) {
   // already exists, and give every requisition without one its own Project Leader as hiring manager (the
   // default). I do this before the status upgrade, because that rebuild copies this column across too.
   AddColumnIfMissing(db, 'hiring_requests', 'hiring_manager_id', 'INTEGER REFERENCES users(id)');
+  AddColumnIfMissing(db, 'hiring_requests', 'closed_at', 'TEXT');
   db.exec('UPDATE hiring_requests SET hiring_manager_id = requested_by WHERE hiring_manager_id IS NULL;');
+  db.exec("UPDATE hiring_requests SET closed_at = updated_at WHERE status IN ('FILLED', 'WITHDRAWN') AND closed_at IS NULL;");
   db.exec('CREATE INDEX IF NOT EXISTS idx_hiring_requests_hiring_manager ON hiring_requests(hiring_manager_id);');
-  return UpgradeStatusRule(db);
+  const removed = UpgradeStatusRule(db);
+  // I stamp every closed vacancy, including status changes made by a later phase through a direct store update.
+  db.exec("CREATE TRIGGER IF NOT EXISTS trg_hiring_requests_closed_at AFTER UPDATE OF status ON hiring_requests WHEN NEW.status IN ('FILLED', 'WITHDRAWN') AND NEW.closed_at IS NULL BEGIN UPDATE hiring_requests SET closed_at = datetime('now') WHERE id = NEW.id; END;");
+  return removed;
 }
 
 // SQLite returns special row objects; I copy each into an ordinary object (empty results stay undefined).
@@ -165,7 +171,7 @@ function CreateHiringRequestStore(db) {
       " WHERE id = ? AND status = ?"
     ),
     updateStatus: db.prepare(
-      "UPDATE hiring_requests SET status = ?, updated_at = datetime('now') WHERE id = ? AND status = ?"
+      "UPDATE hiring_requests SET status = ?, updated_at = datetime('now'), closed_at = CASE WHEN ? IN ('FILLED', 'WITHDRAWN') THEN COALESCE(closed_at, datetime('now')) ELSE closed_at END WHERE id = ? AND status = ?"
     ),
   };
 
@@ -241,7 +247,7 @@ function CreateHiringRequestStore(db) {
     // the given event type (SENT_BACK, PROCEEDED, WITHDRAWN...), or STATUS_CHANGED.
     ChangeStatus({ id, actorId, expectedStatus, newStatus, comment, eventType }) {
       return RunInTransaction(db, () => {
-        const info = statements.updateStatus.run(newStatus, id, expectedStatus);
+        const info = statements.updateStatus.run(newStatus, newStatus, id, expectedStatus);
         if (Number(info.changes) === 0) {
           return { ok: false, reason: 'changed' };
         }

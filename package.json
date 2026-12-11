@@ -7,7 +7,7 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "start": "node --env-file=.env src/server.js",
+    "start": "node src/server.js",
     "test": "node --test \"tests/*.test.js\"",
     "dev": "node --watch --env-file=.env src/server.js",
     "users": "node --env-file=.env scripts/ManageUsers.js list",
@@ -24,6 +24,7 @@
     "mammoth": "^1.13.1",
     "multer": "^2.5.0",
     "nodemailer": "^10.6.6",
-    "pdfjs-dist": "^6.5.438"
+    "pdfjs-dist": "^6.5.438",
+    "compromise": "^14.14.4"
   }
 }

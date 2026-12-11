@@ -7,18 +7,23 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/css/site.css">
   <script src="/js/common.js" defer></script>
+  <script src="/js/side-menu.js" defer></script>
   <script src="/js/applications.js" defer></script>
 </head>
 <body class="app-page">
   <header class="topbar">
-    <p class="wordmark">surge <span class="product">Careers</span></p>
-    <nav class="who"><a class="action-link" href="/vacancies">Browse vacancies</a> <a class="action-link" href="/app">Workspace</a></nav>
+    <p class="wordmark">surge <span class="product">Hiring Copilot</span></p>
+    <div id="shell-user" class="who">
+      <p class="who-text"><span id="user-name" class="who-name">Loading</span> <span id="user-role" class="who-role"></span></p>
+      <button type="button" id="shell-signout" class="ghost">Sign out</button>
+    </div>
   </header>
-  <main class="workspace wide">
-    <div class="page-heading"><h1>My applications</h1></div>
+  <main class="workspace wide" aria-labelledby="applications-title">
+    <div class="page-heading"><h1 id="applications-title">My applications</h1><a class="button-link secondary-link" href="/vacancies">Browse vacancies</a></div>
     <p class="lead">Check the status of the vacancies you have applied for.</p>
+    <p id="applications-loading" class="loading-message" role="status">Loading your applications…</p>
     <p id="applications-error" class="error" role="alert" hidden></p>
-    <section id="applications-list" aria-live="polite"></section>
+    <section id="applications-list" aria-live="polite" aria-busy="true"></section>
   </main>
 </body>
 </html>

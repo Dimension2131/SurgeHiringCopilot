@@ -31,9 +31,9 @@ function CreateSkillDescriptions(name, seniority) {
 
 // I build the initial rubric from the approved must-have skills and the four general criteria.
 function BuildInitialRubric(skills, seniority) {
-  const skillRows = skills.filter((skill) => skill.category === 'MUST_HAVE').map((skill) => ({ name: skill.name, category: skill.category, weight: skill.weight, scoreDescriptions: CreateSkillDescriptions(skill.name, seniority) }));
+  const skillRows = skills.map((skill) => ({ name: skill.name, category: skill.category, weight: skill.weight, assessmentScope: 'CV', scoreDescriptions: CreateSkillDescriptions(skill.name, seniority) }));
   const existingNames = new Set(skillRows.map((skill) => skill.name.toLowerCase()));
-  const generalRows = GeneralCriteria.filter((criterion) => !existingNames.has(criterion.name.toLowerCase())).map((criterion) => ({ name: criterion.name, category: 'NICE_TO_HAVE', weight: 2, scoreDescriptions: criterion.descriptions }));
+  const generalRows = GeneralCriteria.filter((criterion) => !existingNames.has(criterion.name.toLowerCase())).map((criterion) => ({ name: criterion.name, category: 'NICE_TO_HAVE', weight: 2, assessmentScope: 'INTERVIEW', scoreDescriptions: criterion.descriptions }));
   return [...skillRows, ...generalRows];
 }
 
@@ -86,11 +86,13 @@ function CreateVacancyService({ requestStore, vacancyStore, aiStore, queue, logg
     if (request.status !== RequestStatuses.REQUIREMENTS_REVIEW) return Refuse(409, 'The rubric can only be edited during requirements review.');
     const rows = body && body.rubric;
     if (!Array.isArray(rows) || rows.length < 1 || rows.length > 60) return Refuse(400, 'The rubric must contain between 1 and 60 criteria.');
+    const existingRubric = vacancyStore.ListRubric(id);
     const seen = new Set(); const clean = [];
-    for (const row of rows) {
+    for (const [index, row] of rows.entries()) {
       if (!row || typeof row.name !== 'string' || !row.name.trim() || row.name.trim().length > 100 || !['MUST_HAVE', 'NICE_TO_HAVE'].includes(row.category) || !Number.isInteger(row.weight) || row.weight < 1 || row.weight > 5 || !Array.isArray(row.scoreDescriptions) || row.scoreDescriptions.length !== 5 || row.scoreDescriptions.some((item) => typeof item !== 'string' || !item.trim() || item.length > 300)) return Refuse(400, 'Each rubric criterion needs a name, category, weight from 1 to 5, and five score descriptions.');
       const key = row.name.trim().toLowerCase(); if (seen.has(key)) return Refuse(400, 'Rubric criteria must have unique names.'); seen.add(key);
-      clean.push({ name: row.name.trim(), category: row.category, weight: row.weight, scoreDescriptions: row.scoreDescriptions.map((item) => item.trim()) });
+      const existingScope = existingRubric[index] && existingRubric[index].assessmentScope;
+      clean.push({ name: row.name.trim(), category: row.category, weight: row.weight, assessmentScope: existingScope || 'CV', scoreDescriptions: row.scoreDescriptions.map((item) => item.trim()) });
     }
     vacancyStore.SaveRubric(id, clean); return { ok: true, rubric: vacancyStore.ListRubric(id) };
   }

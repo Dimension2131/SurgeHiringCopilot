@@ -19,10 +19,14 @@
     </div>
   </header>
 
-  <main class="workspace wide">
+  <main class="workspace wide" aria-labelledby="welcome">
     <h1 id="welcome">Just a moment</h1>
     <p id="role-summary" class="lead"></p>
     <section id="verification-panel" class="notice" hidden><p>Your email is not verified yet. Verify it before applying for a role.</p><button type="button" id="resend-verification" class="primary">Resend verification email</button><p id="verification-message" role="status" hidden></p></section>
+    <section id="candidate-actions" class="candidate-actions" aria-label="Candidate tasks" hidden>
+      <a class="action-card" href="/vacancies"><span class="action-card-title">Browse vacancies</span><span>Explore open roles and submit an application.</span><span class="action-card-cta">Explore opportunities</span></a>
+      <a class="action-card" href="/applications"><span class="action-card-title">My applications</span><span>Return to applications you have already submitted.</span><span class="action-card-cta">View application status</span></a>
+    </section>
     <ul id="account-counts" class="counts"></ul>
     <section id="overview" hidden>
       <ul id="status-counts" class="counts"></ul>

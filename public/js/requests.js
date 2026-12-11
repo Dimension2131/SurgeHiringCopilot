@@ -24,9 +24,12 @@
   // moving to the list clears the page error and the message would otherwise vanish straight away.
   let messageForList = null;
   let skillDraft = [];
-  let skillPollTimer = null;
   let rubricDraft = [];
-  let advertPollTimer = null;
+  const PanelPollTimers = { skills: null, advert: null };
+  let loadedVacancyRequestId = null;
+  let lastAdvertJobStatus = null;
+  let advertDraftDirty = false;
+  let advertPreviewOpen = false;
 
   // I create an element with a CSS class and some text. Text goes in with textContent (never innerHTML), so
   // anything a person typed is shown as plain text and can never run as code.
@@ -41,9 +44,57 @@
     return element;
   }
 
+  // I stop one panel's timer when its requisition is no longer visible or its job has finished.
+  function StopPanelPoll(panelName) {
+    if (PanelPollTimers[panelName]) clearTimeout(PanelPollTimers[panelName]);
+    PanelPollTimers[panelName] = null;
+  }
+
+  // I poll one panel without re-rendering the whole detail page or disturbing another panel's timer.
+  function SchedulePanelPoll(panelName, requestId, refresh) {
+    StopPanelPoll(panelName);
+    PanelPollTimers[panelName] = setTimeout(async () => {
+      PanelPollTimers[panelName] = null;
+      if (window.location.hash !== '#' + requestId) return;
+      try { await refresh(requestId); } catch (error) {
+        const status = document.getElementById(panelName === 'skills' ? 'skills-status' : 'advert-status');
+        status.textContent = 'Connection interrupted. I will check the job again shortly.';
+        SchedulePanelPoll(panelName, requestId, refresh);
+      }
+    }, 900);
+  }
+
+  // I run a panel action once, keep its button disabled while it is in flight and report a clear result.
+  async function RunPanelAction(button, errorElement, statusElement, action, successMessage, failureMessage) {
+    if (!button || button.disabled) return false;
+    button.disabled = true;
+    errorElement.hidden = true;
+    statusElement.textContent = 'Working…';
+    try {
+      const result = await action();
+      if (result.status === 200) {
+        statusElement.textContent = successMessage;
+        return true;
+      }
+      Surge.ShowText(errorElement, (result.data && result.data.error) || failureMessage);
+      statusElement.textContent = 'The change was not saved.';
+      return false;
+    } catch (error) {
+      Surge.ShowText(errorElement, 'Could not reach the server. Please try again.');
+      statusElement.textContent = 'The connection failed. Your current edits are still here.';
+      return false;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   // I show one of the three sections (list, form or detail) and hide the other two, then put keyboard focus on
   // the page heading so screen reader users know the view changed.
   function ShowView(view) {
+    if (view !== detailView) {
+      StopPanelPoll('skills');
+      StopPanelPoll('advert');
+    }
     listView.hidden = view !== listView;
     formView.hidden = view !== formView;
     detailView.hidden = view !== detailView;
@@ -244,7 +295,7 @@
   // I ask the server who is signed in, fill in the name and role in the top bar and remember what they may do.
   // If nobody is signed in the person goes back to the sign-in page.
   async function LoadSignedInUser() {
-    const result = await Surge.GetJson('/api/auth/me');
+    const result = await Surge.GetCurrentUser();
     if (result.status === 401) {
       window.location.replace('/');
       return false;
@@ -333,6 +384,8 @@
   // I first ask the server to move it to In review (the agreed "starts when HR opens it" rule) and load it again,
   // so HR sees the review buttons straight away and the Project Leader can no longer edit it underneath them.
   async function ShowDetail(id) {
+    StopPanelPoll('skills');
+    StopPanelPoll('advert');
     Surge.HideText(pageError);
     let result = await Surge.GetJson('/api/requests/' + id);
     if (result.status === 200 && result.data.allowedActions.startsReviewOnOpen) {
@@ -457,62 +510,89 @@
     const isReview = canManage && data.request.status === 'REQUIREMENTS_REVIEW';
     const isAnalysis = canManage && data.request.status === 'REQUIREMENTS_ANALYSIS';
     panel.hidden = !isReview && !isAnalysis;
-    if (panel.hidden) return;
+    if (panel.hidden) { StopPanelPoll('skills'); return; }
     error.hidden = true;
     retry.hidden = !(isAnalysis && (!job || job.status === 'FAILED'));
     actions.hidden = !isReview;
-    const isBusy = Boolean(job && (job.status === 'QUEUED' || job.status === 'RUNNING'));
-    if (isBusy) status.textContent = 'Generating skills. This page will refresh when the job finishes.';
+    const isBusy = Boolean(job && ['QUEUED', 'RUNNING'].includes(job.status));
+    panel.setAttribute('aria-busy', String(isBusy));
+    if (isBusy) status.textContent = job.status === 'QUEUED' ? 'Skill generation is queued.' : 'Gemini is analysing the job description. The complete skill list will appear when validation finishes.';
     else if (job && job.status === 'FAILED') status.textContent = 'Skill generation failed: ' + (job.errorMessage || 'Please retry generation.');
-    else status.textContent = isReview ? 'Edit the list, choose a weight from 1 (lowest) to 5 (highest), then save.' : 'Requirements analysis is ready to retry.';
+    else status.textContent = isReview ? 'Review the generated skills, choose a weight from 1 (lowest) to 5 (highest), then save.' : 'Requirements analysis is ready to retry.';
     skillDraft = (data.skills || []).map((skill) => ({ name: skill.name, category: skill.category, weight: skill.weight }));
     RenderSkillEditor(isBusy);
     ['add-must-skill', 'add-nice-skill', 'save-skills', 'regenerate-skills'].forEach((id) => { document.getElementById(id).disabled = isBusy; });
-    if (job && (job.status === 'QUEUED' || job.status === 'RUNNING')) {
-      if (skillPollTimer) clearTimeout(skillPollTimer);
-      const requestId = data.request.id;
-      skillPollTimer = setTimeout(() => {
-        if (window.location.hash === '#' + requestId) ShowDetail(requestId);
-      }, 1800);
+    if (isBusy) SchedulePanelPoll('skills', data.request.id, RefreshSkillsPanel);
+    else StopPanelPoll('skills');
+  }
+
+  // I refresh only the skills job state; I replace the editor once the job finishes, never during a user's edits.
+  async function RefreshSkillsPanel(requestId) {
+    let result;
+    try { result = await Surge.GetJson('/api/requests/' + requestId); } catch (error) {
+      document.getElementById('skills-status').textContent = 'Connection interrupted. I will check the skills job again shortly.';
+      SchedulePanelPoll('skills', requestId, RefreshSkillsPanel);
+      return;
     }
+    if (result.status !== 200) {
+      document.getElementById('skills-status').textContent = 'The skills job status could not be loaded. I will retry shortly.';
+      SchedulePanelPoll('skills', requestId, RefreshSkillsPanel);
+      return;
+    }
+    const data = result.data;
+    const job = data.aiJob;
+    const status = document.getElementById('skills-status');
+    const isBusy = Boolean(job && ['QUEUED', 'RUNNING'].includes(job.status));
+    if (isBusy) {
+      status.textContent = job.status === 'QUEUED' ? 'Skill generation is queued.' : 'Gemini is analysing the job description. The complete skill list will appear when validation finishes.';
+      document.getElementById('skills-panel').setAttribute('aria-busy', 'true');
+      document.getElementById('retry-skills').hidden = true;
+      document.getElementById('retry-skills').disabled = true;
+      ['add-must-skill', 'add-nice-skill', 'save-skills', 'regenerate-skills'].forEach((id) => { document.getElementById(id).disabled = true; });
+      document.querySelectorAll('#skills-editor input, #skills-editor select, #skills-editor button').forEach((control) => { control.disabled = true; });
+      SchedulePanelPoll('skills', requestId, RefreshSkillsPanel);
+      return;
+    }
+    const isReview = data.canManageSkills && data.request.status === 'REQUIREMENTS_REVIEW';
+    const isAnalysis = data.canManageSkills && data.request.status === 'REQUIREMENTS_ANALYSIS';
+    document.getElementById('skills-panel').hidden = !isReview && !isAnalysis;
+    document.getElementById('skills-panel').setAttribute('aria-busy', 'false');
+    if (!isReview && !isAnalysis) { StopPanelPoll('skills'); return; }
+    skillDraft = (data.skills || []).map((skill) => ({ name: skill.name, category: skill.category, weight: skill.weight }));
+    RenderSkillEditor(false);
+    document.getElementById('skills-actions').hidden = !isReview;
+    document.getElementById('retry-skills').hidden = !(isAnalysis && (!job || job.status === 'FAILED'));
+    document.getElementById('retry-skills').disabled = false;
+    ['add-must-skill', 'add-nice-skill', 'save-skills', 'regenerate-skills'].forEach((id) => { document.getElementById(id).disabled = false; });
+    status.textContent = job && job.status === 'FAILED'
+      ? 'Skill generation failed: ' + (job.errorMessage || 'Please retry generation.')
+      : 'Skill generation is complete. Review the list and save any changes.';
+    StopPanelPoll('skills');
   }
 
-  // I save the full edited list in one request, so adding, removing and moving skills has one consistent result.
+  // I save the full edited list in one request and keep the current editor in place after success.
   async function SaveSkills() {
-    const error = document.getElementById('skills-error'); error.hidden = true;
-    const button = document.getElementById('save-skills'); button.disabled = true;
-    try {
-      const result = await Surge.SendJson('PUT', '/api/requests/' + openRequest.request.id + '/skills', { skills: skillDraft });
-      if (result.status === 200) await ShowDetail(openRequest.request.id);
-      else Surge.ShowText(error, (result.data && result.data.error) || 'Could not save the skills.');
-    } catch (failure) { Surge.ShowText(error, 'Could not reach the server. Please try again.'); }
-    finally { button.disabled = false; }
+    const requestId = openRequest.request.id;
+    const saved = await RunPanelAction(document.getElementById('save-skills'), document.getElementById('skills-error'), document.getElementById('skills-status'),
+      () => Surge.SendJson('PUT', '/api/requests/' + requestId + '/skills', { skills: skillDraft }), 'Skills saved.', 'Could not save the skills.');
+    if (saved) RenderSkillEditor(false);
   }
 
-  // I request a full replacement list while keeping the current HR edits until Gemini succeeds.
+  // I ask Gemini for a replacement skill list and refresh only the skills panel while it is running.
   async function RegenerateSkills() {
-    const error = document.getElementById('skills-error'); error.hidden = true;
-    const button = document.getElementById('regenerate-skills'); button.disabled = true;
-    try {
-      const result = await Surge.PostJson('/api/requests/' + openRequest.request.id + '/regenerate-skills', {});
-      if (result.status === 200) await ShowDetail(openRequest.request.id);
-      else Surge.ShowText(error, (result.data && result.data.error) || 'Could not regenerate the skills.');
-    } catch (failure) { Surge.ShowText(error, 'Could not reach the server. Please try again.'); }
-    finally { button.disabled = false; }
+    const requestId = openRequest.request.id;
+    const queued = await RunPanelAction(document.getElementById('regenerate-skills'), document.getElementById('skills-error'), document.getElementById('skills-status'),
+      () => Surge.PostJson('/api/requests/' + requestId + '/regenerate-skills', {}), 'Skill generation queued.', 'Could not regenerate the skills.');
+    if (queued) await RefreshSkillsPanel(requestId);
   }
 
   // I retry an initial generation that failed after its automatic provider retries.
   async function RetrySkills() {
-    const error = document.getElementById('skills-error'); error.hidden = true;
-    const button = document.getElementById('retry-skills'); button.disabled = true;
-    try {
-      const result = await Surge.PostJson('/api/requests/' + openRequest.request.id + '/retry-skills', {});
-      if (result.status === 200) await ShowDetail(openRequest.request.id);
-      else Surge.ShowText(error, (result.data && result.data.error) || 'Could not retry generation.');
-    } catch (failure) { Surge.ShowText(error, 'Could not reach the server. Please try again.'); }
-    finally { button.disabled = false; }
+    const requestId = openRequest.request.id;
+    const queued = await RunPanelAction(document.getElementById('retry-skills'), document.getElementById('skills-error'), document.getElementById('skills-status'),
+      () => Surge.PostJson('/api/requests/' + requestId + '/retry-skills', {}), 'Skill generation queued again.', 'Could not retry generation.');
+    if (queued) await RefreshSkillsPanel(requestId);
   }
-
 
   // I draw each rubric criterion as editable fields and keep every change in rubricDraft until HR saves it.
   function RenderRubricEditor(isDisabled) {
@@ -550,118 +630,163 @@
     });
   }
 
-  // I load the advert, rubric and advert-generation job for HR. I poll only while the persistent queue says
-  // the advert is queued or running, and I stop polling if the person navigates away from this requisition.
+  // I load only the vacancy panel data and keep existing advert and rubric edits during every background poll.
   async function LoadVacancyEditor(request) {
     const panel = document.getElementById('vacancy-panel');
     const error = document.getElementById('vacancy-error');
     const isHR = Boolean(signedInUser && signedInUser.abilities.reviewRequests);
     const isAvailable = request && ['REQUIREMENTS_REVIEW', 'VACANCY_OPEN'].includes(request.status);
     panel.hidden = !isHR || !isAvailable;
-    if (panel.hidden) return;
-    error.hidden = true;
+    if (panel.hidden) { StopPanelPoll('advert'); return; }
+    const isNewRequest = loadedVacancyRequestId !== request.id;
+    if (isNewRequest) {
+      panel.setAttribute('aria-busy', 'true');
+      document.getElementById('advert-status').textContent = 'Loading advert and vacancy rubric…';
+      document.getElementById('advert-text').disabled = true;
+      document.getElementById('save-advert').disabled = true;
+      document.getElementById('save-rubric').disabled = true;
+    }
     const result = await Surge.GetJson('/api/vacancies/manage/' + request.id);
+    if (!openRequest || openRequest.request.id !== request.id || window.location.hash !== '#' + request.id) return;
     if (result.status !== 200) {
+      panel.setAttribute('aria-busy', 'false');
       Surge.ShowText(error, (result.data && result.data.error) || 'Could not load the advert and vacancy rubric.');
+      document.getElementById('retry-vacancy-load').hidden = false;
       return;
     }
+    document.getElementById('retry-vacancy-load').hidden = true;
     const advert = result.data.advert;
     const job = result.data.aiJob;
     const advertText = document.getElementById('advert-text');
-    if (advert) advertText.value = advert.advertText;
-    else advertText.value = '';
-    rubricDraft = (result.data.rubric || []).map((item) => ({
-      name: item.name,
-      category: item.category,
-      weight: item.weight,
-      scoreDescriptions: Array.isArray(item.scoreDescriptions) ? item.scoreDescriptions.slice() : [],
-    }));
-    const isPublished = Boolean(advert && advert.status === 'PUBLISHED');
+    const wasBusy = ['QUEUED', 'RUNNING'].includes(lastAdvertJobStatus);
     const isBusy = Boolean(job && ['QUEUED', 'RUNNING'].includes(job.status));
+    if (isNewRequest) {
+      loadedVacancyRequestId = request.id;
+      advertDraftDirty = false;
+      lastAdvertJobStatus = null;
+      advertText.value = advert ? advert.advertText : '';
+      rubricDraft = (result.data.rubric || []).map((item) => ({
+        name: item.name, category: item.category, weight: item.weight,
+        scoreDescriptions: Array.isArray(item.scoreDescriptions) ? item.scoreDescriptions.slice() : [],
+      }));
+      RenderRubricEditor(request.status !== 'REQUIREMENTS_REVIEW');
+    } else if (wasBusy && job && job.status === 'COMPLETED' && advert && !advertDraftDirty) {
+      advertText.value = advert.advertText;
+    }
+    error.hidden = true;
+    advertText.disabled = false;
     const status = document.getElementById('advert-status');
-    if (isBusy) status.textContent = 'Generating the advert. This page will refresh when the job finishes.';
-    else if (job && job.status === 'FAILED') status.textContent = 'Advert generation failed: ' + (job.errorMessage || 'Please try again.');
+    const progress = document.getElementById('advert-progress');
+    if (job && job.progressText) {
+      progress.textContent = job.progressText;
+      progress.hidden = false;
+    } else {
+      progress.textContent = '';
+      progress.hidden = true;
+    }
+    const isPublished = Boolean(advert && advert.status === 'PUBLISHED');
+    if (job && job.status === 'QUEUED') status.textContent = 'Advert generation is queued. Waiting for Gemini…';
+    else if (job && job.status === 'RUNNING' && job.progressText && job.progressMode === 'STREAMING') status.textContent = 'Gemini is streaming the advert below. It is saved only when generation finishes.';
+    else if (job && job.status === 'RUNNING' && job.progressText) status.textContent = 'The completed advert response has arrived and is being saved.';
+    else if (job && job.status === 'RUNNING') status.textContent = 'Gemini is preparing the advert…';
+    else if (job && job.status === 'FAILED') status.textContent = 'Advert generation failed: ' + (job.errorMessage || 'Please retry. Any partial text is shown below.');
     else if (isPublished) status.textContent = 'Published. HR can edit this advert and save changes to the public listing.';
+    else if (job && job.status === 'COMPLETED') status.textContent = 'Advert generated and saved. Review or edit it before publishing.';
     else if (advert) status.textContent = 'Advert draft saved. Review it and publish when ready.';
     else status.textContent = 'No advert draft yet. Generate one with AI or write it here.';
-    document.getElementById('draft-advert').hidden = request.status !== 'REQUIREMENTS_REVIEW' || isPublished;
-    document.getElementById('draft-advert').disabled = isBusy;
+    const draftButton = document.getElementById('draft-advert');
+    draftButton.hidden = request.status !== 'REQUIREMENTS_REVIEW' || isPublished;
+    draftButton.disabled = isBusy;
+    draftButton.textContent = job && job.status === 'FAILED' ? 'Retry advert generation' : 'Generate advert with AI';
     document.getElementById('save-advert').disabled = isBusy;
+    document.getElementById('save-rubric').disabled = request.status !== 'REQUIREMENTS_REVIEW';
     document.getElementById('publish-vacancy').hidden = request.status !== 'REQUIREMENTS_REVIEW' || isPublished;
     document.getElementById('save-rubric').hidden = request.status !== 'REQUIREMENTS_REVIEW';
-    RenderRubricEditor(request.status !== 'REQUIREMENTS_REVIEW');
-    if (isBusy) {
-      if (advertPollTimer) clearTimeout(advertPollTimer);
-      const requestId = request.id;
-      advertPollTimer = setTimeout(() => {
-        if (window.location.hash === '#' + requestId) LoadVacancyEditor(request).catch(() => {});
-      }, 1800);
-    } else if (advertPollTimer) {
-      clearTimeout(advertPollTimer);
-      advertPollTimer = null;
+    lastAdvertJobStatus = job ? job.status : null;
+    panel.setAttribute('aria-busy', String(isBusy));
+    UpdateAdvertPreview();
+    if (isBusy) SchedulePanelPoll('advert', request.id, RefreshVacancyPanel);
+    else StopPanelPoll('advert');
+  }
+
+  // I refresh the advert job state without replacing HR's text, rubric edits or scroll position.
+  async function RefreshVacancyPanel(requestId) {
+    const request = openRequest && openRequest.request;
+    if (!request || request.id !== requestId) return;
+    await LoadVacancyEditor(request);
+  }
+
+  // I keep the inline preview as plain text so advert content can never be interpreted as HTML.
+  function UpdateAdvertPreview() {
+    const text = document.getElementById('advert-text').value;
+    document.getElementById('advert-preview').textContent = text;
+    document.getElementById('advert-preview-panel').hidden = !advertPreviewOpen;
+    document.getElementById('preview-advert').setAttribute('aria-expanded', String(advertPreviewOpen));
+  }
+
+  // I toggle the advert preview without navigating away from the editor.
+  function ToggleAdvertPreview() {
+    advertPreviewOpen = !advertPreviewOpen;
+    UpdateAdvertPreview();
+  }
+
+  // I queue AI advert drafting for the current requisition and begin polling only its advert panel.
+  async function DraftAdvert() {
+    if (!openRequest) return;
+    const request = openRequest.request;
+    const button = document.getElementById('draft-advert');
+    const queued = await RunPanelAction(button, document.getElementById('vacancy-error'), document.getElementById('advert-status'),
+      () => Surge.PostJson('/api/vacancies/manage/' + request.id + '/draft', {}), 'Advert generation queued. Gemini text will appear below as it arrives.', 'Could not queue advert generation.');
+    if (queued) {
+      button.disabled = true;
+      try { await LoadVacancyEditor(request); } catch (error) {
+        button.disabled = false;
+        Surge.ShowText(document.getElementById('vacancy-error'), 'The advert job was queued, but its status could not be loaded. Retry loading this panel.');
+        document.getElementById('retry-vacancy-load').hidden = false;
+      }
     }
   }
 
-  // I queue AI advert drafting for the current requisition. The server keeps the job in SQLite, so a page refresh
-  // or application restart does not lose it.
-  async function DraftAdvert() {
-    if (!openRequest) return;
-    const button = document.getElementById('draft-advert');
-    const error = document.getElementById('vacancy-error');
-    error.hidden = true; button.disabled = true;
-    try {
-      const result = await Surge.PostJson('/api/vacancies/manage/' + openRequest.request.id + '/draft', {});
-      if (result.status === 200) await LoadVacancyEditor(openRequest.request);
-      else Surge.ShowText(error, (result.data && result.data.error) || 'Could not queue advert generation.');
-    } catch (failure) {
-      Surge.ShowText(error, 'Could not reach the server. Please try again.');
-    } finally { button.disabled = false; }
-  }
-
-  // I save HR's advert text without changing the original requisition job description or skills.
+  // I save HR's advert text without replacing the field or moving the page after success.
   async function SaveAdvert() {
     if (!openRequest) return;
-    const button = document.getElementById('save-advert');
-    const error = document.getElementById('vacancy-error');
-    error.hidden = true; button.disabled = true;
-    try {
-      const advertText = document.getElementById('advert-text').value;
-      const result = await Surge.SendJson('PUT', '/api/vacancies/manage/' + openRequest.request.id + '/advert', { advertText });
-      if (result.status === 200) await LoadVacancyEditor(openRequest.request);
-      else Surge.ShowText(error, (result.data && result.data.error) || 'Could not save the advert.');
-    } catch (failure) {
-      Surge.ShowText(error, 'Could not reach the server. Please try again.');
-    } finally { button.disabled = false; }
+    const requestId = openRequest.request.id;
+    const advertField = document.getElementById('advert-text');
+    const advertText = advertField.value;
+    const saved = await RunPanelAction(document.getElementById('save-advert'), document.getElementById('vacancy-error'), document.getElementById('advert-status'),
+      () => Surge.SendJson('PUT', '/api/vacancies/manage/' + requestId + '/advert', { advertText }), 'Advert saved.', 'Could not save the advert.');
+    if (saved) {
+      advertDraftDirty = advertField.value !== advertText;
+      if (advertDraftDirty) document.getElementById('advert-status').textContent = 'Advert saved. Further edits made while saving are still unsaved.';
+      UpdateAdvertPreview();
+    }
   }
 
-  // I save the complete rubric at once, so the server can validate and replace it atomically.
+  // I save the complete rubric at once and leave the edited rows in place after success.
   async function SaveRubric() {
     if (!openRequest) return;
-    const button = document.getElementById('save-rubric');
-    const error = document.getElementById('vacancy-error');
-    error.hidden = true; button.disabled = true;
-    try {
-      const result = await Surge.SendJson('PUT', '/api/vacancies/manage/' + openRequest.request.id + '/rubric', { rubric: rubricDraft });
-      if (result.status === 200) await LoadVacancyEditor(openRequest.request);
-      else Surge.ShowText(error, (result.data && result.data.error) || 'Could not save the vacancy rubric.');
-    } catch (failure) {
-      Surge.ShowText(error, 'Could not reach the server. Please try again.');
-    } finally { button.disabled = false; }
+    const requestId = openRequest.request.id;
+    const saved = await RunPanelAction(document.getElementById('save-rubric'), document.getElementById('vacancy-error'), document.getElementById('rubric-status'),
+      () => Surge.SendJson('PUT', '/api/vacancies/manage/' + requestId + '/rubric', { rubric: rubricDraft }), 'Vacancy rubric saved.', 'Could not save the vacancy rubric.');
+    if (saved) RenderRubricEditor(false);
   }
 
-  // I ask the server to publish the saved advert and rubric and move the requisition to VACANCY_OPEN together.
+  // I publish the saved advert and rubric, then update only the status and vacancy panel.
   async function PublishVacancy() {
     if (!openRequest) return;
-    const button = document.getElementById('publish-vacancy');
-    const error = document.getElementById('vacancy-error');
-    error.hidden = true; button.disabled = true;
-    try {
-      const result = await Surge.PostJson('/api/vacancies/manage/' + openRequest.request.id + '/publish', {});
-      if (result.status === 200) await ShowDetail(openRequest.request.id);
-      else Surge.ShowText(error, (result.data && result.data.error) || 'Could not publish the vacancy.');
-    } catch (failure) {
-      Surge.ShowText(error, 'Could not reach the server. Please try again.');
-    } finally { button.disabled = false; }
+    const request = openRequest.request;
+    const published = await RunPanelAction(document.getElementById('publish-vacancy'), document.getElementById('vacancy-error'), document.getElementById('advert-status'),
+      () => Surge.PostJson('/api/vacancies/manage/' + request.id + '/publish', {}), 'Vacancy published successfully.', 'Could not publish the vacancy.');
+    if (published) {
+      request.status = 'VACANCY_OPEN';
+      const badge = document.getElementById('detail-status');
+      badge.className = BadgeClass('VACANCY_OPEN');
+      badge.textContent = 'Vacancy open';
+      try { await LoadVacancyEditor(request); } catch (error) {
+        Surge.ShowText(document.getElementById('vacancy-error'), 'The vacancy was published, but the advert panel could not be refreshed. Retry loading it.');
+        document.getElementById('retry-vacancy-load').hidden = false;
+      }
+    }
   }
 
   // I fill the whole detail view and decide which action panels to show. The panels come from the server's
@@ -705,7 +830,13 @@
 
     RenderHistory(data.history);
     RenderSkills(data);
-    LoadVacancyEditor(request).catch(() => { document.getElementById('vacancy-panel').hidden = true; });
+    LoadVacancyEditor(request).catch(() => {
+      if (!openRequest || openRequest.request.id !== request.id) return;
+      document.getElementById('vacancy-panel').hidden = false;
+      document.getElementById('vacancy-panel').setAttribute('aria-busy', 'false');
+      Surge.ShowText(document.getElementById('vacancy-error'), 'Could not reach the server. You can retry loading this panel.');
+      document.getElementById('retry-vacancy-load').hidden = false;
+    });
   }
 
   // I pick the saved hiring manager in the dropdown. "Me" (the empty choice) stands for the Project Leader. If
@@ -860,6 +991,13 @@
   document.getElementById('draft-advert').addEventListener('click', DraftAdvert);
   document.getElementById('save-advert').addEventListener('click', SaveAdvert);
   document.getElementById('save-rubric').addEventListener('click', SaveRubric);
+  document.getElementById('preview-advert').addEventListener('click', ToggleAdvertPreview);
+  document.getElementById('retry-vacancy-load').addEventListener('click', () => {
+    if (openRequest) LoadVacancyEditor(openRequest.request).catch(() => {
+      Surge.ShowText(document.getElementById('vacancy-error'), 'Could not reach the server. Please try again.');
+    });
+  });
+  document.getElementById('advert-text').addEventListener('input', () => { advertDraftDirty = true; UpdateAdvertPreview(); });
   document.getElementById('publish-vacancy').addEventListener('click', PublishVacancy);
   document.getElementById('edit-request').addEventListener('click', () => { window.location.hash = '#edit-' + openRequest.request.id; });
   document.getElementById('form-cancel').addEventListener('click', () => { window.location.hash = editingId ? '#' + editingId : ''; });

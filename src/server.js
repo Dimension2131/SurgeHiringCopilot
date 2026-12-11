@@ -17,6 +17,7 @@ const { CreateRequestRouter } = require('./http/RequestRoutes');
 const { CreateVacancyRouter } = require('./http/VacancyRoutes');
 const { CreateVacancyService } = require('./vacancies/VacancyService');
 const { CreateApplicationService } = require('./applications/ApplicationService');
+const { CreateApplicationRetentionService } = require('./applications/ApplicationRetentionService');
 const { CreateApplicationUpload } = require('./applications/ApplicationUpload');
 const { CreateApplicationRouter } = require('./http/ApplicationRoutes');
 const { CreateHiringRequestService } = require('./requests/HiringRequestService');
@@ -215,8 +216,19 @@ async function StartApplication() {
     await accounts.SeedDemoAccounts();
   }
 
+  const retentionService = CreateApplicationRetentionService({
+    applicationStore: database.applications,
+    uploadDirectory: path.join(path.dirname(config.databasePath), 'uploads', 'applications'),
+    logger: Logger,
+  });
+  await retentionService.PurgeExpired().catch((error) => Logger.LogWarn('CV retention could not complete at startup: ' + error.message));
+  const retentionTimer = setInterval(() => {
+    retentionService.PurgeExpired().catch((error) => Logger.LogWarn('CV retention could not complete: ' + error.message));
+  }, 24 * 60 * 60 * 1000);
+  retentionTimer.unref();
+
   const geminiClient = CreateGeminiClient(config);
-  const skillQueue = CreateSkillJobQueue({ aiStore: database.ai, requestStore: database.hiringRequests, vacancyStore: database.vacancies, geminiClient, logger: Logger });
+  const skillQueue = CreateSkillJobQueue({ aiStore: database.ai, requestStore: database.hiringRequests, vacancyStore: database.vacancies, applicationStore: database.applications, geminiClient, logger: Logger });
   skillQueue.Start();
   const requestService = CreateHiringRequestService({
     requestStore: database.hiringRequests,
@@ -229,7 +241,7 @@ async function StartApplication() {
     logger: Logger,
   });
   const vacancyService = CreateVacancyService({ requestStore: database.hiringRequests, vacancyStore: database.vacancies, aiStore: database.ai, queue: skillQueue, logger: Logger });
-  const applicationService = CreateApplicationService({ applicationStore: database.applications, vacancyStore: database.vacancies, logger: Logger });
+  const applicationService = CreateApplicationService({ applicationStore: database.applications, vacancyStore: database.vacancies, applicationQueue: skillQueue, logger: Logger });
   const uploadCv = CreateApplicationUpload(config);
   const templateService = CreateInterviewTemplateService(database.interviewTemplates);
   const jobRoleService = CreateJobRoleService(database.jobRoles, Logger);
@@ -257,6 +269,7 @@ async function StartApplication() {
   // I stop accepting new connections, close the database so nothing is left half-written, then exit. This
   // runs when I press Ctrl+C or the system asks the app to stop.
   async function ShutDownCleanly() {
+    clearInterval(retentionTimer);
     await skillQueue.Stop();
     server.close(() => {
       database.Close();

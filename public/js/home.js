@@ -20,12 +20,12 @@
   // (for example the session expired), I send the person back to the sign-in page. I ask the server instead of
   // trusting the browser, because the server is the only place that knows the person's real, current role.
   async function ShowSignedInUser() {
-    const response = await fetch('/api/auth/me', { credentials: 'same-origin' });
-    if (response.status === 401) {
+    const identity = await Surge.GetCurrentUser();
+    if (identity.status === 401) {
       window.location.replace('/');
       return;
     }
-    const data = await response.json();
+    const data = identity.data;
     document.getElementById('user-name').textContent = data.user.displayName;
     document.getElementById('user-role').textContent = data.user.roleLabel;
     document.getElementById('welcome').textContent = 'Welcome, ' + data.user.displayName;
@@ -38,7 +38,9 @@
         Surge.ShowText(document.getElementById('verification-message'), sent.data.message || 'Please try again later.');
       });
     }
-    if (data.user.abilities.viewRequests) {
+    if (data.user.role === 'CANDIDATE') {
+      document.getElementById('candidate-actions').hidden = false;
+    } else if (data.user.abilities.viewRequests) {
       await ShowOverview();
     } else if (data.user.abilities.manageAccounts) {
       await ShowAccountCounts();

@@ -34,6 +34,10 @@
   // I show the email on the profile page, or the username if there is no email yet.
   const email = document.getElementById('profile-email');
   if (email) {
-    Surge.GetJson('/api/auth/me').then((result) => { email.textContent = result.data.user.email || result.data.user.username; });
+    Surge.GetCurrentUser().then((result) => {
+      if (result.status === 200 && result.data && result.data.user) {
+        email.textContent = result.data.user.email || result.data.user.username;
+      }
+    });
   }
 })();

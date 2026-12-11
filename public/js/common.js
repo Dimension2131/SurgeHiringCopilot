@@ -7,6 +7,7 @@ window.Surge = (function CreateSurgeHelpers() {
   // I treat a 401 as an ordinary answer ("wrong details") only for the sign-in and sign-up requests, so they
   // must not trigger the automatic return to the sign-in page described below.
   const EndpointsWhereUnauthorisedIsNormal = ['/api/auth/login', '/api/auth/register'];
+  let CurrentUserRequest = null;
 
   // I send the person back to the sign-in page when the server says they are no longer signed in (for example
   // the session timed out while the page was open). Doing it here, for every request, means no page can forget
@@ -63,6 +64,22 @@ window.Surge = (function CreateSurgeHelpers() {
       data = null;
     }
     return { status: response.status, data };
+  }
+
+  // I share one identity request between the navigation shell and page scripts, so a page does not ask the
+  // server for the same signed-in user several times while it is loading.
+  function GetCurrentUser() {
+    if (!CurrentUserRequest) {
+      CurrentUserRequest = fetch('/api/auth/me', { credentials: 'same-origin' }).then(async (response) => {
+        let data = null;
+        try { data = await response.json(); } catch (error) { data = null; }
+        return { status: response.status, data };
+      }).catch((error) => {
+        CurrentUserRequest = null;
+        throw error;
+      });
+    }
+    return CurrentUserRequest;
   }
 
   // I put a message into an element and make it visible. I use it for errors and notices.
@@ -152,7 +169,7 @@ window.Surge = (function CreateSurgeHelpers() {
   }
 
   return {
-    SendJson, PostJson, GetJson, ShowText, HideText, SetUpPasswordToggle, SetUpEnterToAdvance,
+    SendJson, PostJson, GetJson, GetCurrentUser, ShowText, HideText, SetUpPasswordToggle, SetUpEnterToAdvance,
     SetUpBackButtonProtection, RunWithButtonDisabled,
   };
 })();

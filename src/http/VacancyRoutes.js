@@ -3,6 +3,23 @@
 const express = require('express');
 const { RequireSignedInApi, RequireVerifiedCandidate } = require('./AccessGuards');
 
+// I validate a managed vacancy id once for every HR-only advert action.
+function ReadManagedVacancyId(req, res) {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) {
+    res.status(404).json({ error: "That job requisition doesn't exist." });
+    return null;
+  }
+  return id;
+}
+
+// I return a service result in the same safe shape for every HR-only vacancy route.
+function SendServiceResult(res, result) {
+  const payload = Object.assign({}, result);
+  delete payload.ok;
+  return res.status(result.ok ? 200 : result.status).json(payload);
+}
+
 // I expose published vacancies publicly and keep advert, rubric and publishing actions behind HR checks.
 function CreateVacancyRouter({ vacancyService, applicationService, uploadCv }) {
   const router = express.Router();
@@ -29,39 +46,29 @@ function CreateVacancyRouter({ vacancyService, applicationService, uploadCv }) {
   }
   router.use('/manage', RequireSignedInApi);
   router.get('/manage/:id', (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isSafeInteger(id) || id < 1) return res.status(404).json({ error: "That job requisition doesn't exist." });
-    const result = vacancyService.GetForHR(req.currentUser, id);
-    const payload = Object.assign({}, result); delete payload.ok;
-    return res.status(result.ok ? 200 : result.status).json(payload);
+    const id = ReadManagedVacancyId(req, res);
+    if (id === null) return;
+    return SendServiceResult(res, vacancyService.GetForHR(req.currentUser, id));
   });
   router.post('/manage/:id/draft', (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isSafeInteger(id) || id < 1) return res.status(404).json({ error: "That job requisition doesn't exist." });
-    const result = vacancyService.DraftAdvert(req.currentUser, id);
-    const payload = Object.assign({}, result); delete payload.ok;
-    return res.status(result.ok ? 200 : result.status).json(payload);
+    const id = ReadManagedVacancyId(req, res);
+    if (id === null) return;
+    return SendServiceResult(res, vacancyService.DraftAdvert(req.currentUser, id));
   });
   router.put('/manage/:id/advert', (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isSafeInteger(id) || id < 1) return res.status(404).json({ error: "That job requisition doesn't exist." });
-    const result = vacancyService.SaveAdvert(req.currentUser, id, req.body || {});
-    const payload = Object.assign({}, result); delete payload.ok;
-    return res.status(result.ok ? 200 : result.status).json(payload);
+    const id = ReadManagedVacancyId(req, res);
+    if (id === null) return;
+    return SendServiceResult(res, vacancyService.SaveAdvert(req.currentUser, id, req.body || {}));
   });
   router.put('/manage/:id/rubric', (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isSafeInteger(id) || id < 1) return res.status(404).json({ error: "That job requisition doesn't exist." });
-    const result = vacancyService.SaveRubric(req.currentUser, id, req.body || {});
-    const payload = Object.assign({}, result); delete payload.ok;
-    return res.status(result.ok ? 200 : result.status).json(payload);
+    const id = ReadManagedVacancyId(req, res);
+    if (id === null) return;
+    return SendServiceResult(res, vacancyService.SaveRubric(req.currentUser, id, req.body || {}));
   });
   router.post('/manage/:id/publish', (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isSafeInteger(id) || id < 1) return res.status(404).json({ error: "That job requisition doesn't exist." });
-    const result = vacancyService.Publish(req.currentUser, id);
-    const payload = Object.assign({}, result); delete payload.ok;
-    return res.status(result.ok ? 200 : result.status).json(payload);
+    const id = ReadManagedVacancyId(req, res);
+    if (id === null) return;
+    return SendServiceResult(res, vacancyService.Publish(req.currentUser, id));
   });
   return router;
 }

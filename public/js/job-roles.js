@@ -24,7 +24,7 @@
 
   // I put the name and role in the top bar. If nobody is signed in I go to the sign-in page and return false.
   async function LoadSignedInUser() {
-    const result = await Surge.GetJson('/api/auth/me');
+    const result = await Surge.GetCurrentUser();
     if (result.status === 401) {
       window.location.replace('/');
       return false;

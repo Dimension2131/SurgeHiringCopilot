@@ -1,7 +1,11 @@
 'use strict';
 
-// I create a single worker that processes durable AI jobs and keeps temporary provider failures retryable.
-function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, geminiClient, logger, retryDelays }) {
+const { RedactCvText } = require('../applications/ApplicationRedaction');
+const { ValidateApplicationAssessment } = require('../applications/ApplicationAssessment');
+const { CalculateApplicationScore, IsCvAssessableCriterion } = require('../applications/ApplicationScoring');
+
+// I create one worker for the existing AI queues and the new durable application-assessment queue.
+function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationStore, geminiClient, logger, retryDelays }) {
   const Delays = retryDelays || [1000, 2000, 4000];
   let IsRunning = false;
   let IsStopped = false;
@@ -10,7 +14,9 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, geminiClient
   function Wait(milliseconds) { return new Promise((resolve) => setTimeout(resolve, milliseconds)); }
 
   // I treat rate limits and temporary server failures as retryable, but not malformed requests or bad keys.
-  function IsRetryable(error) { return error && (error.status === 429 || (error.status >= 500 && error.status <= 599) || error.name === 'TimeoutError' || error.name === 'TypeError'); }
+  function IsRetryable(error) {
+    return error && (error.status === 429 || (error.status >= 500 && error.status <= 599) || error.name === 'TimeoutError' || error.name === 'TypeError');
+  }
 
   // I process one claimed skill job; the queue row records each attempt before the provider is called.
   async function ProcessJob(job) {
@@ -38,7 +44,6 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, geminiClient
     }
   }
 
-
   // I generate a vacancy advert in the same durable worker, using the same retry policy as skill generation.
   async function ProcessAdvertJob(job) {
     const request = requestStore.FindById(job.requestId);
@@ -48,7 +53,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, geminiClient
         jobTitle: request.jobTitle, seniority: request.seniority, location: request.location,
         workArrangement: request.workArrangement, positions: request.positions,
         jobDescription: request.jobDescription, skills: aiStore.ListSkills(job.requestId),
-      });
+      }, (progressText, progressMode) => vacancyStore.UpdateAdvertProgress(job.id, progressText, progressMode));
       vacancyStore.SaveDraft(job.requestId, advert);
       vacancyStore.FinishAdvertJob(job.id);
       logger.LogInfo('AI advert job ' + job.id + ' completed for requisition ' + job.requestId + '.');
@@ -66,7 +71,63 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, geminiClient
     }
   }
 
-  // I drain both durable queues in order and make sure only one worker loop runs in this process.
+  // I assess one application only after local redaction has removed identity and organisation details.
+  async function ProcessApplicationJob(job) {
+    const application = applicationStore.FindAssessmentInput(job.applicationId);
+    if (!application || application.cvRetentionDeletedAt || !application.cvText) {
+      applicationStore.SetManualReview(job, 'The CV text is unavailable; manual review is required.');
+      return;
+    }
+
+    const redaction = RedactCvText(application.cvText);
+    if (!redaction.ok) {
+      applicationStore.SetManualReview(job, redaction.reason);
+      logger.LogWarn('Application ' + job.applicationId + ' was sent for manual review because local CV redaction was not safe.');
+      return;
+    }
+
+    const rubric = vacancyStore.ListRubric(application.requestId);
+    const cvRubric = rubric.filter(IsCvAssessableCriterion);
+    const savedSkills = aiStore.ListSkills(application.requestId);
+    const missingNiceToHaveCount = Math.max(0, savedSkills.length - cvRubric.length);
+    const missingSkills = cvRubric.length === 0
+      ? savedSkills
+      : savedSkills.filter((skill) => skill.category === 'NICE_TO_HAVE').slice(0, missingNiceToHaveCount);
+    const assessmentRubric = [...cvRubric, ...missingSkills.map((skill) => Object.assign({}, skill, { assessmentScope: 'CV' }))];
+    if (!assessmentRubric.length || !assessmentRubric.some((criterion) => criterion.category === 'MUST_HAVE')) {
+      applicationStore.SetManualReview(job, 'The vacancy has no must-have CV skills available for a valid score.');
+      return;
+    }
+
+    try {
+      const response = await geminiClient.AssessApplication(redaction.text, assessmentRubric);
+      const assessment = ValidateApplicationAssessment(response, redaction.text, assessmentRubric);
+      const scores = CalculateApplicationScore(assessmentRubric, assessment.judgements);
+      applicationStore.SaveAssessment(job, assessment.profile, scores.judgements, scores);
+      logger.LogInfo('Anonymous CV assessment completed for application ' + job.applicationId + '.');
+    } catch (error) {
+      const message = error && error.message ? error.message.slice(0, 300) : 'Application assessment failed.';
+      if (IsStopped) {
+        applicationStore.RetryAssessment(job, message);
+        return;
+      }
+      if (error.unusableResponse) {
+        applicationStore.SetManualReview(job, 'The AI could not return verifiable CV evidence; manual review is required.');
+        logger.LogWarn('Application ' + job.applicationId + ' was sent for manual review because AI evidence could not be verified.');
+        return;
+      }
+      if (IsRetryable(error) && job.attempts <= Delays.length) {
+        applicationStore.RetryAssessment(job, message);
+        logger.LogWarn('Application assessment ' + job.id + ' will retry after a temporary provider error.');
+        await Wait(Delays[job.attempts - 1] || Delays[Delays.length - 1]);
+      } else {
+        applicationStore.FailAssessment(job, message);
+        logger.LogError('Application assessment ' + job.id + ' failed: ' + message);
+      }
+    }
+  }
+
+  // I drain the durable queues in order and make sure only one worker loop runs in this process.
   async function RunWorker() {
     if (IsRunning || IsStopped) return;
     IsRunning = true;
@@ -76,20 +137,25 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, geminiClient
         if (job) { await ProcessJob(job); continue; }
         const advertJob = vacancyStore && vacancyStore.ClaimAdvertJob();
         if (advertJob) { await ProcessAdvertJob(advertJob); continue; }
+        const applicationJob = applicationStore && applicationStore.ClaimNextAssessment();
+        if (applicationJob) { await ProcessApplicationJob(applicationJob); continue; }
         break;
       }
     } finally { IsRunning = false; }
   }
 
-  // I enqueue a job and start the worker on the next event-loop turn, so the HTTP request returns promptly.
+  // I wake the worker after a new application or another AI task has been saved.
+  function Wake() { setImmediate(() => RunWorker().catch((error) => logger.LogError('AI worker stopped unexpectedly: ' + error.message))); }
+
+  // I enqueue a requisition job and start the worker on the next event-loop turn.
   function Enqueue(requestId, requestedBy, jobType) {
     const jobId = jobType === 'DRAFT_ADVERT' ? vacancyStore.EnqueueAdvert(requestId, requestedBy) : aiStore.Enqueue(requestId, requestedBy, jobType);
-    setImmediate(() => RunWorker().catch((error) => logger.LogError('AI worker stopped unexpectedly: ' + error.message)));
+    Wake();
     return jobId;
   }
 
-  // I resume any jobs left queued when the application starts.
-  function Start() { setImmediate(() => RunWorker().catch((error) => logger.LogError('AI worker stopped unexpectedly: ' + error.message))); }
+  // I resume every durable queue when the application starts.
+  function Start() { Wake(); }
 
   // I prevent new work from starting while the server is shutting down.
   async function Stop() {
@@ -97,7 +163,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, geminiClient
     while (IsRunning) await Wait(50);
   }
 
-  return { Enqueue, Start, Stop, RunWorker };
+  return { Enqueue, Wake, Start, Stop, RunWorker };
 }
 
 module.exports = { CreateSkillJobQueue };

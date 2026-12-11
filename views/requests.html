@@ -48,7 +48,7 @@
     </section>
 
     <section id="form-view" aria-label="Job requisition form" hidden>
-      <p><a id="form-back" class="action-link" href="#">Back to job requisitions</a></p>
+      <p><a id="form-back" class="button-link secondary-link" href="#">Back to job requisitions</a></p>
       <h2 id="form-title"></h2>
       <p id="form-intro" class="lead"></p>
       <form id="request-form" novalidate autocomplete="off">
@@ -156,7 +156,7 @@
     </section>
 
     <section id="detail-view" aria-label="Job requisition details" hidden>
-      <p><a class="action-link" href="#">Back to job requisitions</a></p>
+      <p><a class="button-link secondary-link" href="#">Back to job requisitions</a></p>
       <div class="detail-heading">
         <h2 id="detail-title"></h2>
         <span id="detail-status" class="badge"></span>
@@ -212,17 +212,25 @@
         <h3>Job advert</h3>
         <p id="advert-status" class="hint" role="status"></p>
         <label for="advert-text">Advert draft</label>
-        <textarea id="advert-text" rows="14" maxlength="12000"></textarea>
+        <textarea id="advert-text" rows="14" maxlength="12000" aria-describedby="advert-status"></textarea>
+        <pre id="advert-progress" class="advert-progress" role="status" hidden></pre>
         <div class="button-row">
           <button type="button" id="draft-advert" class="ghost">Generate advert with AI</button>
           <button type="button" id="save-advert" class="primary inline">Save advert</button>
+          <button type="button" id="preview-advert" class="ghost" aria-expanded="false" aria-controls="advert-preview-panel">Preview</button>
           <button type="button" id="publish-vacancy" class="primary inline">Publish vacancy</button>
         </div>
+        <section id="advert-preview-panel" class="advert-preview-panel" aria-label="Advert preview" hidden>
+          <h4>Advert preview</h4>
+          <pre id="advert-preview" class="advert-preview"></pre>
+        </section>
         <h3>Vacancy rubric</h3>
         <p class="hint">Must-have skills and the four general criteria are included. General criteria start as nice-to-have with weight 2. Each score has its own description; HR can edit all fields.</p>
         <div id="rubric-editor"></div>
         <button type="button" id="save-rubric" class="ghost">Save rubric</button>
+        <p id="rubric-status" class="hint" role="status"></p>
         <p id="vacancy-error" class="error" role="alert" hidden></p>
+        <button type="button" id="retry-vacancy-load" class="ghost" hidden>Retry loading advert</button>
       </section>
 
       <form id="withdraw-form" class="panel-box" novalidate hidden autocomplete="off">
