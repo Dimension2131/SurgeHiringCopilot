@@ -114,18 +114,63 @@ function CreateGeminiClient(config, fetchFunction) {
     }
   }
 
-  // I return a canned list in mock mode, so automated tests and local development never call the real API.
+  // I read named bullet sections so mock mode reflects the supplied job description instead of inventing generic skills.
+  function ReadBulletSection(description, headings) {
+    const lines = String(description || '').split(/\r?\n/);
+    const wanted = new Set(headings.map((heading) => heading.toLowerCase()));
+    let active = false;
+    const items = [];
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      const heading = line.replace(/[:：]$/, '').toLowerCase();
+      if (wanted.has(heading)) { active = true; continue; }
+      if (/^[A-Za-z][A-Za-z /&-]{1,45}:?$/.test(line) && !/^[-*•]/.test(line)) { active = false; }
+      if (active && /^[-*•]/.test(line)) {
+        const item = line.replace(/^[-*•]\s*/, '').replace(/[.;]+$/, '').trim();
+        if (item) items.push(item);
+      }
+    }
+    return [...new Set(items)];
+  }
+
+  // I retain plain-text section content such as experience requirements without forcing it into a bullet list.
+  function ReadTextSection(description, headings) {
+    const lines = String(description || '').split(/\r?\n/);
+    const wanted = new Set(headings.map((heading) => heading.toLowerCase()));
+    let active = false;
+    const content = [];
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      const heading = line.replace(/[:：]$/, '').toLowerCase();
+      if (wanted.has(heading)) { active = true; continue; }
+      if (/^[A-Za-z][A-Za-z /&-]{1,45}:?$/.test(line) && !/^[-*•]/.test(line)) { active = false; }
+      if (active && line) content.push(line.replace(/^[-*•]\s*/, ''));
+    }
+    return content.join(' ').trim();
+  }
+
+  // I derive demo skills from the same labelled sections HR supplied, rather than showing unrelated canned values.
+  function ExtractSkillsFromDescription(description) {
+    const essential = ReadBulletSection(description, ['essential skills', 'required skills', 'must-have skills', 'must have skills']);
+    const desirable = ReadBulletSection(description, ['nice-to-have skills', 'nice to have skills', 'desirable skills', 'preferred skills']);
+    const skills = [
+      ...essential.map((name) => ({ name, category: 'MUST_HAVE', weight: 5 })),
+      ...desirable.map((name) => ({ name, category: 'NICE_TO_HAVE', weight: 2 })),
+    ];
+    if (!skills.length) {
+      const responsibilities = ReadBulletSection(description, ['responsibilities', 'what you will do', 'what you will be doing']);
+      responsibilities.slice(0, 8).forEach((item) => skills.push({ name: item.replace(/^(assist with|help with|participate in|work with)\s+/i, ''), category: 'MUST_HAVE', weight: 3 }));
+    }
+    return ValidateSkills({ skills: skills.slice(0, 40) });
+  }
+
+  // I keep mock mode deterministic while still deriving useful, role-specific skills from the supplied description.
   async function GenerateSkills(jobDescription, jobTitle) {
-    if (config.aiMode === 'mock') return ValidateSkills({ skills: [
-      { name: 'Role-specific technical knowledge', category: 'MUST_HAVE', weight: 5 },
-      { name: 'Problem solving', category: 'MUST_HAVE', weight: 4 },
-      { name: 'Clear communication', category: 'MUST_HAVE', weight: 3 },
-      { name: 'Relevant industry experience', category: 'NICE_TO_HAVE', weight: 2 },
-    ] });
+    if (config.aiMode === 'mock') return ExtractSkillsFromDescription(jobDescription);
     if (!config.geminiApiKey || !GeminiModels.length) throw new Error('Live AI mode needs GEMINI_API_KEY and GEMINI_MODELS in .env.');
     const safeDescription = RemoveSensitiveText(jobDescription);
     const safeTitle = RemoveSensitiveText(jobTitle);
-    const prompt = 'Create a concise, job-relevant skills list for the role "' + safeTitle + '" using only the job description below. Separate essential skills as MUST_HAVE and beneficial skills as NICE_TO_HAVE. Assign each skill an importance weight from 1 (lowest) to 5 (highest). Return skills only; do not infer protected characteristics or include personal details.\n\n' + safeDescription;
+    const prompt = 'Extract a concise, specific skills list for the role "' + safeTitle + '" using only the job description below. Prioritise items explicitly listed under Essential skills, Required skills or Must-have skills as MUST_HAVE; items under Nice-to-have, Desirable or Preferred skills are NICE_TO_HAVE. Preserve the meaning of each listed skill but shorten it to a clear skill name. Do not replace explicit skills with generic items such as communication, problem solving or industry experience unless the description actually lists them. Do not turn responsibilities into skills unless they clearly describe a capability. Deduplicate overlapping items. Assign an importance weight from 1 (lowest) to 5 (highest), with essential skills normally 3–5 and nice-to-have skills normally 1–3. Return skills only; do not infer qualifications, experience, protected characteristics or personal details.\n\nJOB DESCRIPTION:\n' + safeDescription;
     const failures = [];
     let retryableFailure = null;
     for (const model of GeminiModels) {
@@ -282,10 +327,30 @@ ${safeText}`;
     return value.advert.trim();
   }
 
-  // I draft a vacancy advert through Gemini's real streaming endpoint and keep the ordered model fallback.
+  // I build a structured demo advert from the supplied sections without copying the original description wholesale.
+  function BuildMockAdvert(details) {
+    const description = String(details.jobDescription || '');
+    const responsibilities = ReadBulletSection(description, ['responsibilities', 'what you will do', 'what you will be doing']);
+    const essential = ReadBulletSection(description, ['essential skills', 'required skills', 'must-have skills', 'must have skills']);
+    const desirable = ReadBulletSection(description, ['nice-to-have skills', 'nice to have skills', 'desirable skills', 'preferred skills']);
+    const experience = ReadTextSection(description, ['experience', 'experience required']);
+    const firstParagraph = description.split(/\r?\n\s*\r?\n/).map((part) => part.trim()).find((part) => part && !/^(responsibilities|essential skills|nice-to-have skills|nice to have skills|experience)\s*$/i.test(part)) || '';
+    const values = description.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !/^[-*•]/.test(line) && /we value|our team|our approach/i.test(line));
+    const sections = ['# ' + details.jobTitle, '', '**' + details.seniority.charAt(0) + details.seniority.slice(1).toLowerCase() + ' · ' + details.workArrangement + '**', ''];
+    sections.push(firstParagraph || 'Join the team as our ' + details.jobTitle + '.');
+    if (responsibilities.length) sections.push('', '## What you will do', ...responsibilities.map((item) => '- ' + item));
+    if (essential.length) sections.push('', '## Essential skills', ...essential.map((item) => '- ' + item));
+    if (desirable.length) sections.push('', '## Nice to have', ...desirable.map((item) => '- ' + item));
+    if (experience) sections.push('', '## Experience', experience);
+    if (values.length) sections.push('', values.join(' '));
+    sections.push('', '## Role details', '- **Location:** ' + details.location, '- **Work arrangement:** ' + details.workArrangement, '- **Open positions:** ' + details.positions);
+    return sections.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  // I draft a vacancy advert with source-grounded sections and keep the ordered model fallback.
   async function GenerateAdvert(details, onProgress) {
     if (config.aiMode === 'mock') {
-      const advert = '# ' + details.jobTitle + '\n\n' + details.jobTitle + ' — ' + details.location + ' (' + details.workArrangement + ')\n\nWe are looking for a motivated ' + details.seniority.toLowerCase() + ' professional to join our team.\n\n**What you will do**\n' + details.jobDescription.slice(0, 1800) + '\n\n**What we are looking for**\n' + details.skills.map((skill) => '- ' + skill.name).join('\n') + '\n\n**Location:** ' + details.location + '\n**Work arrangement:** ' + details.workArrangement + '\n**Positions:** ' + details.positions;
+      const advert = BuildMockAdvert(details);
       if (onProgress) onProgress(advert, 'STAGED');
       return advert;
     }
@@ -296,7 +361,7 @@ ${safeText}`;
       positions: details.positions, jobDescription: RemoveSensitiveText(details.jobDescription),
       skills: details.skills.map((skill) => ({ name: RemoveSensitiveText(skill.name), category: skill.category })),
     };
-    const prompt = 'Draft a clear, inclusive, attractive job advert using only these vacancy details. Do not invent salary, benefits, company facts, qualifications, experience requirements or deadlines. For internships, do not imply prior professional experience is required. Return the complete advert as plain text with headings.\n\n' + JSON.stringify(safe);
+    const prompt = 'Act as an experienced in-house talent acquisition writer. Rewrite the Project Lead description into a polished, candidate-facing vacancy advert; do not paste the job description back unchanged or merely add a title. Reorganise and lightly edit the source into a concise opening summary followed by clearly labelled sections: Responsibilities, Essential skills, Nice to have (only when supplied), and Experience (only when supplied). Keep every material responsibility and requirement, remove repetition, improve grammar and make bullet wording parallel and easy to scan. Use natural, professional language and an inclusive tone. Keep the seniority appropriate: for internships, do not imply professional experience is required when the source says it is not. Do not invent salary, benefits, company facts, qualifications, experience requirements, deadlines, technologies or duties. Do not add unsupported marketing claims. Include location, work arrangement and number of positions only in a short role-details section. Return the complete advert as plain text with headings, not commentary.\n\nSOURCE VACANCY DETAILS:\n' + JSON.stringify(safe);
     const failures = [];
     let retryableFailure = null;
     for (const model of GeminiModels) {

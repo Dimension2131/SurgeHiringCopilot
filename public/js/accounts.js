@@ -3,6 +3,8 @@
 // I run the staff accounts page: list, create, edit, reset password and deactivate.
 (function SetUpAccountsPage() {
   const Fields = ['firstName', 'lastName', 'role', 'jobRoleId', 'seniority'];
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  document.getElementById('last-login-heading').textContent = 'Last login (' + (timeZone || 'local time') + ')';
   const form = document.getElementById('user-form');
   const message = document.getElementById('message');
   const formError = document.getElementById('form-error');
@@ -72,6 +74,17 @@
       [user.displayName, user.email || '', roleLabels.get(user.role), user.jobRole || 'None', seniorityLabels.get(user.seniority) || 'None', user.isActive ? 'Active' : 'Deactivated'].forEach((text) => {
         row.insertCell().textContent = text;
       });
+      // I interpret legacy SQLite timestamps as UTC too, and display them in the administrator's local timezone.
+      const lastLogin = row.insertCell();
+      if (user.lastLoginAt) {
+        const timestamp = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(user.lastLoginAt)
+          ? user.lastLoginAt.replace(' ', 'T') + 'Z' : user.lastLoginAt;
+        const date = new Date(timestamp);
+        lastLogin.textContent = Number.isNaN(date.getTime()) ? 'Unavailable'
+          : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+      } else {
+        lastLogin.textContent = 'Never';
+      }
       const url = '/api/users/' + encodeURIComponent(user.username);
       const actions = document.createElement('div');
       actions.className = 'actions';

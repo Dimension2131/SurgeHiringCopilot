@@ -118,7 +118,7 @@ function LoadEnvironment(source, overrides) {
     {
       // I only let this computer connect directly. The tunnel program runs here and connects locally, so
       // nothing else on the network can reach the app without going through it.
-      host: env.HOST || '127.0.0.1',
+      host: '127.0.0.1',
       port,
       appOrigin,
       tunnelOrigin,

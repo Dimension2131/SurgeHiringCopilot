@@ -19,6 +19,11 @@
   if (result.status !== 200 || !result.data || !result.data.user) return;
 
   const user = result.data.user;
+  // I fill the shared identity area on every page, including Profile, where no page-specific script owns it.
+  const userName = document.getElementById('user-name');
+  const userRole = document.getElementById('user-role');
+  if (userName) userName.textContent = user.displayName;
+  if (userRole) userRole.textContent = user.roleLabel;
   const isCandidate = user.role === 'CANDIDATE';
   // I keep the candidate journey separate from staff tools, while the server remains responsible for access.
   const entries = isCandidate ? [
@@ -59,8 +64,6 @@
   const shellUser = document.getElementById('shell-user');
   if (shellUser) {
     shellUser.hidden = false;
-    document.getElementById('user-name').textContent = user.displayName;
-    document.getElementById('user-role').textContent = user.roleLabel;
     const publicNavigation = document.getElementById('public-career-nav');
     if (publicNavigation) publicNavigation.hidden = true;
     const productName = document.getElementById('product-name');

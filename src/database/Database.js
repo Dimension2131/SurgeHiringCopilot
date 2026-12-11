@@ -77,7 +77,7 @@ function OpenDatabase(filePath) {
       'SELECT id, username, display_name AS displayName, role, must_change_password AS mustChangePassword, email, email_verified AS emailVerified, auth_version AS authVersion FROM users WHERE id = ? AND is_active = 1'
     ),
     insert: db.prepare('INSERT INTO users (username, display_name, password_hash, role, email, email_verified) VALUES (?, ?, ?, ?, ?, ?)'),
-    recordLogin: db.prepare("UPDATE users SET last_login_at = datetime('now') WHERE id = ?"),
+    recordLogin: db.prepare("UPDATE users SET last_login_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"),
     setRole: db.prepare('UPDATE users SET role = ? WHERE username = ?'),
     setPassword: db.prepare('UPDATE users SET password_hash = ?, must_change_password = ? WHERE username = ?'),
     setNames: db.prepare('UPDATE users SET first_name = ?, last_name = ?, display_name = ?, email = ? WHERE username = ?'),

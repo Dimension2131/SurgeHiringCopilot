@@ -27,7 +27,6 @@
   let rubricDraft = [];
   const PanelPollTimers = { skills: null, advert: null };
   let loadedVacancyRequestId = null;
-  let lastAdvertJobStatus = null;
   let advertDraftDirty = false;
   let advertPreviewOpen = false;
 
@@ -473,7 +472,8 @@
     const editor = document.getElementById('skills-editor');
     editor.replaceChildren();
     skillDraft.forEach((skill, index) => {
-      const row = CreateElement('div', 'skill-row');
+      const row = CreateElement('div', 'skill-row skill-reveal');
+      row.style.setProperty('--reveal-index', String(index));
       const name = document.createElement('input');
       name.type = 'text'; name.maxLength = 100; name.required = true; name.value = skill.name; name.disabled = Boolean(isDisabled); name.setAttribute('aria-label', 'Skill name');
       name.addEventListener('input', () => { skillDraft[index].name = name.value; });
@@ -601,31 +601,41 @@
     rubricDraft.forEach((criterion, index) => {
       const row = CreateElement('section', 'rubric-row');
       const heading = CreateElement('h4', '', 'Criterion ' + (index + 1));
+      const source = CreateElement('span', 'origin-tag ' + (criterion.assessmentScope === 'INTERVIEW' ? 'origin-standard' : 'origin-ai'), criterion.assessmentScope === 'INTERVIEW' ? 'Standard interview criterion' : 'Vacancy skill');
+      const sourceNote = CreateElement('span', 'origin-tag origin-template', 'Starter score guidance');
       const name = document.createElement('input');
       name.type = 'text'; name.maxLength = 100; name.required = true; name.value = criterion.name;
-      name.setAttribute('aria-label', 'Rubric criterion name'); name.disabled = Boolean(isDisabled);
+      name.id = 'rubric-name-' + index; name.disabled = Boolean(isDisabled);
       name.addEventListener('input', () => { rubricDraft[index].name = name.value; });
       const category = document.createElement('select');
-      category.setAttribute('aria-label', 'Rubric criterion category'); category.disabled = Boolean(isDisabled);
+      category.id = 'rubric-category-' + index; category.disabled = Boolean(isDisabled);
       [['MUST_HAVE', 'Must-have'], ['NICE_TO_HAVE', 'Nice-to-have']].forEach(([value, label]) => {
         const option = CreateElement('option', '', label); option.value = value; category.appendChild(option);
       });
       category.value = criterion.category;
       category.addEventListener('change', () => { rubricDraft[index].category = category.value; });
       const weight = document.createElement('select');
-      weight.setAttribute('aria-label', 'Rubric criterion weight'); weight.disabled = Boolean(isDisabled);
+      weight.id = 'rubric-weight-' + index; weight.disabled = Boolean(isDisabled);
       [1, 2, 3, 4, 5].forEach((value) => { const option = CreateElement('option', '', String(value)); option.value = String(value); weight.appendChild(option); });
       weight.value = String(criterion.weight);
       weight.addEventListener('change', () => { rubricDraft[index].weight = Number(weight.value); });
-      row.append(heading, CreateElement('label', '', 'Name'), name, CreateElement('label', '', 'Category'), category, CreateElement('label', '', 'Weight (1–5)'), weight);
+      const nameLabel = CreateElement('label', '', 'Name'); nameLabel.htmlFor = name.id;
+      const categoryLabel = CreateElement('label', '', 'Category'); categoryLabel.htmlFor = category.id;
+      const weightLabel = CreateElement('label', '', 'Weight (1–5)'); weightLabel.htmlFor = weight.id;
+      const fields = CreateElement('div', 'rubric-fields');
+      fields.append(nameLabel, name, categoryLabel, category, weightLabel, weight);
+      const scores = CreateElement('div', 'rubric-score-grid');
       criterion.scoreDescriptions.forEach((description, scoreIndex) => {
+        const card = CreateElement('div', 'rubric-score-card');
         const label = CreateElement('label', '', 'Score ' + (scoreIndex + 1) + ' description');
         const input = document.createElement('textarea');
-        input.rows = 2; input.maxLength = 300; input.required = true; input.value = description;
-        input.setAttribute('aria-label', 'Score ' + (scoreIndex + 1) + ' description'); input.disabled = Boolean(isDisabled);
+        input.rows = 2; input.maxLength = 300; input.required = true; input.value = description; input.className = 'rubric-description';
+        input.id = 'rubric-score-' + index + '-' + scoreIndex; label.htmlFor = input.id; input.disabled = Boolean(isDisabled);
         input.addEventListener('input', () => { rubricDraft[index].scoreDescriptions[scoreIndex] = input.value; });
-        row.append(label, input);
+        card.append(label, input);
+        scores.appendChild(card);
       });
+      row.append(heading, source, sourceNote, fields, scores);
       editor.appendChild(row);
     });
   }
@@ -658,26 +668,28 @@
     const advert = result.data.advert;
     const job = result.data.aiJob;
     const advertText = document.getElementById('advert-text');
-    const wasBusy = ['QUEUED', 'RUNNING'].includes(lastAdvertJobStatus);
     const isBusy = Boolean(job && ['QUEUED', 'RUNNING'].includes(job.status));
     if (isNewRequest) {
       loadedVacancyRequestId = request.id;
       advertDraftDirty = false;
-      lastAdvertJobStatus = null;
       advertText.value = advert ? advert.advertText : '';
       rubricDraft = (result.data.rubric || []).map((item) => ({
-        name: item.name, category: item.category, weight: item.weight,
+        name: item.name, category: item.category, weight: item.weight, assessmentScope: item.assessmentScope || 'CV',
         scoreDescriptions: Array.isArray(item.scoreDescriptions) ? item.scoreDescriptions.slice() : [],
       }));
       RenderRubricEditor(request.status !== 'REQUIREMENTS_REVIEW');
-    } else if (wasBusy && job && job.status === 'COMPLETED' && advert && !advertDraftDirty) {
+    } else if (isBusy && job && job.progressMode === 'STREAMING' && job.progressText && !advertDraftDirty) {
+      // I show the provider's genuine streamed text in the editor without treating it as a saved HR edit.
+      advertText.value = job.progressText;
+    } else if (advert && !advertDraftDirty && advertText.value !== advert.advertText) {
+      // I replace stale or partial generated text as soon as the saved advert arrives, even if the first poll missed RUNNING.
       advertText.value = advert.advertText;
     }
     error.hidden = true;
     advertText.disabled = false;
     const status = document.getElementById('advert-status');
     const progress = document.getElementById('advert-progress');
-    if (job && job.progressText) {
+    if (job && job.progressText && job.progressMode !== 'STREAMING') {
       progress.textContent = job.progressText;
       progress.hidden = false;
     } else {
@@ -686,7 +698,7 @@
     }
     const isPublished = Boolean(advert && advert.status === 'PUBLISHED');
     if (job && job.status === 'QUEUED') status.textContent = 'Advert generation is queued. Waiting for Gemini…';
-    else if (job && job.status === 'RUNNING' && job.progressText && job.progressMode === 'STREAMING') status.textContent = 'Gemini is streaming the advert below. It is saved only when generation finishes.';
+    else if (job && job.status === 'RUNNING' && job.progressText && job.progressMode === 'STREAMING') status.textContent = 'Gemini is writing the advert in the editor. It is saved only when generation finishes.';
     else if (job && job.status === 'RUNNING' && job.progressText) status.textContent = 'The completed advert response has arrived and is being saved.';
     else if (job && job.status === 'RUNNING') status.textContent = 'Gemini is preparing the advert…';
     else if (job && job.status === 'FAILED') status.textContent = 'Advert generation failed: ' + (job.errorMessage || 'Please retry. Any partial text is shown below.');
@@ -702,7 +714,6 @@
     document.getElementById('save-rubric').disabled = request.status !== 'REQUIREMENTS_REVIEW';
     document.getElementById('publish-vacancy').hidden = request.status !== 'REQUIREMENTS_REVIEW' || isPublished;
     document.getElementById('save-rubric').hidden = request.status !== 'REQUIREMENTS_REVIEW';
-    lastAdvertJobStatus = job ? job.status : null;
     panel.setAttribute('aria-busy', String(isBusy));
     UpdateAdvertPreview();
     if (isBusy) SchedulePanelPoll('advert', request.id, RefreshVacancyPanel);
@@ -716,17 +727,38 @@
     await LoadVacancyEditor(request);
   }
 
-  // I keep the inline preview as plain text so advert content can never be interpreted as HTML.
+  // I keep the candidate preview in sync without interpreting advert text as HTML.
   function UpdateAdvertPreview() {
-    const text = document.getElementById('advert-text').value;
-    document.getElementById('advert-preview').textContent = text;
-    document.getElementById('advert-preview-panel').hidden = !advertPreviewOpen;
     document.getElementById('preview-advert').setAttribute('aria-expanded', String(advertPreviewOpen));
+  }
+
+  // I render headings, paragraphs and bullet lists as safe DOM elements in the candidate-facing preview.
+  function RenderCandidatePreview() {
+    const body = document.getElementById('candidate-preview-body');
+    body.replaceChildren();
+    let list = null;
+    document.getElementById('advert-text').value.split(/\r?\n/).forEach((line) => {
+      const clean = line.trim();
+      if (!clean) { list = null; return; }
+      if (/^(responsibilities|essential skills|nice-to-have skills|skills|experience|about the role)$/i.test(clean)) {
+        list = null; const heading = document.createElement('h3'); heading.textContent = clean; body.appendChild(heading);
+      } else if (/^[-•*]\s+/.test(clean)) {
+        if (!list) { list = document.createElement('ul'); body.appendChild(list); }
+        const item = document.createElement('li'); item.textContent = clean.replace(/^[-•*]\s+/, ''); list.appendChild(item);
+      } else {
+        list = null; const paragraph = document.createElement('p'); paragraph.textContent = clean; body.appendChild(paragraph);
+      }
+    });
+    document.getElementById('candidate-preview-job-title').textContent = openRequest.request.jobTitle;
+    document.getElementById('candidate-preview-location').textContent = [openRequest.request.location, openRequest.request.workArrangement].filter(Boolean).join(' · ');
   }
 
   // I toggle the advert preview without navigating away from the editor.
   function ToggleAdvertPreview() {
-    advertPreviewOpen = !advertPreviewOpen;
+    const dialog = document.getElementById('candidate-advert-preview');
+    RenderCandidatePreview();
+    if (!dialog.open) dialog.showModal();
+    advertPreviewOpen = true;
     UpdateAdvertPreview();
   }
 
@@ -992,12 +1024,14 @@
   document.getElementById('save-advert').addEventListener('click', SaveAdvert);
   document.getElementById('save-rubric').addEventListener('click', SaveRubric);
   document.getElementById('preview-advert').addEventListener('click', ToggleAdvertPreview);
+  document.getElementById('close-candidate-preview').addEventListener('click', () => { document.getElementById('candidate-advert-preview').close(); advertPreviewOpen = false; UpdateAdvertPreview(); });
+  document.getElementById('candidate-advert-preview').addEventListener('close', () => { advertPreviewOpen = false; UpdateAdvertPreview(); });
   document.getElementById('retry-vacancy-load').addEventListener('click', () => {
     if (openRequest) LoadVacancyEditor(openRequest.request).catch(() => {
       Surge.ShowText(document.getElementById('vacancy-error'), 'Could not reach the server. Please try again.');
     });
   });
-  document.getElementById('advert-text').addEventListener('input', () => { advertDraftDirty = true; UpdateAdvertPreview(); });
+  document.getElementById('advert-text').addEventListener('input', () => { advertDraftDirty = true; if (document.getElementById('candidate-advert-preview').open) RenderCandidatePreview(); UpdateAdvertPreview(); });
   document.getElementById('publish-vacancy').addEventListener('click', PublishVacancy);
   document.getElementById('edit-request').addEventListener('click', () => { window.location.hash = '#edit-' + openRequest.request.id; });
   document.getElementById('form-cancel').addEventListener('click', () => { window.location.hash = editingId ? '#' + editingId : ''; });
