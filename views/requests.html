@@ -7,13 +7,13 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/css/site.css">
   <script src="/js/common.js" defer></script>
+  <script src="/js/side-menu.js" defer></script>
   <script src="/js/requests.js" defer></script>
 </head>
 <body class="app-page">
   <header class="topbar">
     <p class="wordmark">surge <span class="product">Hiring Copilot</span></p>
     <div class="who">
-      <a class="action-link" href="/app">Workspace</a>
       <p class="who-text"><span id="user-name" class="who-name">Loading</span> <span id="user-role" class="who-role"></span></p>
       <button type="button" id="signout" class="ghost">Sign out</button>
     </div>
@@ -54,8 +54,8 @@
       <form id="request-form" novalidate autocomplete="off">
         <div class="field">
           <label for="jobTitle">Job title</label>
-          <p id="jobTitle-hint" class="hint">The title shown on the job post, like Backend Developer.</p>
           <input id="jobTitle" name="jobTitle" type="text" maxlength="80" required aria-describedby="jobTitle-hint jobTitle-error">
+          <p id="jobTitle-hint" class="hint">The title shown on the job post, like Backend Developer.</p>
           <p id="jobTitle-error" class="field-error" hidden></p>
         </div>
         <div class="field-row">
@@ -77,11 +77,6 @@
             </select>
             <p id="seniority-error" class="field-error" hidden></p>
           </div>
-        </div>
-        <div class="field">
-          <label for="team">Team or project</label>
-          <input id="team" name="team" type="text" maxlength="80" required aria-describedby="team-error">
-          <p id="team-error" class="field-error" hidden></p>
         </div>
         <div class="field-row">
           <div class="field">
@@ -107,36 +102,44 @@
         </div>
         <div class="field">
           <label for="templateId">Interview template</label>
-          <p id="templateId-hint" class="hint">The interview phases candidates go through once they are shortlisted. Only templates that fit the job role and seniority above are listed.</p>
           <select id="templateId" name="templateId" required aria-describedby="templateId-hint templateId-error">
             <option value="">Choose one</option>
           </select>
+          <p id="templateId-hint" class="hint">The interview phases candidates go through once they are shortlisted. Only templates that fit the job role and seniority above are listed.</p>
           <p id="templateId-error" class="field-error" hidden></p>
           <ol id="template-preview" class="phase-list" hidden></ol>
+        </div>
+        <div class="field">
+          <label for="hiringManagerId">Hiring manager</label>
+          <select id="hiringManagerId" name="hiringManagerId" aria-describedby="hiringManagerId-hint hiringManagerId-error">
+            <option value="">Me (the default)</option>
+          </select>
+          <p id="hiringManagerId-hint" class="hint">The person who makes the final hiring decisions for this role. They can read this job requisition but not change it. Leave it on "Me" if that is you.</p>
+          <p id="hiringManagerId-error" class="field-error" hidden></p>
         </div>
         <div class="field-row">
           <div class="field">
             <label for="location">Work location</label>
-            <p id="location-hint" class="hint">The city or office where the person will work, like Colombo.</p>
             <input id="location" name="location" type="text" maxlength="80" required aria-describedby="location-hint location-error">
+            <p id="location-hint" class="hint">The city or office where the person will work, like Colombo.</p>
             <p id="location-error" class="field-error" hidden></p>
           </div>
           <div class="field">
             <label for="workArrangement">Work arrangement</label>
-            <p id="workArrangement-hint" class="hint">Where the day-to-day work happens.</p>
             <select id="workArrangement" name="workArrangement" required aria-describedby="workArrangement-hint workArrangement-error">
               <option value="">Choose one</option>
               <option value="ON_SITE">On-site</option>
               <option value="HYBRID">Hybrid</option>
               <option value="REMOTE">Remote</option>
             </select>
+            <p id="workArrangement-hint" class="hint">Where the day-to-day work happens.</p>
             <p id="workArrangement-error" class="field-error" hidden></p>
           </div>
         </div>
         <div class="field">
           <label for="jobDescription">Draft job description</label>
-          <p id="jobDescription-hint" class="hint">Describe the role, the main responsibilities and the skills you need. HR will review and polish it, and your original draft is always kept.</p>
           <textarea id="jobDescription" name="jobDescription" maxlength="4000" required aria-describedby="jobDescription-hint jobDescription-error"></textarea>
+          <p id="jobDescription-hint" class="hint">Describe the role, the main responsibilities and the skills you need. HR reviews it and sends it back to you if anything is missing.</p>
           <p id="jobDescription-error" class="field-error" hidden></p>
         </div>
         <div class="field" id="comment-field" hidden>

@@ -1,14 +1,16 @@
 'use strict';
 
 const path = require('path');
+const { CreateStaffAccountService } = require('./accounts/StaffAccountService');
+const { CreateStaffAccountRouter } = require('./http/StaffAccountRoutes');
 const express = require('express');
 const helmet = require('helmet');
 const session = require('express-session');
-const { LoadEnvironment } = require('./config/Environment');
+const { LoadEnvironment } = require('./config/AppSettings');
 const { OpenDatabase } = require('./database/Database');
 const { CreateAccountService } = require('./auth/AccountService');
 const Logger = require('./util/Logger');
-const Middleware = require('./http/Middleware');
+const AccessGuards = require('./http/AccessGuards');
 const { CreateAuthRouter, SessionCookieName } = require('./http/AuthRoutes');
 const { CreateRequestRouter } = require('./http/RequestRoutes');
 const { CreateHiringRequestService } = require('./requests/HiringRequestService');
@@ -16,19 +18,19 @@ const { CreateInterviewTemplateRouter } = require('./http/InterviewTemplateRoute
 const { CreateInterviewTemplateService } = require('./interviews/InterviewTemplateService');
 const { CreateJobRoleRouter } = require('./http/JobRoleRoutes');
 const { CreateJobRoleService } = require('./jobroles/JobRoleService');
-const { CanUseRequestsPage } = require('./config/RequestPermissions');
+const { CanOpenRequestsPage } = require('./config/RequestPermissions');
 const { CanManageJobRoles } = require('./config/JobRolePermissions');
 
 const PublicDirectory = path.resolve(__dirname, '..', 'public');
 const ViewsDirectory = path.resolve(__dirname, '..', 'views');
 const NoAccessPage = path.join(ViewsDirectory, 'no-access.html');
 
-// Builds a handler that serves one of the pages that need no sign-in (sign in or sign up). Someone who is
-// already signed in has no reason to see those pages, so they are sent straight to the workspace instead.
+// I build a handler that serves one of the pages that need no sign-in (sign in or sign up). Someone who is
+// already signed in has no reason to see those pages, so I send them straight to the workspace instead.
 // Like every page in this app, they live in the views folder and are only served through a route like this,
 // so no page can be opened by typing its file name.
 function ServePublicPage(fileName) {
-  // The handler itself.
+  // This is the handler itself.
   return function PublicPage(req, res) {
     if (req.currentUser) {
       return res.redirect('/app');
@@ -37,18 +39,18 @@ function ServePublicPage(fileName) {
   };
 }
 
-// Builds the whole Express app: security headers, sessions, the account routes and the pages. It does not
-// start listening; that happens in StartApplication. Keeping the two apart lets me build an app without
-// opening a port, which is what my local tests do. The hiring request, template and job role services are
-// optional so the sign-in part of the app can still be built and checked on its own.
-function CreateApp(config, accounts, logger, requestService, templateService, jobRoleService) {
+// I build the whole Express app: security headers, sessions, the API routes and the pages. I do not start
+// listening here; that happens in StartApplication. Keeping the two apart lets me build an app without
+// opening a port, which is what my local tests do. The job requisition, template, job role and staff
+// account services are optional so the sign-in part of the app can still be built and checked on its own.
+function CreateApp(config, accounts, logger, requestService, templateService, jobRoleService, staffAccounts) {
   const app = express();
   app.disable('x-powered-by');
   // I trust exactly one proxy hop (the tunnel program), so req.ip and HTTPS detection reflect the real
   // visitor and not the tunnel.
   app.set('trust proxy', 1);
 
-  // Helmet adds the security headers. The Content-Security-Policy only allows scripts, styles and images
+  // I use Helmet for the security headers. The Content-Security-Policy only allows scripts, styles and images
   // from this site itself, which is why the pages contain no inline scripts or styles.
   app.use(helmet({
     contentSecurityPolicy: {
@@ -69,12 +71,12 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
     referrerPolicy: { policy: 'no-referrer' },
   }));
 
-  // Static files (CSS and browser scripts) come before the session step, so serving them never creates a session.
+  // I serve static files (CSS and browser scripts) before the session step, so serving them never creates a session.
   app.use(express.static(PublicDirectory, { index: false, dotfiles: 'ignore' }));
-  app.use(Middleware.CreateProxyNotice(config, logger));
+  app.use(AccessGuards.CreateProxyNotice(config, logger));
 
-  // Sessions are kept in memory, which is fine for a demo; they end when the server restarts.
-  // The cookie is HttpOnly (scripts cannot read it), SameSite=Lax and Secure whenever the visit is over HTTPS.
+  // I keep sessions in memory, which is fine for a demo; they end when the server restarts. The cookie is
+  // HttpOnly (scripts cannot read it), SameSite=Lax and Secure whenever the visit is over HTTPS.
   app.use(session({
     name: SessionCookieName,
     secret: config.sessionSecret,
@@ -88,13 +90,17 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
       maxAge: config.sessionIdleMs,
     },
   }));
-  app.use(Middleware.CreateSessionLifetimeGuard(config));
-  app.use(Middleware.CreateCurrentUserLoader(accounts));
+  app.use(AccessGuards.CreateSessionLifetimeGuard(config));
+  app.use(AccessGuards.CreateCurrentUserLoader(accounts));
+  // I put this before every route, so a temporary password cannot be used for anything else.
+  app.use(AccessGuards.RequireOwnPassword);
 
+  // I mount each API under its own address with caching switched off. Where a route changes data the request
+  // guard goes in front of it, and the body size limits are small because none of these forms send much.
   app.use(
     '/api/auth',
-    Middleware.DisableCaching,
-    Middleware.CreateRequestGuard(config),
+    AccessGuards.DisableCaching,
+    AccessGuards.CreateRequestGuard(config),
     express.json({ limit: '4kb', strict: true }),
     CreateAuthRouter({ accounts, config, logger })
   );
@@ -102,7 +108,7 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
   if (templateService) {
     app.use(
       '/api/interview-templates',
-      Middleware.DisableCaching,
+      AccessGuards.DisableCaching,
       CreateInterviewTemplateRouter({ templateService })
     );
   }
@@ -110,8 +116,8 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
   if (jobRoleService) {
     app.use(
       '/api/job-roles',
-      Middleware.DisableCaching,
-      Middleware.CreateRequestGuard(config),
+      AccessGuards.DisableCaching,
+      AccessGuards.CreateRequestGuard(config),
       express.json({ limit: '4kb', strict: true }),
       CreateJobRoleRouter({ jobRoleService, config })
     );
@@ -120,44 +126,61 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
   if (requestService) {
     app.use(
       '/api/requests',
-      Middleware.DisableCaching,
-      Middleware.CreateRequestGuard(config),
+      AccessGuards.DisableCaching,
+      AccessGuards.CreateRequestGuard(config),
       express.json({ limit: '16kb', strict: true }),
       CreateRequestRouter({ requestService, config })
     );
   }
 
-  app.get('/', Middleware.DisableCaching, ServePublicPage('index.html'));
-  app.get('/register', Middleware.DisableCaching, ServePublicPage('register.html'));
-  app.get('/no-access', Middleware.DisableCaching, Middleware.RequireSignedInPage, (req, res) => {
+  if (staffAccounts) {
+    app.use('/api/users', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config),
+      express.json({ limit: '4kb', strict: true }), CreateStaffAccountRouter({ staffAccounts, logger }));
+  }
+  // These pages are for particular roles or for anyone who is signed in; the page guards check on every visit.
+  app.get('/accounts', AccessGuards.DisableCaching, AccessGuards.CreateRolePageGuard((role) => role === 'IT_ADMIN', NoAccessPage),
+    (req, res) => res.sendFile(path.join(ViewsDirectory, 'accounts.html')));
+  app.get('/change-password', AccessGuards.DisableCaching, AccessGuards.RequireSignedInPage,
+    (req, res) => (req.currentUser.mustChangePassword
+      ? res.sendFile(path.join(ViewsDirectory, 'change-password.html'))
+      : res.redirect('/profile')));
+  app.get('/profile', AccessGuards.DisableCaching, AccessGuards.RequireSignedInPage,
+    (req, res) => res.sendFile(path.join(ViewsDirectory, 'profile.html')));
+
+  // These pages are open to anyone (sign in and sign up), or to anyone signed in (no access and home).
+  app.get('/', AccessGuards.DisableCaching, ServePublicPage('index.html'));
+  app.get('/register', AccessGuards.DisableCaching, ServePublicPage('register.html'));
+  app.get('/no-access', AccessGuards.DisableCaching, AccessGuards.RequireSignedInPage, (req, res) => {
     res.status(403).sendFile(NoAccessPage);
   });
-  app.get('/app', Middleware.DisableCaching, Middleware.RequireSignedInPage, (req, res) => {
-    res.sendFile(path.join(ViewsDirectory, 'app.html'));
+  app.get('/app', AccessGuards.DisableCaching, AccessGuards.RequireSignedInPage, (req, res) => {
+    res.sendFile(path.join(ViewsDirectory, 'home.html'));
   });
 
+  // These pages go only to the roles that may use them.
   app.get(
     '/requests',
-    Middleware.DisableCaching,
-    Middleware.CreateRolePageGuard(CanUseRequestsPage, NoAccessPage),
+    AccessGuards.DisableCaching,
+    AccessGuards.CreateRolePageGuard(CanOpenRequestsPage, NoAccessPage),
     (req, res) => res.sendFile(path.join(ViewsDirectory, 'requests.html'))
   );
 
   app.get(
     '/job-roles',
-    Middleware.DisableCaching,
-    Middleware.CreateRolePageGuard(CanManageJobRoles, NoAccessPage),
+    AccessGuards.DisableCaching,
+    AccessGuards.CreateRolePageGuard(CanManageJobRoles, NoAccessPage),
     (req, res) => res.sendFile(path.join(ViewsDirectory, 'job-roles.html'))
   );
 
-  app.use(Middleware.NotFoundHandler);
-  app.use(Middleware.CreateErrorHandler(logger));
+  // These two come last: first any address nothing matched, then the safety net for unexpected errors.
+  app.use(AccessGuards.NotFoundHandler);
+  app.use(AccessGuards.CreateErrorHandler(logger));
   return app;
 }
 
-// Starts the whole application: loads the settings, opens the database, creates the demo accounts if
-// demo mode is on, and begins listening. It also prints the warnings I want to see in the console (demo
-// password, tunnel address) and shuts down cleanly when I press Ctrl+C.
+// I start the whole application: I load the settings, open the database, create the demo accounts if demo
+// mode is on, and begin listening. I also print the warnings I want to see in the console (demo password,
+// tunnel address) and shut down cleanly when I press Ctrl+C.
 async function StartApplication() {
   const config = LoadEnvironment();
   const database = OpenDatabase(config.databasePath);
@@ -175,11 +198,12 @@ async function StartApplication() {
     templateStore: database.interviewTemplates,
     jobRoleStore: database.jobRoles,
     interviewerStore: database.interviewers,
+    hiringManagerStore: database.hiringManagers,
     logger: Logger,
   });
   const templateService = CreateInterviewTemplateService(database.interviewTemplates);
   const jobRoleService = CreateJobRoleService(database.jobRoles, Logger);
-  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService);
+  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database));
   const server = app.listen(config.port, config.host);
   server.on('listening', () => {
     Logger.LogInfo('Surge Hiring Copilot is running at http://localhost:' + config.port);
@@ -200,8 +224,8 @@ async function StartApplication() {
     process.exit(1);
   });
 
-  // Stops accepting new connections, closes the database so nothing is left half-written, then exits.
-  // It runs when I press Ctrl+C or the system asks the app to stop.
+  // I stop accepting new connections, close the database so nothing is left half-written, then exit. This
+  // runs when I press Ctrl+C or the system asks the app to stop.
   function ShutDownCleanly() {
     server.close(() => {
       database.Close();

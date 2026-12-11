@@ -1,9 +1,9 @@
 'use strict';
 
-// Runs a few database changes as one unit: either all of them happen or none do. A request update and its
-// history entry must never be saved separately, otherwise the history could disagree with the request.
-// If the work reports { ok: false } or throws, everything is rolled back. It lives in its own file because
-// more than one store needs it.
+// I run a few database changes as one unit: either all of them happen or none do. A requisition update
+// and its history entry must never be saved separately, otherwise the history could disagree with the
+// requisition. If the work reports { ok: false } or throws, everything is rolled back. It lives in its own
+// file because more than one store needs it.
 function RunInTransaction(db, work) {
   db.exec('BEGIN IMMEDIATE');
   try {

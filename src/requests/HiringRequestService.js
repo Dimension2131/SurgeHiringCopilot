@@ -7,11 +7,11 @@ const {
 } = require('../config/RequestWorkflow');
 const { FindInterviewerLevel, PickInterviewersForCandidate } = require('../interviews/InterviewerMatching');
 const {
-  CanCreateRequests, CanSeeAllRequests, CanReviewRequests, CanUseRequestsPage,
+  CanCreateRequests, CanSeeAllRequests, CanReviewRequests, CanReadAssignedRequests, CanOpenRequestsPage,
 } = require('../config/RequestPermissions');
 const { ValidateHiringRequest, ValidateComment } = require('../util/RequestValidation');
 
-// Builds the short, human-friendly code shown for a request, like REQ-0007, from its database id.
+// I build the short, human-friendly code shown for a requisition, like REQ-0007, from its database id.
 function FormatReference(id) {
   return 'REQ-' + String(id).padStart(4, '0');
 }
@@ -22,31 +22,32 @@ function ToIsoTimestamp(text) {
   return text ? text.replace(' ', 'T') + 'Z' : null;
 }
 
-// Builds the standard "no" answer the routes understand: an HTTP status, a message and optional
-// per-field messages. Using one shape for every refusal keeps the routes very short.
+// I build the standard "no" answer the routes understand: an HTTP status, a message and optional per-field
+// messages. Using one shape for every refusal keeps the routes very short.
 function Refuse(status, error, fields) {
   return { ok: false, status, error, fields: fields || undefined };
 }
 
-// The standard answer for a request that does not exist OR that this person is not allowed to know exists.
-// I use the same answer for both, so nobody can find out which request numbers exist by trying them.
+// I give the standard answer for a requisition that does not exist OR that this person is not allowed to
+// know exists. I use the same answer for both, so nobody can find out which requisition numbers exist by
+// trying them.
 function RefuseNotFound() {
   return Refuse(404, "That job requisition doesn't exist.");
 }
 
-// The standard answer when the role is not allowed to do something at all.
+// I give the standard answer when the role is not allowed to do something at all.
 function RefuseNoAccess() {
   return Refuse(403, "You don't have access to do that.");
 }
 
-// The standard answer when two people acted at the same moment and the request is no longer how the
-// caller saw it.
+// I give the standard answer when two people acted at the same moment and the requisition is no longer how
+// the caller saw it.
 function RefuseChanged() {
   return Refuse(409, 'Someone has just updated this job requisition. Please reload the page and try again.');
 }
 
-// Checks the note that goes with an action. When the note is required and missing, "missingMessage" says
-// why it is needed (the shared validation only has a general message). Returns { ok, value } or a refusal.
+// I check the note that goes with an action. When the note is required and missing, "missingMessage" says
+// why it is needed (the shared validation only has a general message). I return { ok, value } or a refusal.
 function ReadNote(value, isRequired, missingMessage) {
   const note = ValidateComment(value, isRequired);
   if (note.ok) {
@@ -57,14 +58,13 @@ function ReadNote(value, isRequired, missingMessage) {
   return Refuse(400, message, { comment: message });
 }
 
-// Builds the short version of a request used in the list (no job description text), with friendly labels
-// next to each code so the browser never has to translate them.
+// I build the short version of a requisition used in the list (no job description text), with friendly
+// labels next to each code so the browser never has to translate them.
 function ToRequestSummary(row) {
   return {
     id: row.id,
     reference: FormatReference(row.id),
     jobTitle: row.jobTitle,
-    team: row.team,
     positions: row.positions,
     reason: row.reason,
     reasonLabel: ReasonLabels[row.reason],
@@ -75,6 +75,9 @@ function ToRequestSummary(row) {
     workArrangementLabel: WorkArrangementLabels[row.workArrangement],
     jobRoleId: row.jobRoleId,
     jobRoleName: row.jobRoleName,
+    hiringManagerId: row.hiringManagerId,
+    hiringManagerName: row.hiringManagerName,
+    hiringManagerIsRequester: row.hiringManagerId === row.requestedBy,
     targetStartDate: row.targetStartDate,
     templateId: row.templateId,
     templateName: row.templateName,
@@ -86,7 +89,7 @@ function ToRequestSummary(row) {
   };
 }
 
-// Builds one line of the history shown on the detail page, with the person's role and the status names
+// I build one line of the history shown on the detail page, with the person's role and the status names
 // already written out in words.
 function ToHistoryEntry(event) {
   return {
@@ -100,10 +103,11 @@ function ToHistoryEntry(event) {
   };
 }
 
-// Describes each interview phase of a request in plain words, including who runs it. HR and hiring-manager
-// phases are fixed. For a phase run by "the same job role, one level up", I look up the interviewers who work
-// in the request's job role and pick the level above the candidate (moving up if nobody is at that level),
-// so HR can see who would be asked. A note explains when the level had to move up or nobody is set up yet.
+// I describe each interview phase of a requisition in plain words, including who runs it. HR and
+// hiring-manager phases are fixed. For a phase run by "the same job role, one level up", I look up the
+// interviewers who work in the requisition's job role and pick the level above the candidate (moving up if
+// nobody is at that level), so HR can see who would be asked. A note explains when the level had to move
+// up or nobody is set up yet.
 function DescribePhases(phases, row, interviewerStore) {
   const targetLevel = FindInterviewerLevel(row.seniority);
   const match = PickInterviewersForCandidate(interviewerStore.ListByJobRole(row.jobRoleId), row.seniority);
@@ -135,16 +139,18 @@ function DescribePhases(phases, row, interviewerStore) {
   });
 }
 
-// Bundles the rules for hiring requests (who may see, create, edit and decide, and what each step does).
+// I bundle the rules for job requisitions (who may see, create, edit and review, and what each step does).
 // The routes call this and know nothing about SQL, and the rules here know nothing about web requests,
-// which keeps each part easy to explain and to change. It needs the job role, template and interviewer stores
-// as well, because every request must point at a real job role and a template that fits it.
-// "onWithdrawn" is optional: a later phase passes a function that closes the vacancy and messages candidates.
-function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore, interviewerStore, logger, onWithdrawn }) {
-  // Checks the job role and interview template a request names. The form validation can only see that they
-  // are numbers; this checks they are real and still on offer, and that the template actually fits the
-  // seniority and job role chosen (a template tied to the Intern level cannot go with a Senior hire).
-  // Returns an object of messages keyed by field name, empty when everything is fine.
+// which keeps each part easy to explain and to change. I also need the job role, template and interviewer
+// stores, because every requisition must point at a real job role and a template that fits it.
+// "hiringManagerStore" is optional too: without it nobody can be named as hiring manager, and every requisition
+// keeps its Project Leader as the default. "onWithdrawn" is optional: a later phase passes a function that
+// closes the vacancy and messages candidates.
+function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore, interviewerStore, hiringManagerStore, logger, onWithdrawn }) {
+  // I check the job role and interview template a requisition names. The form validation can only see that
+  // they are numbers; here I check they are real and still on offer, and that the template actually fits the
+  // seniority and job role chosen (a template tied to the Intern level cannot go with a Senior hire). I return
+  // an object of messages keyed by field name, empty when everything is fine.
   function CheckJobRoleAndTemplate(values) {
     const errors = {};
     if (!jobRoleStore.FindActiveById(values.jobRoleId)) {
@@ -160,18 +166,36 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
     return errors;
   }
 
-  // Decides whether this person may see this request: HR, IT admins and management see all of them; a
-  // Project Leader sees only the ones they wrote themselves.
+  // I check which hiring manager a requisition gets. With none named, or the Project Leader naming themselves,
+  // the Project Leader is the hiring manager. Anyone else must be an active hiring manager. I put the final
+  // answer into values.hiringManagerId (that object is my own copy from the validation, so changing it is safe)
+  // and return an error for the field when the choice is not allowed.
+  function CheckHiringManager(user, values) {
+    if (values.hiringManagerId === null || values.hiringManagerId === user.id) {
+      values.hiringManagerId = user.id;
+      return {};
+    }
+    if (!hiringManagerStore || !hiringManagerStore.FindActiveById(values.hiringManagerId)) {
+      return { hiringManagerId: 'Please choose one of the hiring managers in the list.' };
+    }
+    return {};
+  }
+
+  // I decide whether this person may see this requisition: HR and management see all of them; a Project
+  // Leader sees only the ones they wrote themselves; a hiring manager sees only the ones assigned to them.
   function CanUserSeeRequest(user, row) {
     if (CanSeeAllRequests(user.role)) {
       return true;
     }
+    if (CanReadAssignedRequests(user.role)) {
+      return row.hiringManagerId === user.id;
+    }
     return CanCreateRequests(user.role) && row.requestedBy === user.id;
   }
 
-  // Works out what this person can do with this request right now, so the page only offers real actions.
-  // The server checks the same rules again whenever someone actually tries to do one of them. HR has no
-  // approve, decline or job description edit: only send back or proceed, and only while in review.
+  // I work out what this person can do with this requisition right now, so the page only offers real
+  // actions. The server checks the same rules again whenever someone actually tries to do one of them. HR has
+  // no approve, decline or job description edit: only send back or proceed, and only while in review.
   // "startsReviewOnOpen" tells the page to move a submitted requisition to In review as HR opens it.
   function DescribeAllowedActions(user, row) {
     const isOwner = CanCreateRequests(user.role) && row.requestedBy === user.id;
@@ -185,19 +209,24 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
     };
   }
 
-  // Lists the requests this person is allowed to see, newest activity first.
+  // I list the requisitions this person is allowed to see, newest activity first.
   function ListRequestsFor(user) {
-    if (!CanUseRequestsPage(user.role)) {
+    if (!CanOpenRequestsPage(user.role)) {
       return RefuseNoAccess();
     }
-    const rows = CanSeeAllRequests(user.role) ? requestStore.ListAll() : requestStore.ListByOwner(user.id);
+    let rows = requestStore.ListByOwner(user.id);
+    if (CanSeeAllRequests(user.role)) {
+      rows = requestStore.ListAll();
+    } else if (CanReadAssignedRequests(user.role)) {
+      rows = requestStore.ListByHiringManager(user.id);
+    }
     return { ok: true, requests: rows.map(ToRequestSummary) };
   }
 
-  // Returns one request in full (descriptions, history and what this person may do next). A request the
-  // person may not see is reported as "not found", exactly like one that does not exist.
+  // I return one requisition in full (descriptions, history and what this person may do next). A requisition
+  // the person may not see is reported as "not found", exactly like one that does not exist.
   function GetRequestFor(user, id) {
-    if (!CanUseRequestsPage(user.role)) {
+    if (!CanOpenRequestsPage(user.role)) {
       return RefuseNoAccess();
     }
     const row = requestStore.FindById(id);
@@ -217,8 +246,8 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
     };
   }
 
-  // Creates a new hiring request for a Project Leader. It validates the form on the server, then saves it
-  // with the status SUBMITTED. Nobody else can create requests.
+  // I create a new job requisition for a Project Leader. I validate the form on the server, then save it with
+  // the status SUBMITTED. Nobody else can create requisitions.
   function SubmitRequest(user, body) {
     if (!CanCreateRequests(user.role)) {
       return RefuseNoAccess();
@@ -227,7 +256,7 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
     if (!checked.ok) {
       return Refuse(400, 'Please check the details and try again.', checked.errors);
     }
-    const choiceErrors = CheckJobRoleAndTemplate(checked.values);
+    const choiceErrors = Object.assign(CheckJobRoleAndTemplate(checked.values), CheckHiringManager(user, checked.values));
     if (Object.keys(choiceErrors).length > 0) {
       return Refuse(400, 'Please check the details and try again.', choiceErrors);
     }
@@ -236,9 +265,17 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
     return { ok: true, id: saved.id, reference: FormatReference(saved.id) };
   }
 
-  // Lets a Project Leader change their own request while it is still SUBMITTED or has been sent back
-  // (NEEDS_INFO). Editing a sent-back request resubmits it, so HR sees it again. Once HR has opened it, it is
-  // locked unless HR sends it back.
+  // I list the hiring managers a Project Leader can name on the requisition form. Only Project Leaders may ask.
+  function ListHiringManagerChoices(user) {
+    if (!CanCreateRequests(user.role)) {
+      return RefuseNoAccess();
+    }
+    return { ok: true, hiringManagers: hiringManagerStore ? hiringManagerStore.ListActive() : [] };
+  }
+
+  // I let a Project Leader change their own requisition while it is still SUBMITTED or has been sent back
+  // (NEEDS_INFO). Editing a sent-back requisition resubmits it, so HR sees it again. Once HR has opened it, it
+  // is locked unless HR sends it back.
   function EditOwnRequest(user, id, body) {
     if (!CanCreateRequests(user.role)) {
       return RefuseNoAccess();
@@ -258,7 +295,7 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
       return Refuse(400, 'Please check the details and try again.', errors);
     }
 
-    const choiceErrors = CheckJobRoleAndTemplate(checked.values);
+    const choiceErrors = Object.assign(CheckJobRoleAndTemplate(checked.values), CheckHiringManager(user, checked.values));
     if (Object.keys(choiceErrors).length > 0) {
       return Refuse(400, 'Please check the details and try again.', choiceErrors);
     }
@@ -280,10 +317,10 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
     return { ok: true };
   }
 
-  // Runs one of HR's review steps (START_REVIEW, SEND_BACK or PROCEED, see RequestWorkflow) on a requisition.
-  // The step must be allowed from the current status; a note is required for sending back and optional for
-  // proceeding. START_REVIEW takes no note and is quietly accepted if the requisition is already in review, so
-  // two HR people opening it at once both just see it in review.
+  // I run one of HR's review steps (START_REVIEW, SEND_BACK or PROCEED, see RequestWorkflow.js) on a
+  // requisition. The step must be allowed from the current status; a note is required for sending back and
+  // optional for proceeding. START_REVIEW takes no note and is quietly accepted if the requisition is already
+  // in review, so two HR people opening it at once both just see it in review.
   function TakeReviewStep(user, id, stepName, body) {
     if (!CanReviewRequests(user.role)) {
       return RefuseNoAccess();
@@ -320,30 +357,30 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
     return { ok: true };
   }
 
-  // HR opens a submitted requisition: it moves to In review on its own.
+  // I let HR open a submitted requisition: it moves to In review on its own.
   function StartReview(user, id) {
     return TakeReviewStep(user, id, 'START_REVIEW', null);
   }
 
-  // HR sends a requisition back to the Project Leader with a required note (status Needs more information).
+  // I let HR send a requisition back to the Project Leader with a required note (status Needs more information).
   function SendBack(user, id, body) {
     return TakeReviewStep(user, id, 'SEND_BACK', body);
   }
 
-  // HR says there is enough to work with and moves the requisition on to requirements analysis.
+  // I let HR say there is enough to work with and move the requisition on to requirements analysis.
   function ProceedToAnalysis(user, id, body) {
     return TakeReviewStep(user, id, 'PROCEED', body);
   }
 
-  // Called after a requisition is withdrawn. Withdrawing must close its vacancy and send every active
+  // I call this after a requisition is withdrawn. Withdrawing must close its vacancy and send every active
   // candidate an outcome message; vacancies and candidates only arrive in later phases (5 and 13), so for now
   // this only logs. Later phases replace it through the "onWithdrawn" option of the service.
   function NoticeWithdrawal(id) {
     logger.LogInfo(FormatReference(id) + ' withdrawn: no vacancy or candidates to close yet.');
   }
 
-  // Lets the Project Leader who owns a requisition withdraw it, with a required reason, from any status before
-  // Filled. Withdrawn is final.
+  // I let the Project Leader who owns a requisition withdraw it, with a required reason, from any status
+  // before Filled. Withdrawn is final.
   function WithdrawRequest(user, id, body) {
     if (!CanCreateRequests(user.role)) {
       return RefuseNoAccess();
@@ -374,6 +411,7 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
     ListRequestsFor,
     GetRequestFor,
     SubmitRequest,
+    ListHiringManagerChoices,
     EditOwnRequest,
     StartReview,
     SendBack,

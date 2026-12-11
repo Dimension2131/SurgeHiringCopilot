@@ -2,31 +2,49 @@
 
 const { Roles } = require('./Roles');
 
-// Which roles may do what with hiring requests. This is the only place those decisions are made, so
-// swapping who can do what means editing three short lists here and nothing else.
+// I decide here which roles may do what with job requisitions, and nowhere else, so changing who can do
+// what means editing the three short lists below and nothing else.
 const RolesThatCanCreate = Object.freeze([Roles.PROJECT_LEADER]);
-const RolesThatCanSeeAll = Object.freeze([Roles.HR_RECRUITER, Roles.IT_ADMIN, Roles.MANAGEMENT_VIEWER]);
+const RolesThatCanSeeAll = Object.freeze([Roles.HR_RECRUITER, Roles.MANAGEMENT_VIEWER]);
 const RolesThatCanReview = Object.freeze([Roles.HR_RECRUITER]);
+// Hiring managers read the requisitions they are assigned to (the service checks which ones).
+const RolesThatCanReadAssigned = Object.freeze([Roles.HIRING_MANAGER]);
 
-// Project Leaders write requests (and can see their own).
+// Project Leaders write requisitions, and they can see their own.
 function CanCreateRequests(role) {
   return RolesThatCanCreate.includes(role);
 }
 
-// HR, IT admins and management can see every request. Management and IT admins are read-only.
+// HR and management can see every requisition. Management only reads.
 function CanSeeAllRequests(role) {
   return RolesThatCanSeeAll.includes(role);
 }
 
-// Only HR can change a request's status or edit its job description.
+// Only HR runs the review steps (open, send back, proceed). A Project Leader's edit and withdraw are
+// checked by ownership in the service instead.
 function CanReviewRequests(role) {
   return RolesThatCanReview.includes(role);
 }
 
-// Whether a role gets the hiring requests page at all. Interviewers, hiring managers and candidates
-// have no reason to see it, so they are turned away.
+// I say whether a role may read the requisitions that name them as hiring manager. They only ever see
+// their own, and they cannot change anything.
+function CanReadAssignedRequests(role) {
+  return RolesThatCanReadAssigned.includes(role);
+}
+
+// I decide whether a role may use the choices the requisition form needs (the job role and interview
+// template lists). Hiring managers never fill in the form, so they are not on this list.
 function CanUseRequestsPage(role) {
   return CanCreateRequests(role) || CanSeeAllRequests(role);
 }
 
-module.exports = { CanCreateRequests, CanSeeAllRequests, CanReviewRequests, CanUseRequestsPage };
+// I decide whether a role gets the job requisitions page at all: the people who use the form or see every
+// requisition, plus hiring managers, who only see the ones assigned to them. Interviewers and candidates
+// have no reason to see it, so they are turned away.
+function CanOpenRequestsPage(role) {
+  return CanUseRequestsPage(role) || CanReadAssignedRequests(role);
+}
+
+module.exports = {
+  CanCreateRequests, CanSeeAllRequests, CanReviewRequests, CanReadAssignedRequests, CanUseRequestsPage, CanOpenRequestsPage,
+};

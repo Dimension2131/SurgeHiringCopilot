@@ -1,35 +1,39 @@
 'use strict';
 
-// All the SQL for hiring requests lives here, next to Database.js, and every value goes in through a
-// bound ? parameter exactly like the user queries, so nothing a person types is ever joined into SQL.
+// I keep all the SQL for job requisitions here, next to Database.js. Every value goes in through a bound ?
+// parameter exactly like the user queries, so nothing a person types is ever joined into SQL.
 const {
   RequestStatuses, RetiredStatuses, ReasonLabels, SeniorityLabels, WorkArrangementLabels,
 } = require('../config/RequestWorkflow');
 const { RunInTransaction } = require('./Transactions');
-const { ToSqlList, CheckTableIsCurrent } = require('./SchemaHelpers');
+const { ToSqlList, CheckTableIsCurrent, ColumnExists, AddColumnIfMissing } = require('./SchemaHelpers');
 
-// The columns I read for a request, with friendly names, joined to the person who asked for it.
-// This text is fixed in my code (never built from input), so it is safe to reuse in several queries.
+// These are the columns I read for a requisition, with friendly names, joined to the person who asked for
+// it, the hiring manager, the job role and the template. The hiring manager is a LEFT JOIN so a requisition
+// can never drop out of a list just because that column is empty; the startup backfill fills it for every
+// row. This text is fixed in my code (never built from input), so it is safe to reuse in several queries.
 const RequestColumns =
   'SELECT r.id, r.requested_by AS requestedBy, u.display_name AS requesterName, u.username AS requesterUsername,' +
-  ' r.job_title AS jobTitle, r.team, r.positions, r.reason, r.seniority, r.location,' +
+  ' r.hiring_manager_id AS hiringManagerId, hm.display_name AS hiringManagerName,' +
+  ' r.job_title AS jobTitle, r.positions, r.reason, r.seniority, r.location,' +
   ' r.work_arrangement AS workArrangement, r.job_role_id AS jobRoleId, jr.name AS jobRoleName,' +
   ' r.target_start_date AS targetStartDate, r.template_id AS templateId, t.name AS templateName,' +
   ' r.original_description AS originalDescription,' +
   ' r.job_description AS jobDescription, r.status, r.created_at AS createdAt, r.updated_at AS updatedAt' +
   ' FROM hiring_requests r JOIN users u ON u.id = r.requested_by' +
   ' JOIN interview_templates t ON t.id = r.template_id' +
-  ' JOIN job_roles jr ON jr.id = r.job_role_id';
+  ' JOIN job_roles jr ON jr.id = r.job_role_id' +
+  ' LEFT JOIN users hm ON hm.id = r.hiring_manager_id';
 
-// The definition of the requisitions table. It takes the table name so the upgrade below can build a fresh
+// I define the requisitions table here. It takes the table name so the upgrade below can build a fresh
 // copy under a temporary name. The CHECK rules make the database itself refuse an unknown status, reason,
 // seniority or work arrangement, as a second line of defence behind the validation.
 function RequestTableDefinition(tableName) {
   return 'CREATE TABLE IF NOT EXISTS ' + tableName + ' (' +
     ' id INTEGER PRIMARY KEY AUTOINCREMENT,' +
     ' requested_by INTEGER NOT NULL REFERENCES users(id),' +
+    ' hiring_manager_id INTEGER REFERENCES users(id),' +
     ' job_title TEXT NOT NULL,' +
-    ' team TEXT NOT NULL,' +
     ' positions INTEGER NOT NULL CHECK (positions BETWEEN 1 AND 50),' +
     ' reason TEXT NOT NULL CHECK (reason IN (' + ToSqlList(Object.keys(ReasonLabels)) + ')),' +
     ' seniority TEXT NOT NULL CHECK (seniority IN (' + ToSqlList(Object.keys(SeniorityLabels)) + ')),' +
@@ -46,16 +50,17 @@ function RequestTableDefinition(tableName) {
     ');';
 }
 
-// The columns copied from an old requisitions table into the new one. Fixed text from my own code.
-const CopiedColumns = 'id, requested_by, job_title, team, positions, reason, seniority, location, work_arrangement,' +
+// These are the columns I copy from an old requisitions table into the new one. The text is fixed in my own code.
+const CopiedColumns = 'id, requested_by, hiring_manager_id, job_title, positions, reason, seniority, location, work_arrangement,' +
   ' job_role_id, target_start_date, template_id, original_description, job_description, status, created_at, updated_at';
 
-// Upgrades a requisitions table made by an older version of the app, whose CHECK rule only knows the old
-// statuses (including APPROVED and DECLINED). SQLite cannot change a CHECK rule in place, so I follow SQLite's
-// own recipe: build a new table, copy the rows across, drop the old table and rename the new one. Requisitions
-// that were APPROVED or DECLINED (statuses that no longer exist) are removed together with their history, as
-// agreed for Phase 1; every other requisition and its history is kept exactly as it was. It all happens in one
-// transaction, so a failure leaves the old table untouched. Returns how many old requisitions were removed.
+// I upgrade a requisitions table made by an older version of the app, whose CHECK rule only knows the old
+// statuses (including APPROVED and DECLINED). SQLite cannot change a CHECK rule in place, so I follow
+// SQLite's own recipe: build a new table, copy the rows across, drop the old table and rename the new one.
+// Requisitions that were APPROVED or DECLINED (statuses that no longer exist) are removed together with
+// their history, as agreed for Phase 1; every other requisition and its history is kept exactly as it was.
+// The swap happens in one transaction, so a failure leaves the old table untouched. I return how many old
+// requisitions were removed.
 function UpgradeStatusRule(db) {
   const table = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'hiring_requests'").get();
   if (!table || table.sql.includes("'" + RequestStatuses.REQUIREMENTS_ANALYSIS + "'")) {
@@ -76,6 +81,7 @@ function UpgradeStatusRule(db) {
       db.exec('DROP TABLE hiring_requests;');
       db.exec('ALTER TABLE hiring_requests_upgrade RENAME TO hiring_requests;');
       db.exec('CREATE INDEX IF NOT EXISTS idx_hiring_requests_owner ON hiring_requests(requested_by);');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_hiring_requests_hiring_manager ON hiring_requests(hiring_manager_id);');
       if (db.prepare('PRAGMA foreign_key_check').all().length > 0) {
         throw new Error('Upgrading the hiring_requests table would break links between tables, so nothing was changed.');
       }
@@ -86,9 +92,9 @@ function UpgradeStatusRule(db) {
   }
 }
 
-// Creates the two tables the first time the app runs: one row per requisition, and one row per thing that
-// happened to it (the history, which also timestamps every status change), then upgrades an older table if
-// needed. Returns how many retired requisitions the upgrade removed (0 almost always).
+// I create the two tables the first time the app runs: one row per requisition, and one row per thing that
+// happened to it (the history, which also timestamps every status change). Then I upgrade an older table if
+// needed. I return how many retired requisitions the upgrade removed (0 almost always).
 function CreateHiringRequestTables(db) {
   db.exec(
     RequestTableDefinition('hiring_requests') +
@@ -109,6 +115,16 @@ function CreateHiringRequestTables(db) {
   // A table from a much older version (before job roles existed) cannot be upgraded automatically, so I stop
   // with a clear instruction instead of letting every save fail with a confusing error.
   CheckTableIsCurrent(db, 'hiring_requests', 'job_role_id');
+  // Requisitions no longer have a team, so I drop the old column (it was required, which would block new saves).
+  if (ColumnExists(db, 'hiring_requests', 'team')) {
+    db.exec('ALTER TABLE hiring_requests DROP COLUMN team');
+  }
+  // Every requisition has an assigned hiring manager. The column is new in Phase 2c, so I add it to a table that
+  // already exists, and give every requisition without one its own Project Leader as hiring manager (the
+  // default). I do this before the status upgrade, because that rebuild copies this column across too.
+  AddColumnIfMissing(db, 'hiring_requests', 'hiring_manager_id', 'INTEGER REFERENCES users(id)');
+  db.exec('UPDATE hiring_requests SET hiring_manager_id = requested_by WHERE hiring_manager_id IS NULL;');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_hiring_requests_hiring_manager ON hiring_requests(hiring_manager_id);');
   return UpgradeStatusRule(db);
 }
 
@@ -117,15 +133,15 @@ function ConvertRowToObject(row) {
   return row ? Object.assign({}, row) : undefined;
 }
 
-// Creates the tables and returns the operations the rest of the app may use for hiring requests.
-// Several of them take the status the caller last saw ("expectedStatus"), and only change the request if
-// it is still in that status. That way two people acting at the same moment cannot overwrite each other.
+// I create the tables and return the operations the rest of the app may use for job requisitions. Several
+// of them take the status the caller last saw ("expectedStatus") and only change the requisition if it is
+// still in that status. That way two people acting at the same moment cannot overwrite each other.
 function CreateHiringRequestStore(db) {
   const removedOnUpgrade = CreateHiringRequestTables(db);
 
   const statements = {
     insertRequest: db.prepare(
-      'INSERT INTO hiring_requests (requested_by, job_title, team, positions, reason, seniority, location,' +
+      'INSERT INTO hiring_requests (requested_by, hiring_manager_id, job_title, positions, reason, seniority, location,' +
       ' work_arrangement, job_role_id, target_start_date, template_id, original_description, job_description, status)' +
       ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     ),
@@ -135,14 +151,15 @@ function CreateHiringRequestStore(db) {
     findById: db.prepare(RequestColumns + ' WHERE r.id = ?'),
     listAll: db.prepare(RequestColumns + ' ORDER BY r.updated_at DESC, r.id DESC'),
     listByOwner: db.prepare(RequestColumns + ' WHERE r.requested_by = ? ORDER BY r.updated_at DESC, r.id DESC'),
+    listByHiringManager: db.prepare(RequestColumns + ' WHERE r.hiring_manager_id = ? ORDER BY r.updated_at DESC, r.id DESC'),
     listEvents: db.prepare(
       'SELECT e.id, e.event_type AS eventType, e.from_status AS fromStatus, e.to_status AS toStatus, e.comment,' +
       ' e.created_at AS createdAt, u.display_name AS actorName, u.role AS actorRole' +
       ' FROM hiring_request_events e JOIN users u ON u.id = e.actor_id WHERE e.request_id = ? ORDER BY e.id'
     ),
     updateByOwner: db.prepare(
-      "UPDATE hiring_requests SET job_title = ?, team = ?, positions = ?, reason = ?, seniority = ?, location = ?," +
-      " work_arrangement = ?, job_role_id = ?, target_start_date = ?, template_id = ?, job_description = ?," +
+      "UPDATE hiring_requests SET job_title = ?, positions = ?, reason = ?, seniority = ?, location = ?," +
+      " work_arrangement = ?, job_role_id = ?, target_start_date = ?, template_id = ?, hiring_manager_id = ?, job_description = ?," +
       " original_description = ?," +
       " status = ?, updated_at = datetime('now')" +
       " WHERE id = ? AND status = ?"
@@ -153,17 +170,18 @@ function CreateHiringRequestStore(db) {
   };
 
   return {
-    // How many old APPROVED or DECLINED requisitions were removed when this database was upgraded on this
+    // This is how many old APPROVED or DECLINED requisitions I removed when this database was upgraded on this
     // start (0 if no upgrade was needed). The server can log it; the tests check it.
     removedOnUpgrade,
 
-    // Saves a new request (status SUBMITTED) together with its first history entry. The job description is
-    // stored twice: older versions let HR edit the current copy. That is gone, so for new requisitions both
-    // copies are the same; only upgraded rows can still show an earlier HR edit. Returns { ok: true, id }.
+    // I save a new requisition (status SUBMITTED) together with its first history entry. The service has already
+    // worked out the hiring manager (the Project Leader unless they named someone else). I store the job
+    // description twice: older versions let HR edit the current copy. That is gone, so for new requisitions both
+    // copies are the same; only upgraded rows can still show an earlier HR edit. I return { ok: true, id }.
     CreateRequest(requestedBy, values) {
       return RunInTransaction(db, () => {
         const info = statements.insertRequest.run(
-          requestedBy, values.jobTitle, values.team, values.positions, values.reason, values.seniority,
+          requestedBy, values.hiringManagerId, values.jobTitle, values.positions, values.reason, values.seniority,
           values.location, values.workArrangement, values.jobRoleId, values.targetStartDate, values.templateId,
           values.jobDescription, values.jobDescription, RequestStatuses.SUBMITTED
         );
@@ -173,36 +191,42 @@ function CreateHiringRequestStore(db) {
       });
     },
 
-    // Finds one request (with who asked for it), or undefined if there is none.
+    // I find one requisition (with who asked for it), or undefined if there is none.
     FindById(id) {
       return ConvertRowToObject(statements.findById.get(id));
     },
 
-    // Lists every request, most recently updated first. For HR, IT admins and management.
+    // I list every requisition, most recently updated first. I use this for HR and management.
     ListAll() {
       return statements.listAll.all().map(ConvertRowToObject);
     },
 
-    // Lists only the requests one person created. For Project Leaders, who must not see each other's.
+    // I list only the requisitions one person created. Project Leaders use this, because they must not see each other's.
     ListByOwner(userId) {
       return statements.listByOwner.all(userId).map(ConvertRowToObject);
     },
 
-    // Lists everything that happened to a request, oldest first, for the history on the detail page.
+    // I list the requisitions that name one person as their hiring manager. Hiring managers use this, and they
+    // only ever see these.
+    ListByHiringManager(userId) {
+      return statements.listByHiringManager.all(userId).map(ConvertRowToObject);
+    },
+
+    // I list everything that happened to a requisition, oldest first, for the history on the detail page.
     ListEvents(requestId) {
       return statements.listEvents.all(requestId).map(ConvertRowToObject);
     },
 
-    // Saves the Project Leader's changes to their own request, optionally moving it to a new status (a request
-    // that was sent back becomes SUBMITTED again), and records it in the history. The Project Leader's latest
-    // text becomes both the current and the original job description, because HR no longer edits it.
-    // Returns { ok: false, reason: 'changed' } if the request was no longer in the status the caller expected.
+    // I save the Project Leader's changes to their own requisition, optionally moving it to a new status (a
+    // sent-back requisition becomes SUBMITTED again), and I record it in the history. The Project Leader's
+    // latest text becomes both the current and the original job description, because HR no longer edits it. I
+    // return { ok: false, reason: 'changed' } if the requisition was no longer in the status the caller expected.
     UpdateOwnedRequest({ id, actorId, expectedStatus, newStatus, eventType, values, comment }) {
       return RunInTransaction(db, () => {
         const info = statements.updateByOwner.run(
-          values.jobTitle, values.team, values.positions, values.reason, values.seniority, values.location,
-          values.workArrangement, values.jobRoleId, values.targetStartDate, values.templateId, values.jobDescription,
-          values.jobDescription, newStatus, id, expectedStatus
+          values.jobTitle, values.positions, values.reason, values.seniority, values.location,
+          values.workArrangement, values.jobRoleId, values.targetStartDate, values.templateId, values.hiringManagerId,
+          values.jobDescription, values.jobDescription, newStatus, id, expectedStatus
         );
         if (Number(info.changes) === 0) {
           return { ok: false, reason: 'changed' };
@@ -212,9 +236,9 @@ function CreateHiringRequestStore(db) {
       });
     },
 
-    // Moves a request to a new status and records who did it and why. Returns { ok: false,
-    // reason: 'changed' } if someone else already moved it, so a decision is never applied twice.
-    // The history entry gets the given event type (SENT_BACK, PROCEEDED, WITHDRAWN...), or STATUS_CHANGED.
+    // I move a requisition to a new status and record who did it and why. I return { ok: false, reason:
+    // 'changed' } if someone else already moved it, so a decision is never applied twice. The history entry gets
+    // the given event type (SENT_BACK, PROCEEDED, WITHDRAWN...), or STATUS_CHANGED.
     ChangeStatus({ id, actorId, expectedStatus, newStatus, comment, eventType }) {
       return RunInTransaction(db, () => {
         const info = statements.updateStatus.run(newStatus, id, expectedStatus);

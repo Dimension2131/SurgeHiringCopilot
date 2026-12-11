@@ -1,7 +1,6 @@
 'use strict';
 
-// Wires up the Job roles page, where HR or an IT administrator adds new job roles and hides or shows
-// existing ones. It runs as soon as the page loads.
+// I run the Job roles page here, where HR adds job roles and hides or shows them.
 (function SetUpJobRolesPage() {
   const pageError = document.getElementById('page-error');
   const form = document.getElementById('job-role-form');
@@ -11,8 +10,7 @@
 
   Surge.SetUpBackButtonProtection({ signedInPage: true });
 
-  // Creates an element with a CSS class and some text. Text goes in with textContent (never innerHTML), so
-  // anything a person typed is shown as plain text and can never run as code.
+  // I build elements with textContent, so anything a person typed is shown as text and never run as code.
   function CreateElement(tag, className, text) {
     const element = document.createElement(tag);
     if (className) {
@@ -24,8 +22,7 @@
     return element;
   }
 
-  // Asks the server who is signed in and fills in the name and role in the top bar. If nobody is signed in the
-  // person goes back to the sign-in page. Returns false in that case so the page stops loading.
+  // I put the name and role in the top bar. If nobody is signed in I go to the sign-in page and return false.
   async function LoadSignedInUser() {
     const result = await Surge.GetJson('/api/auth/me');
     if (result.status === 401) {
@@ -37,8 +34,7 @@
     return true;
   }
 
-  // Loads every job role (including hidden ones) and shows them in the table. If the server says this person
-  // may not manage job roles, they are sent back to their workspace.
+  // I load all job roles, hidden ones too. If this person may not manage them, I send them home.
   async function LoadJobRoleList() {
     Surge.HideText(pageError);
     const result = await Surge.GetJson('/api/job-roles/manage');
@@ -53,8 +49,7 @@
     RenderJobRoleList(result.data.jobRoles);
   }
 
-  // Fills the table with one row per job role: its name, whether it is shown in the form (written in words, not
-  // just colour), and a button to hide or show it.
+  // I draw one row per job role. I write the status in words so it does not depend on colour.
   function RenderJobRoleList(jobRoles) {
     const rows = document.getElementById('job-role-rows');
     rows.replaceChildren();
@@ -76,8 +71,7 @@
     });
   }
 
-  // Hides a job role that is shown, or shows one that is hidden, then reloads the list. Hiding only removes it
-  // from the dropdown for new requests; requests that already use it are not affected.
+  // I hide or show a job role. Requisitions that already use it keep it.
   async function ToggleJobRole(jobRole) {
     const result = await Surge.PostJson('/api/job-roles/' + jobRole.id + '/active', { isActive: !jobRole.isActive });
     if (result.status === 200) {
@@ -87,8 +81,7 @@
     }
   }
 
-  // Runs when the add form is submitted: sends the new name to the server and either clears the box and shows
-  // the updated list, or shows what is wrong (like a name that already exists) under the box.
+  // I send the new name, then refresh the list or show what is wrong under the box.
   async function SubmitNewJobRole(event) {
     event.preventDefault();
     Surge.HideText(nameError);
@@ -111,7 +104,7 @@
     }
   }
 
-  // Signs the person out and returns to the sign-in page, even if the request itself fails.
+  // I sign out and go to the sign-in page even if the call fails.
   async function SignOut() {
     try {
       await Surge.PostJson('/api/auth/logout', {});

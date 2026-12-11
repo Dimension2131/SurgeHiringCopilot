@@ -2,14 +2,14 @@
 
 const { InterviewerKinds } = require('./RequestWorkflow');
 
-// The interview templates the app starts with. A template is a fixed list of phases that every shortlisted
-// candidate for a role goes through, in order. The Project Leader picks one when asking for a hire.
+// These are the interview templates the app starts with. A template is a fixed list of phases that every
+// shortlisted candidate for a role goes through, in order. The Project Leader picks one when asking for a hire.
 //
 // "seniority" ties a template to a level (the form only offers templates that fit the level chosen), and
 // "jobRoleName" (left empty here) would tie one to a job role such as Software Engineering; a template with
-// no job role fits every job role. Each phase also says who runs it (see InterviewerKinds).
+// no job role fits every job role. Each phase also says who runs it (see InterviewerKinds in RequestWorkflow.js).
 //
-// Only the Intern template comes from the team's plan; the other three are my suggested starting points.
+// Only the Intern template comes from the team's plan; the other three are starting points I suggested.
 const DefaultInterviewTemplates = Object.freeze([
   {
     name: 'Intern',

@@ -1,9 +1,9 @@
 'use strict';
 
-// The job roles the dropdown starts with. A job role is the kind of work someone does, like Software
-// Engineering or Design. It is different from the sign-in "roles" in Roles.js (those decide what a person
-// may do in this app). These are only added when there are no job roles yet, and HR or an IT administrator
-// can add more from the Job roles page, so this list is just a starting point.
+// These are the job roles the dropdown starts with. A job role is the kind of work someone does, like
+// Software Engineering or UI/UX Design. It is not the same as the sign-in "roles" in Roles.js, which decide
+// what a person may do in this app. I only add these when there are no job roles yet, and HR can add more
+// from the Job roles page, so this list is just a starting point.
 const DefaultJobRoles = Object.freeze([
   'Software Engineering',
   'Quality Assurance',

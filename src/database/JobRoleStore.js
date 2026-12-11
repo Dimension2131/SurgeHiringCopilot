@@ -1,11 +1,11 @@
 'use strict';
 
-// The SQL for job roles (Software Engineering, Design and so on). A job role is never deleted, only hidden,
-// because requests, templates and staff profiles point at it and must keep working. Every value goes in
-// through a bound ? parameter, like the other stores.
+// I keep the SQL for job roles (Software Engineering, UI/UX Design and so on) here. A job role is never
+// deleted, only hidden, because requisitions, templates and staff profiles point at it and must keep working.
+// Every value goes in through a bound ? parameter, like the other stores.
 const { DefaultJobRoles } = require('../config/DefaultJobRoles');
 
-// Creates the job_roles table the first time the app runs. Names are unique ignoring capital letters, so
+// I create the job_roles table the first time the app runs. Names are unique ignoring capital letters, so
 // "design" and "Design" cannot both exist.
 function CreateJobRoleTable(db) {
   db.exec(
@@ -23,8 +23,8 @@ function ConvertRowToObject(row) {
   return row ? Object.assign({}, row) : undefined;
 }
 
-// Creates the table, adds the starter job roles on the very first start (only when there are none), and
-// returns the operations the app needs. After that the list belongs to the people using the app: adding a
+// I create the table, add the starter job roles on the very first start (only when there are none), and
+// return the operations the app needs. After that the list belongs to the people using the app: adding a
 // job role never touches the starter list in the code.
 function CreateJobRoleStore(db) {
   CreateJobRoleTable(db);
@@ -45,29 +45,29 @@ function CreateJobRoleStore(db) {
   }
 
   return {
-    // Lists the job roles people can choose from (the ones that are not hidden), in the order they were added.
+    // I list the job roles people can choose from (the ones that are not hidden), in the order they were added.
     ListActive() {
       return statements.listActive.all().map(ConvertRowToObject);
     },
 
-    // Lists every job role including hidden ones, for the page where job roles are managed.
+    // I list every job role including hidden ones, for the page where job roles are managed.
     ListAll() {
       return statements.listAll.all().map(ConvertRowToObject);
     },
 
-    // Finds a job role by id, but only if it is not hidden. I use it to make sure a hiring request is saved
+    // I find a job role by id, but only if it is not hidden. I use it to make sure a job requisition is saved
     // with a job role that really exists and is still on offer.
     FindActiveById(id) {
       return ConvertRowToObject(statements.findActiveById.get(id));
     },
 
-    // Finds a job role by its exact name (capital letters ignored). The admin tool uses it to set a person's
-    // job role by typing its name.
+    // I find a job role by its exact name (capital letters ignored). The command-line tool and the demo
+    // accounts use it to set a person's job role from its name.
     FindByName(name) {
       return ConvertRowToObject(statements.findByName.get(name));
     },
 
-    // Adds a new job role at the end of the list. A name that already exists (in any letters) comes back as
+    // I add a new job role at the end of the list. A name that already exists (in any letters) comes back as
     // { ok: false, reason: 'taken' } instead of an error, because trying to add a duplicate is a normal mistake.
     Add(name) {
       try {
@@ -81,8 +81,8 @@ function CreateJobRoleStore(db) {
       }
     },
 
-    // Hides or shows a job role. Hiding removes it from the dropdowns without breaking requests or staff that
-    // already use it. Returns true if the job role was found.
+    // I hide or show a job role. Hiding removes it from the dropdowns without breaking requisitions or staff
+    // that already use it. I return true if the job role was found.
     SetActive(id, isActive) {
       return Number(statements.setActive.run(isActive ? 1 : 0, id).changes) > 0;
     },

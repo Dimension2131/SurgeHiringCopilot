@@ -1,8 +1,8 @@
 'use strict';
 
-// Wires up the job requisitions page (the code still calls them "requests")
+// I wire up the job requisitions page (the code still calls them "requests").
 (function SetUpRequestsPage() {
-  const RequestFormFields = ['jobTitle', 'jobRoleId', 'seniority', 'team', 'positions', 'targetStartDate', 'reason', 'templateId', 'location', 'workArrangement', 'jobDescription', 'comment'];
+  const RequestFormFields = ['jobTitle', 'jobRoleId', 'seniority', 'positions', 'targetStartDate', 'reason', 'templateId', 'hiringManagerId', 'location', 'workArrangement', 'jobDescription', 'comment'];
 
   const listView = document.getElementById('list-view');
   const formView = document.getElementById('form-view');
@@ -20,11 +20,11 @@
   let jobRoles = null;
   let openRequest = null;
   let editingId = null;
-  // A message waiting to be shown on the list (for example "that request doesn't exist"), because moving to the list clears
-  // the page error and the message would otherwise vanish straight away.
+  // I keep a message waiting to be shown on the list (for example "that requisition doesn't exist"), because
+  // moving to the list clears the page error and the message would otherwise vanish straight away.
   let messageForList = null;
 
-  // Creates an element with a CSS class and some text. Text goes in with textContent (never innerHTML), so
+  // I create an element with a CSS class and some text. Text goes in with textContent (never innerHTML), so
   // anything a person typed is shown as plain text and can never run as code.
   function CreateElement(tag, className, text) {
     const element = document.createElement(tag);
@@ -37,8 +37,8 @@
     return element;
   }
 
-  // Shows one of the three sections (list, form or detail) and hides the other two, then puts keyboard focus
-  // on the page heading so screen reader users know the view changed.
+  // I show one of the three sections (list, form or detail) and hide the other two, then put keyboard focus on
+  // the page heading so screen reader users know the view changed.
   function ShowView(view) {
     listView.hidden = view !== listView;
     formView.hidden = view !== formView;
@@ -47,34 +47,34 @@
     pageTitle.focus();
   }
 
-  // Shows a message at the top of the page for things that go wrong while loading.
+  // I show a message at the top of the page for things that go wrong while loading.
   function ShowPageError(message) {
     Surge.ShowText(pageError, message);
   }
 
-  // Turns a YYYY-MM-DD date into the reader's own format (for example 5 Dec 2026).
+  // I turn a YYYY-MM-DD date into the reader's own format (for example 5 Dec 2026).
   function FormatDate(text) {
     return new Date(text + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   }
 
-  // Turns an ISO time from the server into the reader's own date and time, in their own time zone.
+  // I turn an ISO time from the server into the reader's own date and time, in their own time zone.
   function FormatTimestamp(iso) {
     return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   }
 
-  // Builds the coloured label that shows a request's status. The status is always written out in words,
+  // I build the coloured label that shows a requisition's status. The status is always written out in words,
   // so the meaning never depends on colour alone.
   function CreateStatusBadge(status, label) {
     return CreateElement('span', BadgeClass(status), label);
   }
 
-  // The CSS class for a status badge, like "badge badge-requirements-analysis". Every underscore becomes a dash.
+  // I give the CSS class for a status badge, like "badge badge-requirements-analysis". Every underscore becomes a dash.
   function BadgeClass(status) {
     return 'badge badge-' + status.toLowerCase().replace(/_/g, '-');
   }
 
-  // Removes every red message from a form and its fields, using the prefix to find each field's message
-  // element (for example "jobTitle" finds "jobTitle-error"). Called before showing fresh errors.
+  // I remove every red message from a form and its fields, using the prefix to find each field's message
+  // element (for example "jobTitle" finds "jobTitle-error"). I call it before showing fresh errors.
   function ClearFormErrors(prefixes, summaryId) {
     prefixes.forEach((name) => {
       const message = document.getElementById(name + '-error');
@@ -85,7 +85,7 @@
     Surge.HideText(document.getElementById(summaryId));
   }
 
-  // Shows the server's per-field messages under the matching fields. "idFor" maps a field name from the
+  // I show the server's per-field messages under the matching fields. "idFor" maps a field name from the
   // server to the id used on the page (they differ for the two smaller forms on the detail view).
   function ShowFieldErrors(errors, idFor, summaryId, summaryText) {
     let first = null;
@@ -134,8 +134,8 @@
     });
   }
 
-  // Loads the interview templates once and keeps them in memory, so opening the form again does not ask the
-  // server every time. Returns false (and shows a message) if they could not be loaded, because a request
+  // I load the interview templates once and keep them in memory, so opening the form again does not ask the
+  // server every time. I return false (and show a message) if they could not be loaded, because a requisition
   // cannot be made without choosing a template.
   async function LoadInterviewTemplates() {
     if (interviewTemplates) {
@@ -170,10 +170,30 @@
     return true;
   }
 
-  // Rebuilds the template dropdown so it lists only the templates that fit the job role and seniority chosen
-  // above it (a template with no job role, or no seniority, fits any). It keeps the current choice if that
-  // template still fits, and if exactly one template fits it picks that one, so most requests need no extra
-  // click. "preferredId" lets the edit form say which template was saved on the request.
+  // I load the hiring managers a Project Leader can name and fill the dropdown. The first choice, "Me", has an
+  // empty value, which the server reads as "I am the hiring manager". I load them every time the form opens, in
+  // case IT has added or switched off a hiring manager since the page was first loaded.
+  async function LoadHiringManagers() {
+    const result = await Surge.GetJson('/api/requests/hiring-managers');
+    if (result.status !== 200) {
+      ShowPageError("We couldn't load the hiring managers. Please refresh the page.");
+      return false;
+    }
+    const select = document.getElementById('hiringManagerId');
+    select.replaceChildren(CreateElement('option', '', 'Me (the default)'));
+    select.firstChild.value = '';
+    result.data.hiringManagers.forEach((manager) => {
+      const option = CreateElement('option', '', manager.displayName);
+      option.value = String(manager.id);
+      select.appendChild(option);
+    });
+    return true;
+  }
+
+  // I rebuild the template dropdown so it lists only the templates that fit the job role and seniority chosen
+  // above it (a template with no job role, or no seniority, fits any). I keep the current choice if that
+  // template still fits, and if exactly one template fits I pick that one, so most requisitions need no extra
+  // click. "preferredId" lets the edit form say which template was saved on the requisition.
   function ShowMatchingTemplates(preferredId) {
     const select = document.getElementById('templateId');
     const jobRoleId = document.getElementById('jobRoleId').value;
@@ -206,8 +226,8 @@
     ShowTemplatePreview();
   }
 
-  // Shows the phases of whichever template is chosen in the dropdown, so the Project Leader can see what
-  // candidates will go through before submitting. Hides the list again if nothing is chosen.
+  // I show the phases of whichever template is chosen in the dropdown, so the Project Leader can see what
+  // candidates will go through before submitting. I hide the list again if nothing is chosen.
   function ShowTemplatePreview() {
     const preview = document.getElementById('template-preview');
     const chosen = (interviewTemplates || []).find((template) => String(template.id) === document.getElementById('templateId').value);
@@ -217,8 +237,8 @@
     }
   }
 
-  // Asks the server who is signed in, fills in the name and role in the top bar and remembers what they
-  // may do. If nobody is signed in the person goes back to the sign-in page.
+  // I ask the server who is signed in, fill in the name and role in the top bar and remember what they may do.
+  // If nobody is signed in the person goes back to the sign-in page.
   async function LoadSignedInUser() {
     const result = await Surge.GetJson('/api/auth/me');
     if (result.status === 401) {
@@ -231,7 +251,7 @@
     return true;
   }
 
-  // Loads the requests this person may see and shows them in the list, with a sentence at the top that
+  // I load the requisitions this person may see and show them in the list, with a sentence at the top that
   // explains what they are looking at for their role.
   async function ShowList() {
     Surge.HideText(pageError);
@@ -240,11 +260,15 @@
       messageForList = null;
     }
     const lead = document.getElementById('page-lead');
-    lead.textContent = signedInUser.abilities.createRequests
-      ? 'Ask for new people for your team and follow each job requisition until the role is filled.'
-      : signedInUser.abilities.reviewRequests
-        ? 'Check each job requisition has enough to work with: send it back for more information or move it on to requirements analysis.'
-        : 'Every job requisition and where it stands. You can look but not change anything.';
+    if (signedInUser.abilities.createRequests) {
+      lead.textContent = 'Ask for new people for your team and follow each job requisition until the role is filled.';
+    } else if (signedInUser.abilities.reviewRequests) {
+      lead.textContent = 'Check each job requisition has enough to work with: send it back for more information or move it on to requirements analysis.';
+    } else if (signedInUser.role === 'HIRING_MANAGER') {
+      lead.textContent = 'The job requisitions that name you as hiring manager. You can look but not change anything.';
+    } else {
+      lead.textContent = 'Every job requisition and where it stands. You can look but not change anything.';
+    }
     ShowView(listView);
 
     const result = await Surge.GetJson('/api/requests');
@@ -259,8 +283,8 @@
     RenderList(result.data.requests);
   }
 
-  // Fills the table with one row per request. The role title is a real link to the detail view, so it
-  // works with the keyboard too. When there are no requests I show a friendly message instead of an empty table.
+  // I fill the table with one row per requisition. The job title is a real link to the detail view, so it
+  // works with the keyboard too. When there are none I show a friendly message instead of an empty table.
   function RenderList(requests) {
     const table = document.getElementById('request-table');
     const empty = document.getElementById('empty-state');
@@ -271,9 +295,13 @@
 
     table.hidden = requests.length === 0;
     empty.hidden = requests.length !== 0;
-    empty.textContent = signedInUser.abilities.createRequests
-      ? "You haven't made any job requisitions yet. Choose New job requisition to ask for your first hire."
-      : 'There are no job requisitions yet.';
+    if (signedInUser.abilities.createRequests) {
+      empty.textContent = "You haven't made any job requisitions yet. Choose New job requisition to ask for your first hire.";
+    } else if (signedInUser.role === 'HIRING_MANAGER') {
+      empty.textContent = 'No job requisition names you as hiring manager yet.';
+    } else {
+      empty.textContent = 'There are no job requisitions yet.';
+    }
 
     requests.forEach((request) => {
       const row = document.createElement('tr');
@@ -321,14 +349,14 @@
     ShowView(detailView);
   }
 
-  // Fills the facts list (job role, team, people, reason and so on) for the detail view.
+  // I fill the facts list (job role, people, reason and so on) for the detail view.
   function RenderFacts(request) {
     const facts = document.getElementById('detail-facts');
     facts.replaceChildren();
     [
       ['Requested by', request.requesterName],
       ['Job role', request.jobRoleName],
-      ['Team or project', request.team],
+      ['Hiring manager', request.hiringManagerName + (request.hiringManagerIsRequester ? ' (the requester)' : '')],
       ['People needed', String(request.positions)],
       ['Reason', request.reasonLabel],
       ['Seniority', request.seniorityLabel],
@@ -344,8 +372,9 @@
     });
   }
 
-  // What each kind of history entry says, after the person's name and role. DESCRIPTION_EDITED and
-  // STATUS_CHANGED only appear on requisitions from before Phase 1 and are kept so old history still reads well.
+  // This is what I say for each kind of history entry, after the person's name and role. DESCRIPTION_EDITED
+  // and STATUS_CHANGED only appear on requisitions from before Phase 1; I keep them so old history still reads
+  // well.
   const HistoryWording = {
     SUBMITTED: 'submitted the job requisition',
     EDITED: 'edited the job requisition',
@@ -357,7 +386,7 @@
     DESCRIPTION_EDITED: 'edited the job description',
   };
 
-  // Writes one history entry in plain words, such as "Priya (HR / recruiter) sent the job requisition back for
+  // I write one history entry in plain words, such as "Priya (HR / recruiter) sent the job requisition back for
   // more information". Anything without its own wording falls back to naming the two statuses.
   function DescribeHistoryEntry(entry) {
     const who = entry.actorName + ' (' + entry.actorRoleLabel + ') ';
@@ -367,7 +396,7 @@
     return who + 'changed the status from ' + entry.fromStatusLabel + ' to ' + entry.toStatusLabel;
   }
 
-  // Fills the history list, oldest first, with the time and any note that went with each step.
+  // I fill the history list, oldest first, with the time and any note that went with each step.
   function RenderHistory(history) {
     const list = document.getElementById('detail-history');
     list.replaceChildren();
@@ -382,9 +411,9 @@
     });
   }
 
-  // Fills the whole detail view and decides which action panels to show. The panels shown come from the
-  // server's "allowedActions" for this person and this status; the server checks the same rules again
-  // whenever someone actually uses one.
+  // I fill the whole detail view and decide which action panels to show. The panels come from the server's
+  // "allowedActions" for this person and this status; the server checks the same rules again whenever someone
+  // actually uses one.
   function RenderDetail(data) {
     const request = data.request;
     const actions = data.allowedActions;
@@ -400,7 +429,8 @@
     document.getElementById('detail-actions').hidden = !actions.canEdit;
     document.getElementById('edit-request').textContent = request.status === 'NEEDS_INFO' ? 'Edit and resubmit' : 'Edit job requisition';
 
-    // Only job requisitions from before Phase 1 can have an HR edit; new ones show the Project Leader's text.
+    // Only requisitions from before Phase 1 can have an HR edit, so I show the note only for those. New ones show
+    // the Project Leader's text.
     document.getElementById('detail-description').textContent = request.jobDescription;
     const note = document.getElementById('description-note');
     note.hidden = !request.descriptionWasEdited;
@@ -423,11 +453,29 @@
     RenderHistory(data.history);
   }
 
-  // Opens the request form. With no request it is a blank "new request" form. With a request it is the edit
-  // form, filled in with the current values and with the optional note to HR shown.
+  // I pick the saved hiring manager in the dropdown. "Me" (the empty choice) stands for the Project Leader. If
+  // the saved person is no longer in the list (IT switched them off), I add them back by name, so saving an
+  // edit does not quietly hand the requisition back to the Project Leader.
+  function SelectHiringManager(request) {
+    const select = document.getElementById('hiringManagerId');
+    if (!request || request.hiringManagerIsRequester) {
+      select.value = '';
+      return;
+    }
+    const savedValue = String(request.hiringManagerId);
+    if (!Array.from(select.options).some((option) => option.value === savedValue)) {
+      const option = CreateElement('option', '', request.hiringManagerName);
+      option.value = savedValue;
+      select.appendChild(option);
+    }
+    select.value = savedValue;
+  }
+
+  // I open the requisition form. With no requisition it is a blank "new requisition" form. With one it is the
+  // edit form, filled in with the current values and with the optional note to HR shown.
   async function ShowForm(request) {
     Surge.HideText(pageError);
-    if (!(await LoadInterviewTemplates()) || !(await LoadJobRoles())) {
+    if (!(await LoadInterviewTemplates()) || !(await LoadJobRoles()) || !(await LoadHiringManagers())) {
       return;
     }
     editingId = request ? request.id : null;
@@ -446,14 +494,15 @@
       input.value = request && request[name] !== undefined ? request[name] : '';
     });
     ShowMatchingTemplates(request ? String(request.templateId) : '');
+    SelectHiringManager(request);
     if (!request) {
       document.getElementById('targetStartDate').min = new Date().toISOString().slice(0, 10);
     }
     ShowView(formView);
   }
 
-  // Sends the request form. A new request is created with POST; an edit uses PATCH. On success the person
-  // lands on the request's detail page; on a validation problem the server's messages appear by each field.
+  // I send the requisition form. A new requisition is created with POST and an edit uses PATCH. On success the
+  // person lands on its detail page; on a validation problem the server's messages appear by each field.
   async function SubmitRequestForm(event) {
     event.preventDefault();
     ClearFormErrors(RequestFormFields, 'form-error');
@@ -480,8 +529,8 @@
     }
   }
 
-  // Sends a note-carrying action (send back, proceed or withdraw) for the open requisition. On success the
-  // detail page is reloaded to show the new status and history; otherwise the server's message appears under
+  // I send a note-carrying action (send back, proceed or withdraw) for the open requisition. On success I
+  // reload the detail page to show the new status and history; otherwise the server's message appears under
   // the note or at the bottom of the form. If someone else acted first, the server's message explains.
   async function SendNoteAction(action, noteId, errorId) {
     ClearFormErrors([noteId], errorId);
@@ -497,15 +546,15 @@
     }
   }
 
-  // HR pressed "Send back" or "Proceed". Both buttons submit the same form; the button's value says which.
-  // The button is switched off while this runs, so a double click can't send the step twice.
+  // I run this when HR presses "Send back" or "Proceed". Both buttons submit the same form; the button's value
+  // says which. The button is switched off while this runs, so a double click can't send the step twice.
   async function SubmitReviewForm(event) {
     event.preventDefault();
     const action = event.submitter && event.submitter.value === 'proceed' ? 'proceed' : 'send-back';
     await Surge.RunWithButtonDisabled(event.submitter, () => SendNoteAction(action, 'review-comment', 'review-form-error'));
   }
 
-  // The Project Leader confirmed and pressed "Withdraw".
+  // I run this when the Project Leader has confirmed and pressed "Withdraw".
   async function SubmitWithdrawForm(event) {
     event.preventDefault();
     if (!document.getElementById('withdraw-confirm').checked) {
@@ -514,8 +563,8 @@
     await Surge.RunWithButtonDisabled(event.submitter, () => SendNoteAction('withdraw', 'withdraw-comment', 'withdraw-form-error'));
   }
 
-  // Decides what to show from the part of the address after #: nothing means the list, "new" the blank form,
-  // "edit-12" the edit form for request 12 and "12" the detail of request 12. It runs on load and every
+  // I decide what to show from the part of the address after #: nothing means the list, "new" the blank form,
+  // "edit-12" the edit form for requisition 12 and "12" the detail of requisition 12. I run it on load and every
   // time the address changes (including the Back button).
   async function ShowViewForAddress() {
     const part = window.location.hash.replace(/^#/, '');
@@ -536,7 +585,7 @@
     }
   }
 
-  // Signs the person out and returns to the sign-in page, even if the request itself fails.
+  // I sign the person out and return to the sign-in page, even if the request itself fails.
   async function SignOut() {
     try {
       await Surge.PostJson('/api/auth/logout', {});
@@ -545,6 +594,8 @@
     }
   }
 
+  // I connect the buttons, dropdowns and forms to the functions above, then load the person and show the view
+  // for the address.
   document.getElementById('new-request').addEventListener('click', () => { window.location.hash = '#new'; });
   document.getElementById('edit-request').addEventListener('click', () => { window.location.hash = '#edit-' + openRequest.request.id; });
   document.getElementById('form-cancel').addEventListener('click', () => { window.location.hash = editingId ? '#' + editingId : ''; });

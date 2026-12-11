@@ -1,15 +1,19 @@
 'use strict';
 
+// A username is 3 to 32 characters: lowercase letters, numbers, dots, dashes and underscores.
 const UsernamePattern = /^[a-z0-9._-]{3,32}$/;
+// A full name is 2 to 60 characters: letters, spaces, apostrophes, dots and dashes.
 const DisplayNamePattern = /^[\p{L}\p{M}][\p{L}\p{M}' .-]{1,59}$/u;
+// A short list of passwords that are far too easy to guess.
 const CommonPasswords = new Set([
   'password', '12345678', '123456789', 'qwertyuiop', 'password1',
   'iloveyou1', 'letmein123', 'admin1234', '11111111', '00000000',
 ]);
 
-// The rules a new candidate's password has to follow. Each rule has the sentence shown to the person
-// and a check that says whether a password meets it. The sign-up page repeats these same five rules
-// as a live checklist (public/js/register.js), so if I change one list I need to change the other.
+// These are the rules a new password has to follow. Each rule has the sentence shown to the person and a
+// check that says whether a password meets it. The sign-up page repeats these same five rules as a live
+// checklist (public/js/register.js), so if I change one list I need to change the other. Changing a
+// password later uses the same rules.
 const PasswordRequirements = [
   { label: 'Use 8 to 128 characters.', isMet: (password) => password.length >= 8 && password.length <= 128 },
   { label: 'Include at least one letter.', isMet: (password) => /\p{L}/u.test(password) },
@@ -18,9 +22,9 @@ const PasswordRequirements = [
   { label: 'Avoid very common passwords.', isMet: (password) => !CommonPasswords.has(password.toLowerCase()) },
 ];
 
-// Cleans up a username (removes spaces around it and lowercases it) and checks it matches the
-// allowed format. It returns the cleaned username, or null if it is not acceptable. Having one strict
-// format for usernames is my first defence against injection: odd characters never get past here.
+// I clean up a username (remove spaces around it and lowercase it) and check it matches the allowed
+// format. I return the cleaned username, or null if it is not acceptable. Having one strict format for
+// usernames is my first defence against injection: odd characters never get past here.
 function NormalizeUsername(value) {
   if (typeof value !== 'string') {
     return null;
@@ -29,14 +33,14 @@ function NormalizeUsername(value) {
   return UsernamePattern.test(cleaned) ? cleaned : null;
 }
 
-// Checks that the password sent to the sign-in route is a non-empty piece of text of a sensible size.
-// It deliberately does not judge the password itself; whether it is the right one is the password
-// hash's job. This only stops empty, wrongly-typed or enormous values from going any further.
+// I check that the password sent to the sign-in route is a non-empty piece of text of a sensible size. I
+// deliberately do not judge the password itself; whether it is the right one is the password hash's job.
+// This only stops empty, wrongly typed or enormous values from going any further.
 function IsLoginPassword(value) {
   return typeof value === 'string' && value.length >= 1 && value.length <= 128;
 }
 
-// Returns the sentences for every password rule that is not met yet. An empty list means the password
+// I return the sentences for every password rule that is not met yet. An empty list means the password
 // is fine. I return the specific rules (not just "weak") so the person is told exactly what to fix.
 function FindMissingPasswordRequirements(password, username) {
   if (typeof password !== 'string') {
@@ -47,10 +51,10 @@ function FindMissingPasswordRequirements(password, username) {
     .map((requirement) => requirement.label);
 }
 
-// Checks everything on the candidate sign-up form (name, username, password). If something is wrong it
-// returns a message for each bad field; if everything is fine it returns the cleaned values to save.
-// This is the real check. The browser's checks are only there to be helpful, because anyone can bypass
-// the browser, so the server has to validate again.
+// I check everything on the candidate sign-up form (name, username, password). If something is wrong I
+// return a message for each bad field; if everything is fine I return the cleaned values to save. This is
+// the real check. The browser's checks are only there to be helpful, because anyone can bypass the
+// browser, so the server has to validate again.
 function ValidateRegistration(body) {
   const errors = {};
   const username = NormalizeUsername(body.username);

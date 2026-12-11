@@ -1,16 +1,16 @@
 'use strict';
 
 const express = require('express');
-const { RequireSignedInApi } = require('./Middleware');
+const { RequireSignedInApi } = require('./AccessGuards');
 
-// Builds the router for interview templates, mounted at /api/interview-templates. For now it has one route,
-// which lists the templates so the hiring request form can offer them. The rules about who may see them are
-// in the service; this only passes the answer on.
+// I build the router for interview templates, mounted at /api/interview-templates. For now it has one route,
+// which lists the templates so the job requisition form can offer them. The rules about who may see them
+// are in the service; I only pass the answer on.
 function CreateInterviewTemplateRouter({ templateService }) {
   const router = express.Router();
   router.use(RequireSignedInApi);
 
-  // Lists the active templates, each with its phases in order.
+  // I list the active templates, each with its phases in order.
   router.get('/', (req, res) => {
     const result = templateService.ListTemplatesFor(req.currentUser);
     if (!result.ok) {

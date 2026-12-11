@@ -1,7 +1,7 @@
 'use strict';
 
-// Wires up the candidate sign-up page: the form, the live password checklist, the "passwords match"
-// check and the server's error messages. It runs as soon as the page loads.
+// I wire up the candidate sign-up page: the form, the live password checklist, the "passwords match" check
+// and the server's error messages. It runs as soon as the page loads.
 (function SetUpRegisterPage() {
   const form = document.getElementById('register-form');
   const submitButton = document.getElementById('submit');
@@ -33,9 +33,9 @@
   Surge.SetUpEnterToAdvance(form);
   Surge.SetUpBackButtonProtection({ signedInPage: false });
 
-  // Ticks off each line of the checklist that the current password already satisfies, and updates the
-  // hidden text for screen readers. This is what tells the person exactly what is still missing, instead
-  // of one vague error. An empty password shows nothing ticked.
+  // I tick off each line of the checklist that the current password already satisfies, and I update the hidden
+  // text for screen readers. This is what tells the person exactly what is still missing, instead of one vague
+  // error. An empty password shows nothing ticked.
   function UpdatePasswordChecklist() {
     const password = inputs.password.value;
     checklistItems.forEach((item) => {
@@ -46,8 +46,8 @@
     });
   }
 
-  // Compares the two password boxes while the person types in the second one, and tells them straight
-  // away if they do not match yet, so they do not have to submit to find out.
+  // I compare the two password boxes while the person types in the second one, and tell them straight away if
+  // they do not match yet, so they do not have to submit to find out.
   function UpdateConfirmMatch() {
     if (inputs.confirm.value === '' || inputs.confirm.value === inputs.password.value) {
       Surge.HideText(messages.confirm);
@@ -72,8 +72,8 @@
     fields.forEach(ClearFieldError);
   }
 
-  // Shows the server's message under each field that has a problem and moves the cursor to the first
-  // one, so the person knows where to start fixing things.
+  // I show the server's message under each field that has a problem and move the cursor to the first one, so
+  // the person knows where to start fixing things.
   function ShowFieldErrors(errors) {
     let firstInvalid = null;
     fields.forEach((name) => {
@@ -88,8 +88,8 @@
     }
   }
 
-  // Runs when the form is submitted: makes sure the two passwords match, sends the details to the server
-  // and either moves to the sign-in page or shows what needs fixing. The button is disabled while waiting
+  // I run this when the form is submitted: I make sure the two passwords match, send the details to the
+  // server and either move to the sign-in page or show what needs fixing. The button is disabled while waiting
   // so a double click cannot create two accounts.
   async function SubmitRegistration(event) {
     event.preventDefault();

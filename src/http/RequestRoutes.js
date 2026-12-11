@@ -2,11 +2,10 @@
 
 const express = require('express');
 const { ParseRequestId } = require('../util/RequestValidation');
-const { CreateRateLimiter, RequireSignedInApi } = require('./Middleware');
+const { CreateRateLimiter, RequireSignedInApi } = require('./AccessGuards');
 
-// Sends the outcome of a service call back to the browser. A refusal becomes its status code, message and
-// per-field messages; a success becomes the given status with whatever the service returned (minus the
-// internal "ok" flag). One function for every route keeps the routes themselves very short.
+// I turn a service answer into a reply. A refusal keeps its status and messages; a success drops my internal
+// "ok" flag.
 function SendServiceResult(res, result, successStatus) {
   if (!result.ok) {
     return res.status(result.status).json({ error: result.error, fields: result.fields });
@@ -16,16 +15,15 @@ function SendServiceResult(res, result, successStatus) {
   return res.status(successStatus).json(payload);
 }
 
-// Builds the router for the hiring request routes, all under /api/requests. The routes only translate
-// between the web and the service: they read the id and body, call the service with the signed-in person,
-// and send back the answer. All the rules about who may do what are in the service.
+// I set up everything under /api/requests. These routes only pass things along; the service holds the rules
+// about who may do what.
 function CreateRequestRouter({ requestService, config }) {
   const router = express.Router();
 
-  // Every route here needs someone signed in; the service then checks their role.
+  // I require a signed-in person here, and the service checks their role.
   router.use(RequireSignedInApi);
 
-  // A limit on how often someone can make changes, as a guard against a runaway script or button mashing.
+  // I limit how often one person can make changes, in case of a runaway script or repeated clicking.
   const writeLimiter = CreateRateLimiter({
     windowMs: config.requestWriteWindowMs,
     limit: config.requestWriteLimit,
@@ -33,7 +31,7 @@ function CreateRequestRouter({ requestService, config }) {
     message: "You're making changes very quickly. Please wait a moment and try again.",
   });
 
-  // Reads the id from the address. Returns the number, or sends a "not found" answer and returns null.
+  // I read the id from the address. If it is not a valid number I answer "not found" and return null.
   function ReadRequestId(req, res) {
     const id = ParseRequestId(req.params.id);
     if (id === null) {
@@ -42,17 +40,23 @@ function CreateRequestRouter({ requestService, config }) {
     return id;
   }
 
-  // Lists the requests the signed-in person may see.
+  // I list the requisitions this person may see.
   router.get('/', (req, res) => {
     SendServiceResult(res, requestService.ListRequestsFor(req.currentUser), 200);
   });
 
-  // Creates a new request (Project Leaders only).
+  // I create a requisition (Project Leaders only).
   router.post('/', writeLimiter, (req, res) => {
     SendServiceResult(res, requestService.SubmitRequest(req.currentUser, req.body || {}), 201);
   });
 
-  // Shows one request in full, with its history and what the person can do next.
+  // I list the hiring managers a Project Leader can pick on the form. This sits above "/:id" so the address
+  // is never read as a requisition id.
+  router.get('/hiring-managers', (req, res) => {
+    SendServiceResult(res, requestService.ListHiringManagerChoices(req.currentUser), 200);
+  });
+
+  // I return one requisition with its history and the actions open to this person.
   router.get('/:id', (req, res) => {
     const id = ReadRequestId(req, res);
     if (id !== null) {
@@ -60,7 +64,7 @@ function CreateRequestRouter({ requestService, config }) {
     }
   });
 
-  // Lets the Project Leader edit (and, if it was sent back, resubmit) their own request.
+  // I let the Project Leader edit their own requisition, which resubmits it if HR sent it back.
   router.patch('/:id', writeLimiter, (req, res) => {
     const id = ReadRequestId(req, res);
     if (id !== null) {
@@ -68,7 +72,7 @@ function CreateRequestRouter({ requestService, config }) {
     }
   });
 
-  // Runs one service action that takes the id from the address and the JSON body, answering 200 on success.
+  // I use this for actions that take an id and a JSON body.
   function RouteAction(action) {
     return (req, res) => {
       const id = ReadRequestId(req, res);
@@ -78,22 +82,20 @@ function CreateRequestRouter({ requestService, config }) {
     };
   }
 
-  // HR opened a submitted requisition: the page asks for it to move to In review. It is safe to repeat and
-  // happens on every open, so it is not counted against the write limit (which would block simply reading).
-  // It is a POST rather than a side effect of the GET, so the origin and header guard still applies.
+  // I move a submitted requisition to In review when HR opens it. The page calls this on every open, so I keep it
+  // out of the write limit. I made it a POST so my origin and header check applies.
   router.post('/:id/start-review', RouteAction(requestService.StartReview));
 
-  // HR sends the requisition back to the Project Leader (note required).
+  // I send it back to the Project Leader, who needs a note explaining why.
   router.post('/:id/send-back', writeLimiter, RouteAction(requestService.SendBack));
 
-  // HR moves the requisition on to requirements analysis (note optional).
+  // I move it to requirements analysis. A note is optional.
   router.post('/:id/proceed', writeLimiter, RouteAction(requestService.ProceedToAnalysis));
 
-  // The Project Leader withdraws their own requisition (reason required).
+  // I withdraw the Project Leader's own requisition, with a reason.
   router.post('/:id/withdraw', writeLimiter, RouteAction(requestService.WithdrawRequest));
 
-  // There is deliberately no route for HR to edit the job description or to approve or decline: those
-  // were removed in Phase 1, so such calls get the standard "not found" answer.
+  // I have no routes for HR to approve, decline or edit the description, so those calls get "not found".
 
   return router;
 }

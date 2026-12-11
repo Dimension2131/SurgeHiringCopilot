@@ -1,13 +1,14 @@
 'use strict';
 
-// A small admin tool I use until a proper admin screen exists. Run it through npm, for example:
+// This is a command-line tool for managing accounts without the website. The Accounts page does most of the
+// same jobs, but the tool also works when nobody can sign in. Run it through npm, for example:
 //   npm run users
 //   npm run set-role -- hr.recruiter INTERVIEWER
-//   npm run create-user -- jane.doe HR_RECRUITER "Jane Doe"
+//   npm run create-user -- HR_RECRUITER Jane Doe
 //   npm run reset-password -- jane.doe
 //   npm run set-profile -- interviewer.01 "Software Engineering" SENIOR
-const crypto = require('crypto');
-const { LoadEnvironment } = require('../src/config/Environment');
+const { CreateStaffAccountService, GenerateTemporaryPassword } = require('../src/accounts/StaffAccountService');
+const { LoadEnvironment } = require('../src/config/AppSettings');
 const { OpenDatabase } = require('../src/database/Database');
 const { CreateAccountService } = require('../src/auth/AccountService');
 const { HashPassword } = require('../src/auth/PasswordHasher');
@@ -16,21 +17,6 @@ const { SeniorityLabels } = require('../src/config/RequestWorkflow');
 const { NormalizeUsername } = require('../src/util/InputValidation');
 const Logger = require('../src/util/Logger');
 
-// Makes a random 14-character password for accounts created or reset by the admin tool. It leaves out
-// look-alike characters (like 0/O and 1/l) so the password is easy to read out, and it throws away
-// random bytes that would favour some characters over others. The person is expected to change it.
-function GenerateTemporaryPassword() {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-  let result = '';
-  while (result.length < 14) {
-    const byte = crypto.randomBytes(1)[0];
-    if (byte < 232) {
-      result += alphabet[byte % alphabet.length];
-    }
-  }
-  return result;
-}
-
 // Prints a message and stops the tool with an error code. I use it for wrong usage, like a missing
 // username, so the tool explains what to type instead of failing quietly.
 function ExitWithMessage(message) {
@@ -38,8 +24,8 @@ function ExitWithMessage(message) {
   process.exit(1);
 }
 
-// Reads the command typed after "npm run ..." and carries it out: list users, change a role, create a
-// user, or reset a password. It opens the database, does one job, and closes it again.
+// I read the command typed after "npm run ..." and carry it out: list users, change a role, create a user,
+// reset a password or set a staff profile. I open the database, do one job, and close it again.
 async function RunAdminCommand() {
   const [command, ...args] = process.argv.slice(2);
   const config = LoadEnvironment();
@@ -56,25 +42,20 @@ async function RunAdminCommand() {
     }
     console.log(database.SetRole(username, role) ? 'Updated ' + username + ' to ' + role + '.' : 'No user named ' + username + '.');
   } else if (command === 'create-user') {
-    const username = NormalizeUsername(args[0]);
-    const role = args[1];
-    const displayName = (args[2] || '').trim();
-    if (!username || !IsValidRole(role) || displayName.length < 2) {
-      ExitWithMessage('Usage: npm run create-user -- <username> <ROLE> "<Display Name>"\nRoles: ' + Object.keys(Roles).join(', '));
-    }
-    const password = GenerateTemporaryPassword();
-    const result = await accounts.CreateUserWithRole({ username, displayName, password, role });
+    const [role, firstName, lastName, jobRoleName, seniority] = args;
+    const jobRole = database.jobRoles.FindByName(jobRoleName || '');
+    const result = await CreateStaffAccountService(database).Create({ role, firstName, lastName, jobRoleId: jobRole && jobRole.id, seniority });
     if (!result.ok) {
-      ExitWithMessage('That username already exists.');
+      ExitWithMessage('Usage: npm run create-user -- <ROLE> <First> <Last> ["<Job role>" <SENIORITY>]\n' + Object.values(result.fields).join('\n'));
     }
-    console.log('Created ' + username + ' (' + role + '). Temporary password, shown once: ' + password);
+    console.log('Created ' + result.username + '. Temporary password, shown once: ' + result.password);
   } else if (command === 'reset-password') {
     const username = NormalizeUsername(args[0]);
     if (!username) {
       ExitWithMessage('Usage: npm run reset-password -- <username>');
     }
     const password = GenerateTemporaryPassword();
-    const changed = database.SetPasswordHash(username, await HashPassword(password));
+    const changed = database.SetPassword(username, await HashPassword(password), true);
     console.log(changed ? 'New password for ' + username + ', shown once: ' + password : 'No user named ' + username + '.');
   } else if (command === 'set-profile') {
     const username = NormalizeUsername(args[0]);

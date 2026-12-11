@@ -1,16 +1,16 @@
 'use strict';
 
-// The SQL for interview templates and their phases. Like the other stores, every value goes in through a
-// bound ? parameter, and the tables are created the first time the app runs.
+// I keep the SQL for interview templates and their phases here. Like the other stores, every value goes in
+// through a bound ? parameter, and I create the tables the first time the app runs.
 const { RunInTransaction } = require('./Transactions');
 const { ToSqlList, CheckTableIsCurrent } = require('./SchemaHelpers');
 const { DefaultInterviewTemplates } = require('../config/DefaultInterviewTemplates');
 const { SeniorityLadder, InterviewerKinds } = require('../config/RequestWorkflow');
 
-// Creates the two tables: one row per template, and one row per phase in a template. A template can be tied
-// to a seniority level and/or a job role (empty means "fits any"), and a phase says who runs it. A phase's
-// position says where it comes in the order (1, 2, 3...), and a template can never have two phases at the
-// same position.
+// I create the two tables: one row per template, and one row per phase in a template. A template can be
+// tied to a seniority level and/or a job role (empty means "fits any"), and a phase says who runs it. A
+// phase's position says where it comes in the order (1, 2, 3...), and a template can never have two phases
+// at the same position.
 function CreateInterviewTemplateTables(db) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS interview_templates (' +
@@ -36,7 +36,7 @@ function CreateInterviewTemplateTables(db) {
   CheckTableIsCurrent(db, 'interview_template_phases', 'interviewer_kind');
 }
 
-// Fills the templates in from DefaultInterviewTemplates.js, but only when there are none yet. That way the
+// I fill in the templates from DefaultInterviewTemplates.js, but only when there are none yet. That way the
 // very first start gives people something to choose, and later starts never overwrite or duplicate anything.
 // A template and all its phases are saved together or not at all.
 function AddDefaultTemplatesIfEmpty(db) {
@@ -66,7 +66,7 @@ function ConvertRowToObject(row) {
   return row ? Object.assign({}, row) : undefined;
 }
 
-// Creates the tables, adds the default templates on first start, and returns the read operations the app
+// I create the tables, add the default templates on first start, and return the read operations the app
 // needs. There is no way to change templates from the website yet, so these only read. The job roles table
 // must already exist, because a template can point at one.
 function CreateInterviewTemplateStore(db) {
@@ -82,7 +82,7 @@ function CreateInterviewTemplateStore(db) {
     ),
   };
 
-  // Gives the phases of one template in order, each with who runs it.
+  // I give the phases of one template in order, each with who runs it.
   function ListPhases(templateId) {
     return statements.listPhases.all(templateId).map(ConvertRowToObject);
   }
@@ -90,14 +90,14 @@ function CreateInterviewTemplateStore(db) {
   return {
     ListPhases,
 
-    // Lists every active template with its phases and its seniority and job role tags, in the order they
-    // should appear in a dropdown. The hiring request form uses the tags to show only templates that fit.
+    // I list every active template with its phases and its seniority and job role tags, in the order they
+    // should appear in a dropdown. The job requisition form uses the tags to show only templates that fit.
     ListActiveTemplates() {
       return statements.listActive.all().map((template) => Object.assign({}, template, { phases: ListPhases(template.id) }));
     },
 
-    // Finds one template, but only if it is still active (undefined otherwise). I use it to make sure a
-    // request can only be saved with a template that really exists and is still on offer.
+    // I find one template, but only if it is still active (undefined otherwise). I use it to make sure a
+    // requisition can only be saved with a template that really exists and is still on offer.
     FindActiveById(id) {
       return ConvertRowToObject(statements.findActiveById.get(id));
     },

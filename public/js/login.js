@@ -1,7 +1,7 @@
 'use strict';
 
-// Wires up the sign-in page: the form, the show/hide password button and the "account created" notice.
-// It runs as soon as the page loads.
+// I wire up the sign-in page: the form, the show/hide password button and the "account created" notice. It
+// runs as soon as the page loads.
 (function SetUpLoginPage() {
   const form = document.getElementById('login-form');
   const usernameInput = document.getElementById('username');
@@ -18,24 +18,24 @@
     Surge.ShowText(notice, 'Your account is ready. Sign in to get started.');
   }
 
-  // Picks the message to show for a failed request: the server's own wording when it sent one (so the text
+  // I pick the message to show for a failed request: the server's own wording when it sent one (so the text
   // for a wrong sign-in is written in one place, in AuthRoutes.js), or the built-in fallback when it did not.
   function ChooseServerMessage(result, fallbackMessage) {
     return result.data && typeof result.data.error === 'string' && result.data.error ? result.data.error : fallbackMessage;
   }
 
-  // Shows an error above the button, clears the password box and puts the cursor back in it, so the
-  // person can retype straight away. Clearing the password means a wrong one is never left on screen.
+  // I show an error above the button, clear the password box and put the cursor back in it, so the person can
+  // retype straight away. Clearing the password means a wrong one is never left on screen.
   function ShowError(message) {
     Surge.ShowText(errorBox, message);
     passwordInput.value = '';
     passwordInput.focus();
   }
 
-  // Runs when the form is submitted: checks both boxes are filled, sends the details to the server and
-  // either moves on to the workspace or shows a friendly error. The button is disabled while waiting so
-  // a double click cannot send the request twice. The wording for wrong details comes from the server and
-  // is deliberately vague about which part was wrong, so it cannot help anyone guess usernames.
+  // I run this when the form is submitted: I check both boxes are filled, send the details to the server and
+  // either move on to the workspace or show a friendly error. The button is disabled while waiting so a double
+  // click cannot send the request twice. The wording for wrong details comes from the server and is
+  // deliberately vague about which part was wrong, so it cannot help anyone guess usernames.
   async function SubmitLogin(event) {
     event.preventDefault();
     Surge.HideText(errorBox);
