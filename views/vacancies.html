@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Careers - Surge Hiring Copilot</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/common.js" defer></script>
+  <script src="/js/vacancies.js" defer></script>
+</head>
+<body class="app-page">
+  <header class="topbar">
+    <p class="wordmark">surge <span class="product">Careers</span></p>
+    <nav class="who"><a class="action-link" href="/">Sign in</a> <a class="action-link" href="/register">Create account</a> <a id="my-applications-link" class="action-link" href="/applications" hidden>My applications</a></nav>
+  </header>
+  <main class="workspace wide">
+    <div class="page-heading"><h1>Explore career opportunities</h1></div>
+    <p class="lead">Browse current opportunities at Surge. You can read vacancies without an account; a verified candidate account is required to apply.</p>
+    <p id="vacancy-error" class="error" role="alert" hidden></p>
+    <section id="vacancy-list" aria-label="Open vacancies"></section>
+    <section id="vacancy-detail" hidden aria-label="Vacancy details">
+      <p><a class="action-link" href="/vacancies">Back to vacancies</a></p>
+      <h2 id="vacancy-title"></h2>
+      <p id="vacancy-meta" class="hint"></p>
+      <pre id="vacancy-advert" class="description"></pre>
+      <section id="application-panel" class="application-panel" hidden>
+        <h3>Apply for this vacancy</h3>
+        <p class="hint">Upload one PDF or DOCX CV (10 MB maximum). DOC files are not accepted.</p>
+        <form id="application-form" enctype="multipart/form-data">
+          <label for="cv-file">CV file</label>
+          <input id="cv-file" name="cv" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required>
+          <div class="button-row"><button class="primary" type="submit">Submit application</button></div>
+        </form>
+      </section>
+      <p id="application-message" class="hint" role="status" hidden></p>
+      <p id="application-error" class="error" role="alert" hidden></p>
+      <p id="application-signin" class="hint" hidden><a class="action-link" href="/">Sign in</a> or <a class="action-link" href="/register">create a candidate account</a> to apply.</p>
+      <p id="application-verify" class="hint" hidden>Please verify your email address before applying.</p>
+    </section>
+  </main>
+</body>
+</html>

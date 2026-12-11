@@ -14,7 +14,14 @@ const Logger = require('./util/Logger');
 const AccessGuards = require('./http/AccessGuards');
 const { CreateAuthRouter, SessionCookieName } = require('./http/AuthRoutes');
 const { CreateRequestRouter } = require('./http/RequestRoutes');
+const { CreateVacancyRouter } = require('./http/VacancyRoutes');
+const { CreateVacancyService } = require('./vacancies/VacancyService');
+const { CreateApplicationService } = require('./applications/ApplicationService');
+const { CreateApplicationUpload } = require('./applications/ApplicationUpload');
+const { CreateApplicationRouter } = require('./http/ApplicationRoutes');
 const { CreateHiringRequestService } = require('./requests/HiringRequestService');
+const { CreateGeminiClient } = require('./ai/GeminiClient');
+const { CreateSkillJobQueue } = require('./ai/SkillJobQueue');
 const { CreateInterviewTemplateRouter } = require('./http/InterviewTemplateRoutes');
 const { CreateInterviewTemplateService } = require('./interviews/InterviewTemplateService');
 const { CreateJobRoleRouter } = require('./http/JobRoleRoutes');
@@ -44,7 +51,7 @@ function ServePublicPage(fileName) {
 // listening here; that happens in StartApplication. Keeping the two apart lets me build an app without
 // opening a port, which is what my local tests do. The job requisition, template, job role and staff
 // account services are optional so the sign-in part of the app can still be built and checked on its own.
-function CreateApp(config, accounts, logger, requestService, templateService, jobRoleService, staffAccounts, emailService) {
+function CreateApp(config, accounts, logger, requestService, templateService, jobRoleService, staffAccounts, emailService, vacancyService, applicationService, uploadCv) {
   const app = express();
   app.disable('x-powered-by');
   // I trust exactly one proxy hop (the tunnel program), so req.ip and HTTPS detection reflect the real
@@ -134,6 +141,14 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
     );
   }
 
+  if (vacancyService) {
+    app.use('/api/vacancies', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '128kb', strict: true }), CreateVacancyRouter({ vacancyService, applicationService, uploadCv }));
+  }
+
+  if (applicationService) {
+    app.use('/api/applications', AccessGuards.DisableCaching, CreateApplicationRouter({ applicationService }));
+  }
+
   if (staffAccounts) {
     app.use('/api/users', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config),
       express.json({ limit: '4kb', strict: true }), CreateStaffAccountRouter({ staffAccounts, logger }));
@@ -151,6 +166,9 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
   // These pages are open to anyone (sign in and sign up), or to anyone signed in (no access and home).
   app.get('/', AccessGuards.DisableCaching, ServePublicPage('index.html'));
   app.get('/register', AccessGuards.DisableCaching, ServePublicPage('register.html'));
+  app.get('/vacancies', AccessGuards.DisableCaching, (req, res) => res.sendFile(path.join(ViewsDirectory, 'vacancies.html')));
+  app.get('/applications', AccessGuards.DisableCaching, AccessGuards.CreateRolePageGuard((role) => role === 'CANDIDATE', NoAccessPage),
+    (req, res) => res.sendFile(path.join(ViewsDirectory, 'applications.html')));
   app.get('/forgot-password', AccessGuards.DisableCaching, (req, res) => res.sendFile(path.join(ViewsDirectory, 'forgot-password.html')));
   app.get('/reset-password', AccessGuards.DisableCaching, (req, res) => res.sendFile(path.join(ViewsDirectory, 'reset-password.html')));
   app.get('/no-access', AccessGuards.DisableCaching, AccessGuards.RequireSignedInPage, (req, res) => {
@@ -197,17 +215,25 @@ async function StartApplication() {
     await accounts.SeedDemoAccounts();
   }
 
+  const geminiClient = CreateGeminiClient(config);
+  const skillQueue = CreateSkillJobQueue({ aiStore: database.ai, requestStore: database.hiringRequests, vacancyStore: database.vacancies, geminiClient, logger: Logger });
+  skillQueue.Start();
   const requestService = CreateHiringRequestService({
     requestStore: database.hiringRequests,
     templateStore: database.interviewTemplates,
     jobRoleStore: database.jobRoles,
     interviewerStore: database.interviewers,
     hiringManagerStore: database.hiringManagers,
+    aiStore: database.ai,
+    skillQueue,
     logger: Logger,
   });
+  const vacancyService = CreateVacancyService({ requestStore: database.hiringRequests, vacancyStore: database.vacancies, aiStore: database.ai, queue: skillQueue, logger: Logger });
+  const applicationService = CreateApplicationService({ applicationStore: database.applications, vacancyStore: database.vacancies, logger: Logger });
+  const uploadCv = CreateApplicationUpload(config);
   const templateService = CreateInterviewTemplateService(database.interviewTemplates);
   const jobRoleService = CreateJobRoleService(database.jobRoles, Logger);
-  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService);
+  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService, vacancyService, applicationService, uploadCv);
   const server = app.listen(config.port, config.host);
   server.on('listening', () => {
     Logger.LogInfo('Surge Hiring Copilot is running at http://localhost:' + config.port);
@@ -230,7 +256,8 @@ async function StartApplication() {
 
   // I stop accepting new connections, close the database so nothing is left half-written, then exit. This
   // runs when I press Ctrl+C or the system asks the app to stop.
-  function ShutDownCleanly() {
+  async function ShutDownCleanly() {
+    await skillQueue.Stop();
     server.close(() => {
       database.Close();
       process.exit(0);

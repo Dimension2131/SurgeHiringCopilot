@@ -4,6 +4,14 @@ const path = require('path');
 
 const ProjectRoot = path.resolve(__dirname, '..', '..');
 
+// I keep the supported Gemini choices in priority order, so live mode works safely with one API key.
+const DefaultGeminiModels = Object.freeze([
+  'gemini-4-hydrogen',
+  'gemini-4-neon',
+  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
+]);
+
 // I read a setting that should be a whole number, like PORT. If it is missing I use the fallback. If it
 // is there but is not a sensible number I stop with a clear message, because starting up with a wrong
 // value would only cause confusing problems later.
@@ -85,6 +93,21 @@ function LoadEnvironment(source, overrides) {
     ? path.resolve(ProjectRoot, env.DATABASE_PATH)
     : path.join(ProjectRoot, 'data', 'app.db');
 
+  const aiMode = (env.AI_MODE || 'mock').toLowerCase();
+  if (!['live', 'mock'].includes(aiMode)) throw new Error('AI_MODE must be live or mock.');
+  // I prefer an explicit ordered list, but I keep the old single-model setting working for existing .env files.
+  const configuredGeminiModels = typeof env.GEMINI_MODELS === 'string' && env.GEMINI_MODELS.trim()
+    ? env.GEMINI_MODELS.split(',').map((model) => model.trim()).filter(Boolean)
+    : env.GEMINI_MODEL
+      ? [env.GEMINI_MODEL.trim(), ...DefaultGeminiModels.filter((model) => model !== env.GEMINI_MODEL.trim())]
+      : [...DefaultGeminiModels];
+  const geminiModels = [...new Set(configuredGeminiModels)];
+  if (!geminiModels.length || geminiModels.some((model) => !/^[a-zA-Z0-9._-]+$/.test(model))) {
+    throw new Error('GEMINI_MODELS must be a comma-separated list of valid model IDs.');
+  }
+  if (geminiModels.length > 10) throw new Error('GEMINI_MODELS can contain no more than 10 model IDs.');
+  if (aiMode === 'live' && !env.GEMINI_API_KEY) throw new Error('AI_MODE=live needs GEMINI_API_KEY in .env.');
+  const geminiTimeoutMs = ReadWholeNumberSetting(env.GEMINI_TIMEOUT_MS, 30000, 'GEMINI_TIMEOUT_MS', 1000, 120000);
   const emailMode = (env.EMAIL_MODE || 'ethereal').toLowerCase();
   if (!['ethereal', 'gmail_redirect', 'off'].includes(emailMode)) throw new Error('EMAIL_MODE must be ethereal, gmail_redirect or off.');
   if (emailMode === 'gmail_redirect' && (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD || !/^.+\+\{username\}@gmail\.com$/i.test(env.GMAIL_REDIRECT_BASE || ''))) {
@@ -107,6 +130,11 @@ function LoadEnvironment(source, overrides) {
       sessionMaxMs: ReadWholeNumberSetting(env.SESSION_MAX_HOURS, 8, 'SESSION_MAX_HOURS', 1, 168) * 60 * 60 * 1000,
       databasePath,
       emailMode,
+      aiMode,
+      geminiApiKey: env.GEMINI_API_KEY || '',
+      geminiModels,
+      geminiModel: geminiModels[0],
+      geminiTimeoutMs,
       emailFrom: env.EMAIL_FROM || '',
       gmailUser: env.GMAIL_USER || '',
       gmailAppPassword: env.GMAIL_APP_PASSWORD || '',

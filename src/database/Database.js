@@ -12,6 +12,9 @@ const { ToSqlList, AddColumnIfMissing } = require('./SchemaHelpers');
 const { CreateJobRoleStore } = require('./JobRoleStore');
 const { CreateInterviewTemplateStore } = require('./InterviewTemplateStore');
 const { CreateHiringRequestStore } = require('./HiringRequestStore');
+const { CreateAIStore } = require('./AIStore');
+const { CreateVacancyStore } = require('./VacancyStore');
+const { CreateApplicationStore } = require('./ApplicationStore');
 
 // I open the SQLite database (creating the file and the tables the first time) and return an object with
 // the few operations the rest of the app is allowed to use. Keeping all the SQL inside the database folder
@@ -110,6 +113,9 @@ function OpenDatabase(filePath) {
   // I create the templates before the job requisitions, because every requisition points at one.
   const interviewTemplates = CreateInterviewTemplateStore(db);
   const hiringRequests = CreateHiringRequestStore(db);
+  const ai = CreateAIStore(db);
+  const vacancies = CreateVacancyStore(db);
+  const applications = CreateApplicationStore(db);
 
   return {
     // These are the job role, interview template and job requisition operations. I keep them in their own
@@ -117,6 +123,9 @@ function OpenDatabase(filePath) {
     jobRoles,
     interviewTemplates,
     hiringRequests,
+    ai,
+    vacancies,
+    applications,
 
     // These are the operations on the people who interview candidates.
     interviewers: {

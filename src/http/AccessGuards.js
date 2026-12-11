@@ -165,6 +165,12 @@ function CreateErrorHandler(logger) {
     if (error && error.type === 'entity.too.large') {
       return res.status(413).json({ error: 'That request was too large.' });
     }
+    if (error && error.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({ error: 'Your CV must be 10 MB or smaller.' });
+    }
+    if (error && error.name === 'MulterError') {
+      return res.status(400).json({ error: 'Upload one PDF or DOCX CV only.' });
+    }
     logger.LogError('Unhandled error: ' + (error && error.name) + ': ' + (error && error.message));
     return res.status(500).json({ error: 'Something went wrong on our side. Please try again in a moment.' });
   };

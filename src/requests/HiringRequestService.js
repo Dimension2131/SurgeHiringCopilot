@@ -146,7 +146,7 @@ function DescribePhases(phases, row, interviewerStore) {
 // "hiringManagerStore" is optional too: without it nobody can be named as hiring manager, and every requisition
 // keeps its Project Leader as the default. "onWithdrawn" is optional: a later phase passes a function that
 // closes the vacancy and messages candidates.
-function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore, interviewerStore, hiringManagerStore, logger, onWithdrawn }) {
+function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore, interviewerStore, hiringManagerStore, aiStore, skillQueue, logger, onWithdrawn }) {
   // I check the job role and interview template a requisition names. The form validation can only see that
   // they are numbers; here I check they are real and still on offer, and that the template actually fits the
   // seniority and job role chosen (a template tied to the Intern level cannot go with a Senior hire). I return
@@ -242,6 +242,10 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
       }),
       phases: DescribePhases(templateStore.ListPhases(row.templateId), row, interviewerStore),
       history: requestStore.ListEvents(id).map(ToHistoryEntry),
+      skills: CanReviewRequests(user.role) && aiStore ? aiStore.ListSkills(id) : [],
+      aiJob: CanReviewRequests(user.role) && aiStore ? aiStore.LatestJob(id) : null,
+      canManageSkills: CanReviewRequests(user.role),
+      canEditSkills: CanReviewRequests(user.role) && row.status === RequestStatuses.REQUIREMENTS_REVIEW,
       allowedActions: DescribeAllowedActions(user, row),
     };
   }
@@ -369,7 +373,73 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
 
   // I let HR say there is enough to work with and move the requisition on to requirements analysis.
   function ProceedToAnalysis(user, id, body) {
-    return TakeReviewStep(user, id, 'PROCEED', body);
+    const result = TakeReviewStep(user, id, 'PROCEED', body);
+    if (!result.ok || !skillQueue || !aiStore) return result;
+    try {
+      const jobId = skillQueue.Enqueue(id, user.id, 'INITIAL_SKILLS');
+      return { ok: true, jobId, message: 'Requirements analysis has started. The skill list will appear when generation finishes.' };
+    } catch (error) {
+      logger.LogError('Could not queue skill generation for requisition ' + id + ': ' + error.message);
+      return Refuse(409, 'A skill-generation job is already active. Please refresh the job requisition.');
+    }
+  }
+
+  // I let HR save the complete edited list, checking every name, category and 1–5 weight on the server.
+  function SaveSkills(user, id, body) {
+    if (!CanReviewRequests(user.role)) return RefuseNoAccess();
+    const row = requestStore.FindById(id);
+    if (!row) return RefuseNotFound();
+    if (row.status !== RequestStatuses.REQUIREMENTS_REVIEW) return Refuse(409, 'Skills can only be edited during requirements review.');
+    const skills = body && body.skills;
+    if (!Array.isArray(skills) || skills.length < 1 || skills.length > 40) return Refuse(400, 'Add between 1 and 40 skills.');
+    const seen = new Set();
+    const clean = [];
+    for (const skill of skills) {
+      if (!skill || typeof skill.name !== 'string' || !skill.name.trim() || skill.name.trim().length > 100 ||
+        !['MUST_HAVE', 'NICE_TO_HAVE'].includes(skill.category) || !Number.isInteger(skill.weight) || skill.weight < 1 || skill.weight > 5) {
+        return Refuse(400, 'Each skill needs a name, a must-have or nice-to-have category, and a weight from 1 to 5.');
+      }
+      const key = skill.category + ':' + skill.name.trim().toLowerCase();
+      if (seen.has(key)) return Refuse(400, 'A skill cannot appear twice in the same category.');
+      seen.add(key);
+      clean.push({ name: skill.name.trim(), category: skill.category, weight: skill.weight });
+    }
+    const saved = aiStore.ReplaceSkills(id, clean, RequestStatuses.REQUIREMENTS_REVIEW);
+    if (!saved.ok) return RefuseChanged();
+    logger.LogInfo('HR saved ' + clean.length + ' skills for requisition ' + FormatReference(id) + '.');
+    return { ok: true, skills: aiStore.ListSkills(id) };
+  }
+
+  // I queue a full replacement generation; the existing HR-edited list stays in place until the new list succeeds.
+  function RegenerateSkills(user, id) {
+    if (!CanReviewRequests(user.role)) return RefuseNoAccess();
+    const row = requestStore.FindById(id);
+    if (!row) return RefuseNotFound();
+    if (row.status !== RequestStatuses.REQUIREMENTS_REVIEW) return Refuse(409, 'Skills can only be regenerated during requirements review.');
+    if (!skillQueue || !aiStore) return Refuse(503, 'AI skill generation is not available.');
+    try {
+      const jobId = skillQueue.Enqueue(id, user.id, 'REGENERATE_SKILLS');
+      return { ok: true, jobId, message: 'A new skill list is being generated. Your current edits remain until it succeeds.' };
+    } catch (error) {
+      return Refuse(409, 'A skill-generation job is already active. Please wait for it to finish.');
+    }
+  }
+
+  // I let HR retry an initial generation that exhausted its provider retries while the requisition stays in analysis.
+  function RetrySkills(user, id) {
+    if (!CanReviewRequests(user.role)) return RefuseNoAccess();
+    const row = requestStore.FindById(id);
+    if (!row) return RefuseNotFound();
+    const latest = aiStore && aiStore.LatestJob(id);
+    if (row.status !== RequestStatuses.REQUIREMENTS_ANALYSIS || (latest && latest.status !== 'FAILED')) {
+      return Refuse(409, 'There is no failed skill-generation job to retry.');
+    }
+    try {
+      const jobId = skillQueue.Enqueue(id, user.id, 'INITIAL_SKILLS');
+      return { ok: true, jobId, message: 'Skill generation has been queued again.' };
+    } catch (error) {
+      return Refuse(409, 'A skill-generation job is already active. Please wait for it to finish.');
+    }
   }
 
   // I call this after a requisition is withdrawn. Withdrawing must close its vacancy and send every active
@@ -416,6 +486,9 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
     StartReview,
     SendBack,
     ProceedToAnalysis,
+    SaveSkills,
+    RegenerateSkills,
+    RetrySkills,
     WithdrawRequest,
   };
 }

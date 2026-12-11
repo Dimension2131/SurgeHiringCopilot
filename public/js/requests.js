@@ -23,6 +23,10 @@
   // I keep a message waiting to be shown on the list (for example "that requisition doesn't exist"), because
   // moving to the list clears the page error and the message would otherwise vanish straight away.
   let messageForList = null;
+  let skillDraft = [];
+  let skillPollTimer = null;
+  let rubricDraft = [];
+  let advertPollTimer = null;
 
   // I create an element with a CSS class and some text. Text goes in with textContent (never innerHTML), so
   // anything a person typed is shown as plain text and can never run as code.
@@ -411,6 +415,255 @@
     });
   }
 
+  // I build the editable skill rows with DOM methods, so every HR-entered name stays plain text.
+  function RenderSkillEditor(isDisabled) {
+    const editor = document.getElementById('skills-editor');
+    editor.replaceChildren();
+    skillDraft.forEach((skill, index) => {
+      const row = CreateElement('div', 'skill-row');
+      const name = document.createElement('input');
+      name.type = 'text'; name.maxLength = 100; name.required = true; name.value = skill.name; name.disabled = Boolean(isDisabled); name.setAttribute('aria-label', 'Skill name');
+      name.addEventListener('input', () => { skillDraft[index].name = name.value; });
+      const category = document.createElement('select'); category.setAttribute('aria-label', 'Skill category');
+      [['MUST_HAVE', 'Must-have'], ['NICE_TO_HAVE', 'Nice-to-have']].forEach(([value, label]) => {
+        const option = CreateElement('option', '', label); option.value = value; category.appendChild(option);
+      });
+      category.value = skill.category; category.disabled = Boolean(isDisabled);
+      category.addEventListener('change', () => { skillDraft[index].category = category.value; });
+      const weight = document.createElement('select'); weight.setAttribute('aria-label', 'Skill weight (1 to 5)');
+      [1, 2, 3, 4, 5].forEach((value) => { const option = CreateElement('option', '', String(value)); option.value = String(value); weight.appendChild(option); });
+      weight.value = String(skill.weight); weight.disabled = Boolean(isDisabled);
+      weight.addEventListener('change', () => { skillDraft[index].weight = Number(weight.value); });
+      const up = CreateElement('button', 'ghost compact', '↑'); up.type = 'button'; up.disabled = Boolean(isDisabled) || index === 0;
+      up.addEventListener('click', () => { [skillDraft[index - 1], skillDraft[index]] = [skillDraft[index], skillDraft[index - 1]]; RenderSkillEditor(); });
+      const down = CreateElement('button', 'ghost compact', '↓'); down.type = 'button'; down.disabled = Boolean(isDisabled) || index === skillDraft.length - 1;
+      down.addEventListener('click', () => { [skillDraft[index + 1], skillDraft[index]] = [skillDraft[index], skillDraft[index + 1]]; RenderSkillEditor(); });
+      const remove = CreateElement('button', 'ghost compact danger', 'Remove'); remove.type = 'button'; remove.disabled = Boolean(isDisabled);
+      remove.addEventListener('click', () => { skillDraft.splice(index, 1); RenderSkillEditor(); });
+      row.append(name, category, weight, up, down, remove);
+      editor.appendChild(row);
+    });
+  }
+
+  // I show the skill editor only during requirements review, and keep a failed generation visible for HR to retry.
+  function RenderSkills(data) {
+    const panel = document.getElementById('skills-panel');
+    const status = document.getElementById('skills-status');
+    const actions = document.getElementById('skills-actions');
+    const retry = document.getElementById('retry-skills');
+    const error = document.getElementById('skills-error');
+    const job = data.aiJob;
+    const canManage = Boolean(data.canManageSkills);
+    const isReview = canManage && data.request.status === 'REQUIREMENTS_REVIEW';
+    const isAnalysis = canManage && data.request.status === 'REQUIREMENTS_ANALYSIS';
+    panel.hidden = !isReview && !isAnalysis;
+    if (panel.hidden) return;
+    error.hidden = true;
+    retry.hidden = !(isAnalysis && (!job || job.status === 'FAILED'));
+    actions.hidden = !isReview;
+    const isBusy = Boolean(job && (job.status === 'QUEUED' || job.status === 'RUNNING'));
+    if (isBusy) status.textContent = 'Generating skills. This page will refresh when the job finishes.';
+    else if (job && job.status === 'FAILED') status.textContent = 'Skill generation failed: ' + (job.errorMessage || 'Please retry generation.');
+    else status.textContent = isReview ? 'Edit the list, choose a weight from 1 (lowest) to 5 (highest), then save.' : 'Requirements analysis is ready to retry.';
+    skillDraft = (data.skills || []).map((skill) => ({ name: skill.name, category: skill.category, weight: skill.weight }));
+    RenderSkillEditor(isBusy);
+    ['add-must-skill', 'add-nice-skill', 'save-skills', 'regenerate-skills'].forEach((id) => { document.getElementById(id).disabled = isBusy; });
+    if (job && (job.status === 'QUEUED' || job.status === 'RUNNING')) {
+      if (skillPollTimer) clearTimeout(skillPollTimer);
+      const requestId = data.request.id;
+      skillPollTimer = setTimeout(() => {
+        if (window.location.hash === '#' + requestId) ShowDetail(requestId);
+      }, 1800);
+    }
+  }
+
+  // I save the full edited list in one request, so adding, removing and moving skills has one consistent result.
+  async function SaveSkills() {
+    const error = document.getElementById('skills-error'); error.hidden = true;
+    const button = document.getElementById('save-skills'); button.disabled = true;
+    try {
+      const result = await Surge.SendJson('PUT', '/api/requests/' + openRequest.request.id + '/skills', { skills: skillDraft });
+      if (result.status === 200) await ShowDetail(openRequest.request.id);
+      else Surge.ShowText(error, (result.data && result.data.error) || 'Could not save the skills.');
+    } catch (failure) { Surge.ShowText(error, 'Could not reach the server. Please try again.'); }
+    finally { button.disabled = false; }
+  }
+
+  // I request a full replacement list while keeping the current HR edits until Gemini succeeds.
+  async function RegenerateSkills() {
+    const error = document.getElementById('skills-error'); error.hidden = true;
+    const button = document.getElementById('regenerate-skills'); button.disabled = true;
+    try {
+      const result = await Surge.PostJson('/api/requests/' + openRequest.request.id + '/regenerate-skills', {});
+      if (result.status === 200) await ShowDetail(openRequest.request.id);
+      else Surge.ShowText(error, (result.data && result.data.error) || 'Could not regenerate the skills.');
+    } catch (failure) { Surge.ShowText(error, 'Could not reach the server. Please try again.'); }
+    finally { button.disabled = false; }
+  }
+
+  // I retry an initial generation that failed after its automatic provider retries.
+  async function RetrySkills() {
+    const error = document.getElementById('skills-error'); error.hidden = true;
+    const button = document.getElementById('retry-skills'); button.disabled = true;
+    try {
+      const result = await Surge.PostJson('/api/requests/' + openRequest.request.id + '/retry-skills', {});
+      if (result.status === 200) await ShowDetail(openRequest.request.id);
+      else Surge.ShowText(error, (result.data && result.data.error) || 'Could not retry generation.');
+    } catch (failure) { Surge.ShowText(error, 'Could not reach the server. Please try again.'); }
+    finally { button.disabled = false; }
+  }
+
+
+  // I draw each rubric criterion as editable fields and keep every change in rubricDraft until HR saves it.
+  function RenderRubricEditor(isDisabled) {
+    const editor = document.getElementById('rubric-editor');
+    editor.replaceChildren();
+    rubricDraft.forEach((criterion, index) => {
+      const row = CreateElement('section', 'rubric-row');
+      const heading = CreateElement('h4', '', 'Criterion ' + (index + 1));
+      const name = document.createElement('input');
+      name.type = 'text'; name.maxLength = 100; name.required = true; name.value = criterion.name;
+      name.setAttribute('aria-label', 'Rubric criterion name'); name.disabled = Boolean(isDisabled);
+      name.addEventListener('input', () => { rubricDraft[index].name = name.value; });
+      const category = document.createElement('select');
+      category.setAttribute('aria-label', 'Rubric criterion category'); category.disabled = Boolean(isDisabled);
+      [['MUST_HAVE', 'Must-have'], ['NICE_TO_HAVE', 'Nice-to-have']].forEach(([value, label]) => {
+        const option = CreateElement('option', '', label); option.value = value; category.appendChild(option);
+      });
+      category.value = criterion.category;
+      category.addEventListener('change', () => { rubricDraft[index].category = category.value; });
+      const weight = document.createElement('select');
+      weight.setAttribute('aria-label', 'Rubric criterion weight'); weight.disabled = Boolean(isDisabled);
+      [1, 2, 3, 4, 5].forEach((value) => { const option = CreateElement('option', '', String(value)); option.value = String(value); weight.appendChild(option); });
+      weight.value = String(criterion.weight);
+      weight.addEventListener('change', () => { rubricDraft[index].weight = Number(weight.value); });
+      row.append(heading, CreateElement('label', '', 'Name'), name, CreateElement('label', '', 'Category'), category, CreateElement('label', '', 'Weight (1–5)'), weight);
+      criterion.scoreDescriptions.forEach((description, scoreIndex) => {
+        const label = CreateElement('label', '', 'Score ' + (scoreIndex + 1) + ' description');
+        const input = document.createElement('textarea');
+        input.rows = 2; input.maxLength = 300; input.required = true; input.value = description;
+        input.setAttribute('aria-label', 'Score ' + (scoreIndex + 1) + ' description'); input.disabled = Boolean(isDisabled);
+        input.addEventListener('input', () => { rubricDraft[index].scoreDescriptions[scoreIndex] = input.value; });
+        row.append(label, input);
+      });
+      editor.appendChild(row);
+    });
+  }
+
+  // I load the advert, rubric and advert-generation job for HR. I poll only while the persistent queue says
+  // the advert is queued or running, and I stop polling if the person navigates away from this requisition.
+  async function LoadVacancyEditor(request) {
+    const panel = document.getElementById('vacancy-panel');
+    const error = document.getElementById('vacancy-error');
+    const isHR = Boolean(signedInUser && signedInUser.abilities.reviewRequests);
+    const isAvailable = request && ['REQUIREMENTS_REVIEW', 'VACANCY_OPEN'].includes(request.status);
+    panel.hidden = !isHR || !isAvailable;
+    if (panel.hidden) return;
+    error.hidden = true;
+    const result = await Surge.GetJson('/api/vacancies/manage/' + request.id);
+    if (result.status !== 200) {
+      Surge.ShowText(error, (result.data && result.data.error) || 'Could not load the advert and vacancy rubric.');
+      return;
+    }
+    const advert = result.data.advert;
+    const job = result.data.aiJob;
+    const advertText = document.getElementById('advert-text');
+    if (advert) advertText.value = advert.advertText;
+    else advertText.value = '';
+    rubricDraft = (result.data.rubric || []).map((item) => ({
+      name: item.name,
+      category: item.category,
+      weight: item.weight,
+      scoreDescriptions: Array.isArray(item.scoreDescriptions) ? item.scoreDescriptions.slice() : [],
+    }));
+    const isPublished = Boolean(advert && advert.status === 'PUBLISHED');
+    const isBusy = Boolean(job && ['QUEUED', 'RUNNING'].includes(job.status));
+    const status = document.getElementById('advert-status');
+    if (isBusy) status.textContent = 'Generating the advert. This page will refresh when the job finishes.';
+    else if (job && job.status === 'FAILED') status.textContent = 'Advert generation failed: ' + (job.errorMessage || 'Please try again.');
+    else if (isPublished) status.textContent = 'Published. HR can edit this advert and save changes to the public listing.';
+    else if (advert) status.textContent = 'Advert draft saved. Review it and publish when ready.';
+    else status.textContent = 'No advert draft yet. Generate one with AI or write it here.';
+    document.getElementById('draft-advert').hidden = request.status !== 'REQUIREMENTS_REVIEW' || isPublished;
+    document.getElementById('draft-advert').disabled = isBusy;
+    document.getElementById('save-advert').disabled = isBusy;
+    document.getElementById('publish-vacancy').hidden = request.status !== 'REQUIREMENTS_REVIEW' || isPublished;
+    document.getElementById('save-rubric').hidden = request.status !== 'REQUIREMENTS_REVIEW';
+    RenderRubricEditor(request.status !== 'REQUIREMENTS_REVIEW');
+    if (isBusy) {
+      if (advertPollTimer) clearTimeout(advertPollTimer);
+      const requestId = request.id;
+      advertPollTimer = setTimeout(() => {
+        if (window.location.hash === '#' + requestId) LoadVacancyEditor(request).catch(() => {});
+      }, 1800);
+    } else if (advertPollTimer) {
+      clearTimeout(advertPollTimer);
+      advertPollTimer = null;
+    }
+  }
+
+  // I queue AI advert drafting for the current requisition. The server keeps the job in SQLite, so a page refresh
+  // or application restart does not lose it.
+  async function DraftAdvert() {
+    if (!openRequest) return;
+    const button = document.getElementById('draft-advert');
+    const error = document.getElementById('vacancy-error');
+    error.hidden = true; button.disabled = true;
+    try {
+      const result = await Surge.PostJson('/api/vacancies/manage/' + openRequest.request.id + '/draft', {});
+      if (result.status === 200) await LoadVacancyEditor(openRequest.request);
+      else Surge.ShowText(error, (result.data && result.data.error) || 'Could not queue advert generation.');
+    } catch (failure) {
+      Surge.ShowText(error, 'Could not reach the server. Please try again.');
+    } finally { button.disabled = false; }
+  }
+
+  // I save HR's advert text without changing the original requisition job description or skills.
+  async function SaveAdvert() {
+    if (!openRequest) return;
+    const button = document.getElementById('save-advert');
+    const error = document.getElementById('vacancy-error');
+    error.hidden = true; button.disabled = true;
+    try {
+      const advertText = document.getElementById('advert-text').value;
+      const result = await Surge.SendJson('PUT', '/api/vacancies/manage/' + openRequest.request.id + '/advert', { advertText });
+      if (result.status === 200) await LoadVacancyEditor(openRequest.request);
+      else Surge.ShowText(error, (result.data && result.data.error) || 'Could not save the advert.');
+    } catch (failure) {
+      Surge.ShowText(error, 'Could not reach the server. Please try again.');
+    } finally { button.disabled = false; }
+  }
+
+  // I save the complete rubric at once, so the server can validate and replace it atomically.
+  async function SaveRubric() {
+    if (!openRequest) return;
+    const button = document.getElementById('save-rubric');
+    const error = document.getElementById('vacancy-error');
+    error.hidden = true; button.disabled = true;
+    try {
+      const result = await Surge.SendJson('PUT', '/api/vacancies/manage/' + openRequest.request.id + '/rubric', { rubric: rubricDraft });
+      if (result.status === 200) await LoadVacancyEditor(openRequest.request);
+      else Surge.ShowText(error, (result.data && result.data.error) || 'Could not save the vacancy rubric.');
+    } catch (failure) {
+      Surge.ShowText(error, 'Could not reach the server. Please try again.');
+    } finally { button.disabled = false; }
+  }
+
+  // I ask the server to publish the saved advert and rubric and move the requisition to VACANCY_OPEN together.
+  async function PublishVacancy() {
+    if (!openRequest) return;
+    const button = document.getElementById('publish-vacancy');
+    const error = document.getElementById('vacancy-error');
+    error.hidden = true; button.disabled = true;
+    try {
+      const result = await Surge.PostJson('/api/vacancies/manage/' + openRequest.request.id + '/publish', {});
+      if (result.status === 200) await ShowDetail(openRequest.request.id);
+      else Surge.ShowText(error, (result.data && result.data.error) || 'Could not publish the vacancy.');
+    } catch (failure) {
+      Surge.ShowText(error, 'Could not reach the server. Please try again.');
+    } finally { button.disabled = false; }
+  }
+
   // I fill the whole detail view and decide which action panels to show. The panels come from the server's
   // "allowedActions" for this person and this status; the server checks the same rules again whenever someone
   // actually uses one.
@@ -451,6 +704,8 @@
     ClearFormErrors(['withdraw-comment'], 'withdraw-form-error');
 
     RenderHistory(data.history);
+    RenderSkills(data);
+    LoadVacancyEditor(request).catch(() => { document.getElementById('vacancy-panel').hidden = true; });
   }
 
   // I pick the saved hiring manager in the dropdown. "Me" (the empty choice) stands for the Project Leader. If
@@ -597,6 +852,15 @@
   // I connect the buttons, dropdowns and forms to the functions above, then load the person and show the view
   // for the address.
   document.getElementById('new-request').addEventListener('click', () => { window.location.hash = '#new'; });
+  document.getElementById('add-must-skill').addEventListener('click', () => { skillDraft.push({ name: '', category: 'MUST_HAVE', weight: 3 }); RenderSkillEditor(); });
+  document.getElementById('add-nice-skill').addEventListener('click', () => { skillDraft.push({ name: '', category: 'NICE_TO_HAVE', weight: 2 }); RenderSkillEditor(); });
+  document.getElementById('save-skills').addEventListener('click', SaveSkills);
+  document.getElementById('regenerate-skills').addEventListener('click', RegenerateSkills);
+  document.getElementById('retry-skills').addEventListener('click', RetrySkills);
+  document.getElementById('draft-advert').addEventListener('click', DraftAdvert);
+  document.getElementById('save-advert').addEventListener('click', SaveAdvert);
+  document.getElementById('save-rubric').addEventListener('click', SaveRubric);
+  document.getElementById('publish-vacancy').addEventListener('click', PublishVacancy);
   document.getElementById('edit-request').addEventListener('click', () => { window.location.hash = '#edit-' + openRequest.request.id; });
   document.getElementById('form-cancel').addEventListener('click', () => { window.location.hash = editingId ? '#' + editingId : ''; });
   document.getElementById('withdraw-confirm').addEventListener('change', (event) => {

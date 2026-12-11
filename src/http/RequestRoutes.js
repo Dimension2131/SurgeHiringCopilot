@@ -92,6 +92,15 @@ function CreateRequestRouter({ requestService, config }) {
   // I move it to requirements analysis. A note is optional.
   router.post('/:id/proceed', writeLimiter, RouteAction(requestService.ProceedToAnalysis));
 
+  // I save HR's complete skill list for this requisition.
+  router.put('/:id/skills', writeLimiter, RouteAction(requestService.SaveSkills));
+
+  // I let HR retry initial generation after the provider retries have been exhausted.
+  router.post('/:id/retry-skills', writeLimiter, RouteAction(requestService.RetrySkills));
+
+  // I ask Gemini for a fresh skill list without discarding the current list until the new one succeeds.
+  router.post('/:id/regenerate-skills', writeLimiter, RouteAction(requestService.RegenerateSkills));
+
   // I withdraw the Project Leader's own requisition, with a reason.
   router.post('/:id/withdraw', writeLimiter, RouteAction(requestService.WithdrawRequest));
 
