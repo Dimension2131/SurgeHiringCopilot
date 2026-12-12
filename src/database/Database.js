@@ -15,6 +15,7 @@ const { CreateHiringRequestStore } = require('./HiringRequestStore');
 const { CreateAIStore } = require('./AIStore');
 const { CreateVacancyStore } = require('./VacancyStore');
 const { CreateApplicationStore } = require('./ApplicationStore');
+const { CreateSessionStorage } = require('./SessionStorage');
 
 // I open the SQLite database (creating the file and the tables the first time) and return an object with
 // the few operations the rest of the app is allowed to use. Keeping all the SQL inside the database folder
@@ -79,7 +80,7 @@ function OpenDatabase(filePath) {
     insert: db.prepare('INSERT INTO users (username, display_name, password_hash, role, email, email_verified) VALUES (?, ?, ?, ?, ?, ?)'),
     recordLogin: db.prepare("UPDATE users SET last_login_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"),
     setRole: db.prepare('UPDATE users SET role = ? WHERE username = ?'),
-    setPassword: db.prepare('UPDATE users SET password_hash = ?, must_change_password = ? WHERE username = ?'),
+    setPassword: db.prepare('UPDATE users SET password_hash = ?, must_change_password = ?, auth_version = auth_version + 1 WHERE username = ?'),
     setNames: db.prepare('UPDATE users SET first_name = ?, last_name = ?, display_name = ?, email = ? WHERE username = ?'),
     setActive: db.prepare('UPDATE users SET is_active = ? WHERE username = ?'),
     setStaffProfile: db.prepare('UPDATE users SET job_role_id = ?, seniority = ? WHERE username = ?'),
@@ -116,6 +117,7 @@ function OpenDatabase(filePath) {
   const ai = CreateAIStore(db);
   const vacancies = CreateVacancyStore(db);
   const applications = CreateApplicationStore(db);
+  const sessions = CreateSessionStorage(db);
 
   return {
     // These are the job role, interview template and job requisition operations. I keep them in their own
@@ -126,6 +128,7 @@ function OpenDatabase(filePath) {
     ai,
     vacancies,
     applications,
+    sessions,
 
     // These are the operations on the people who interview candidates.
     interviewers: {

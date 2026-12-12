@@ -9,12 +9,22 @@ window.Surge = (function CreateSurgeHelpers() {
   const EndpointsWhereUnauthorisedIsNormal = ['/api/auth/login', '/api/auth/register'];
   let CurrentUserRequest = null;
 
+  // I send the person to the sign-in page and tell it why (?expired=1), so the page can say their session
+  // ended instead of leaving them wondering why they were thrown out. Several requests can fail at once when
+  // a session ends, so I only start the redirect once.
+  let IsLeavingForSignIn = false;
+  function GoToSignIn() {
+    if (IsLeavingForSignIn) return;
+    IsLeavingForSignIn = true;
+    window.location.replace('/?expired=1');
+  }
+
   // I send the person back to the sign-in page when the server says they are no longer signed in (for example
   // the session timed out while the page was open). Doing it here, for every request, means no page can forget
   // to handle an expired session.
   function ReturnToSignInIfSignedOut(url, response) {
     if (response.status === 401 && !EndpointsWhereUnauthorisedIsNormal.some((endpoint) => url.startsWith(endpoint))) {
-      window.location.replace('/');
+      GoToSignIn();
     }
   }
 
@@ -169,7 +179,7 @@ window.Surge = (function CreateSurgeHelpers() {
   }
 
   return {
-    SendJson, PostJson, GetJson, GetCurrentUser, ShowText, HideText, SetUpPasswordToggle, SetUpEnterToAdvance,
+    SendJson, PostJson, GetJson, GetCurrentUser, GoToSignIn, ShowText, HideText, SetUpPasswordToggle, SetUpEnterToAdvance,
     SetUpBackButtonProtection, RunWithButtonDisabled,
   };
 })();

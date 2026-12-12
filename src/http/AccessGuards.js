@@ -46,7 +46,10 @@ function CreateRateLimiter(options) {
 function CreateSessionLifetimeGuard(config) {
   // This is the guard itself: if the session is too old, I replace it with a fresh empty one.
   return function SessionLifetimeGuard(req, res, next) {
-    if (req.session && req.session.user && Date.now() - req.session.createdAt > config.sessionMaxMs) {
+    // A session with no usable start time counts as too old: comparing against a missing number gives NaN,
+    // and NaN is never "greater than" anything, which would have let such a session live forever.
+    const age = Date.now() - Number(req.session && req.session.createdAt);
+    if (req.session && req.session.user && !(age <= config.sessionMaxMs)) {
       return req.session.regenerate((error) => next(error));
     }
     return next();

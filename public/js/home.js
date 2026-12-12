@@ -22,7 +22,7 @@
   async function ShowSignedInUser() {
     const identity = await Surge.GetCurrentUser();
     if (identity.status === 401) {
-      window.location.replace('/');
+      Surge.GoToSignIn();
       return;
     }
     const data = identity.data;

@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const { CreateStaffAccountService } = require('./accounts/StaffAccountService');
 const { CreateStaffAccountRouter } = require('./http/StaffAccountRoutes');
@@ -29,6 +30,7 @@ const { CreateJobRoleRouter } = require('./http/JobRoleRoutes');
 const { CreateJobRoleService } = require('./jobroles/JobRoleService');
 const { CanOpenRequestsPage } = require('./config/RequestPermissions');
 const { CanManageJobRoles } = require('./config/JobRolePermissions');
+const { CreateSqliteSessionStore } = require('./http/SqliteSessionStore');
 
 const PublicDirectory = path.resolve(__dirname, '..', 'public');
 const ViewsDirectory = path.resolve(__dirname, '..', 'views');
@@ -48,11 +50,26 @@ function ServePublicPage(fileName) {
   };
 }
 
+// The sign-in page spells a word in its artwork, and that word comes from LOGIN_ART_WORD in the .env file.
+// The page holds a placeholder for it, and I swap the real word in each time I serve the page, so changing
+// the word only needs a restart (not an edit to any file) and there is no flash of the wrong word. The word
+// was already checked in AppSettings, but I escape it anyway so it can never break out of the attribute.
+function ServeLoginPage(config) {
+  const escaped = config.loginArtworkWord.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  return async function LoginPage(req, res) {
+    if (req.currentUser) {
+      return res.redirect('/app');
+    }
+    const html = await fs.promises.readFile(path.join(ViewsDirectory, 'index.html'), 'utf8');
+    return res.type('html').send(html.replace('__LOGIN_ART_WORD__', escaped));
+  };
+}
+
 // I build the whole Express app: security headers, sessions, the API routes and the pages. I do not start
 // listening here; that happens in StartApplication. Keeping the two apart lets me build an app without
 // opening a port, which is what my local tests do. The job requisition, template, job role and staff
 // account services are optional so the sign-in part of the app can still be built and checked on its own.
-function CreateApp(config, accounts, logger, requestService, templateService, jobRoleService, staffAccounts, emailService, vacancyService, applicationService, uploadCv) {
+function CreateApp(config, accounts, logger, requestService, templateService, jobRoleService, staffAccounts, emailService, vacancyService, applicationService, uploadCv, options) {
   const app = express();
   app.disable('x-powered-by');
   // I trust exactly one proxy hop (the tunnel program), so req.ip and HTTPS detection reflect the real
@@ -84,11 +101,14 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
   app.use(express.static(PublicDirectory, { index: false, dotfiles: 'ignore' }));
   app.use(AccessGuards.CreateProxyNotice(config, logger));
 
-  // I keep sessions in memory, which is fine for a demo; they end when the server restarts. The cookie is
-  // HttpOnly (scripts cannot read it), SameSite=Lax and Secure whenever the visit is over HTTPS.
+  // Sessions live in the SQLite database when a store is passed in (the real server does), so restarting the
+  // server (including "node --watch" restarts) no longer signs everyone out. Without a store, for example in
+  // a quick test, express-session falls back to its in-memory store. The cookie is HttpOnly (scripts cannot
+  // read it), SameSite=Lax and Secure whenever the visit is over HTTPS.
   app.use(session({
     name: SessionCookieName,
     secret: config.sessionSecret,
+    store: (options && options.sessionStore) || undefined,
     resave: false,
     saveUninitialized: false,
     rolling: true,
@@ -165,7 +185,7 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
     (req, res) => res.sendFile(path.join(ViewsDirectory, 'profile.html')));
 
   // These pages are open to anyone (sign in and sign up), or to anyone signed in (no access and home).
-  app.get('/', AccessGuards.DisableCaching, ServePublicPage('index.html'));
+  app.get('/', AccessGuards.DisableCaching, ServeLoginPage(config));
   app.get('/register', AccessGuards.DisableCaching, ServePublicPage('register.html'));
   app.get('/vacancies', AccessGuards.DisableCaching, (req, res) => res.sendFile(path.join(ViewsDirectory, 'vacancies.html')));
   app.get('/applications', AccessGuards.DisableCaching, AccessGuards.CreateRolePageGuard((role) => role === 'CANDIDATE', NoAccessPage),
@@ -211,6 +231,7 @@ async function StartApplication() {
       ' job requisition(s) that were APPROVED or DECLINED (those statuses no longer exist).');
   }
   const accounts = CreateAccountService(database, config, Logger);
+  const sessionStore = CreateSqliteSessionStore(session, database.sessions, { fallbackTtlMs: config.sessionIdleMs });
   const emailService = CreateEmailService(config, Logger);
   if (config.demoMode) {
     await accounts.SeedDemoAccounts();
@@ -245,7 +266,7 @@ async function StartApplication() {
   const uploadCv = CreateApplicationUpload(config);
   const templateService = CreateInterviewTemplateService(database.interviewTemplates);
   const jobRoleService = CreateJobRoleService(database.jobRoles, Logger);
-  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService, vacancyService, applicationService, uploadCv);
+  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService, vacancyService, applicationService, uploadCv, { sessionStore });
   const server = app.listen(config.port, config.host);
   server.on('listening', () => {
     Logger.LogInfo('Surge Hiring Copilot is running at http://localhost:' + config.port);
@@ -266,15 +287,28 @@ async function StartApplication() {
     process.exit(1);
   });
 
-  // I stop accepting new connections, close the database so nothing is left half-written, then exit. This
-  // runs when I press Ctrl+C or the system asks the app to stop.
+  // I stop accepting new connections, let any running AI job finish its current step, close the database so
+  // nothing is left half-written, then exit. This runs when I press Ctrl+C, when "node --watch" restarts the
+  // app, or when the system asks the app to stop. A running AI call can take up to the Gemini timeout, so I
+  // give the whole shutdown ten seconds and then leave anyway; the stores put any interrupted job back in the
+  // queue the next time the database opens, so nothing is lost by leaving early.
+  let isShuttingDown = false;
   async function ShutDownCleanly() {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+    const forceExit = setTimeout(() => {
+      Logger.LogWarn('Shutdown took longer than 10 seconds, so I am leaving now. Any interrupted AI job is put back in the queue when the database next opens.');
+      process.exit(1);
+    }, 10000);
+    forceExit.unref();
     clearInterval(retentionTimer);
+    sessionStore.Close();
+    const serverClosed = new Promise((resolve) => server.close(resolve));
+    server.closeIdleConnections();
     await skillQueue.Stop();
-    server.close(() => {
-      database.Close();
-      process.exit(0);
-    });
+    await serverClosed;
+    database.Close();
+    process.exit(0);
   }
   process.on('SIGINT', ShutDownCleanly);
   process.on('SIGTERM', ShutDownCleanly);

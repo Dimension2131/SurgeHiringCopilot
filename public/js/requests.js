@@ -336,7 +336,7 @@
   async function LoadSignedInUser() {
     const result = await Surge.GetCurrentUser();
     if (result.status === 401) {
-      window.location.replace('/');
+      Surge.GoToSignIn();
       return false;
     }
     signedInUser = result.data.user;

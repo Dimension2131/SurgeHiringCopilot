@@ -26,6 +26,20 @@ function ReadWholeNumberSetting(value, fallback, name, min, max) {
   return parsed;
 }
 
+// I read the word that the sign-in artwork spells out. Empty means the default, RASH. I make it upper case and
+// accept only a short run of letters, digits, spaces and a few simple marks, so it always fits the artwork
+// and can be placed in the page without any risk. A bad value stops start-up with a clear message.
+function ReadArtworkWordSetting(value, fallback, name) {
+  const word = String(value === undefined ? '' : value).trim().replace(/\s+/g, ' ').toUpperCase();
+  if (word === '') {
+    return fallback;
+  }
+  if (!/^[A-Z0-9 .&!?-]{1,10}$/.test(word)) {
+    throw new Error(name + ' must be 1 to 10 characters: letters, digits, spaces or . & ! ? - (for example RASH).');
+  }
+  return word;
+}
+
 // I read a setting that should be a web address, like the tunnel address, and return only its "origin"
 // (https://name.example.com). I need that exact form because the request guard compares origins
 // character for character, so a stray slash or path would make a good address fail.
@@ -128,6 +142,7 @@ function LoadEnvironment(source, overrides) {
       // The idle time ends a session nobody is using. The maximum ends it however busy it is (see AccessGuards.js).
       sessionIdleMs: ReadWholeNumberSetting(env.SESSION_IDLE_MINUTES, 30, 'SESSION_IDLE_MINUTES', 1, 1440) * 60 * 1000,
       sessionMaxMs: ReadWholeNumberSetting(env.SESSION_MAX_HOURS, 8, 'SESSION_MAX_HOURS', 1, 168) * 60 * 60 * 1000,
+      loginArtworkWord: ReadArtworkWordSetting(env.LOGIN_ART_WORD, 'RASH', 'LOGIN_ART_WORD'),
       databasePath,
       emailMode,
       aiMode,

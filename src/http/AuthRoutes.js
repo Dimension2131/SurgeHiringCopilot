@@ -139,6 +139,10 @@ function CreateAuthRouter({ accounts, config, logger, emailService }) {
     if (!result.ok) {
       return res.status(400).json({ error: result.error });
     }
+    // Changing a password bumps the account's auth version, which signs out every other session. This session
+    // is the one that just proved it knows the password, so I move it to the new version instead of ending it.
+    const refreshed = accounts.FindActiveUser(req.currentUser.id);
+    if (refreshed && req.session.user) req.session.user.authVersion = refreshed.authVersion || 0;
     return res.json({ ok: true });
   });
 

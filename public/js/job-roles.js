@@ -26,7 +26,7 @@
   async function LoadSignedInUser() {
     const result = await Surge.GetCurrentUser();
     if (result.status === 401) {
-      window.location.replace('/');
+      Surge.GoToSignIn();
       return false;
     }
     document.getElementById('user-name').textContent = result.data.user.displayName;

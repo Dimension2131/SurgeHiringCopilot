@@ -8,14 +8,15 @@
   <link rel="stylesheet" href="/css/site.css">
   <script src="/js/common.js" defer></script>
   <script src="/js/login.js" defer></script>
+  <script src="/js/login-artwork.js" defer></script>
 </head>
-<body class="auth-page">
+<body class="auth-page login-page">
   <main class="auth-layout">
-    <section class="statement">
+    <section class="statement" aria-label="Surge code artwork">
       <p class="wordmark">surge</p>
-      <div class="statement-body">
-        <p class="statement-title">People make every hiring decision.</p>
-        <p class="statement-text">The hiring copilot reads CVs, matches candidates to a role and drafts interview questions. You review the reasons and decide.</p>
+      <div id="login-artwork" class="login-artwork" data-word="__LOGIN_ART_WORD__" aria-hidden="true">
+        <div class="artwork-glow"></div>
+        <canvas id="code-artwork" class="code-artwork"></canvas>
       </div>
     </section>
 
@@ -42,7 +43,6 @@
         <p class="aside"><a href="/forgot-password">Forgot your password?</a></p>
         <p class="aside">Looking for opportunities? <a href="/vacancies">Browse open vacancies</a></p>
         <p class="aside">Applying for a role? <a href="/register">Create a candidate account</a></p>
-        <p class="aside muted">Staff accounts are set up by your IT administrator.</p>
       </div>
     </section>
   </main>
