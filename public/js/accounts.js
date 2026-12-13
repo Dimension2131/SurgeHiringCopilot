@@ -37,9 +37,16 @@
   // I show the server's answer, including a temporary password, which is only shown this once.
   async function ShowOutcome(result) {
     const data = result.data || {};
-    message.hidden = false;
-    Surge.ShowText(document.getElementById('message-text'), !data.ok ? data.error || 'That did not work.'
-      : data.password ? 'Temporary password for ' + data.username + ', shown only once: ' + data.password : 'Saved.');
+    // A temporary password is shown only once, so it stays in the message box until it is dismissed instead of
+    // fading after six seconds. A plain "Saved." is a success notification; errors stay in the message box.
+    if (data.ok && !data.password) {
+      message.hidden = true;
+      Surge.ShowSuccessNotice('Saved.');
+    } else {
+      message.hidden = false;
+      Surge.ShowText(document.getElementById('message-text'), !data.ok ? data.error || 'That did not work.'
+        : 'Temporary password for ' + data.username + ', shown only once: ' + data.password);
+    }
     await LoadStaffList();
   }
 

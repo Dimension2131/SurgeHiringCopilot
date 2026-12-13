@@ -75,6 +75,7 @@
   async function ToggleJobRole(jobRole) {
     const result = await Surge.PostJson('/api/job-roles/' + jobRole.id + '/active', { isActive: !jobRole.isActive });
     if (result.status === 200) {
+      Surge.ShowSuccessNotice(jobRole.isActive ? 'Job role hidden.' : 'Job role shown again.');
       await LoadJobRoleList();
     } else {
       Surge.ShowText(pageError, (result.data && result.data.error) || 'Something went wrong. Please try again.');
@@ -91,6 +92,7 @@
       const result = await Surge.PostJson('/api/job-roles', { name: nameInput.value });
       if (result.status === 201) {
         nameInput.value = '';
+        Surge.ShowSuccessNotice('Job role added.');
         await LoadJobRoleList();
       } else {
         Surge.ShowText(nameError, (result.data && result.data.fields && result.data.fields.name) || (result.data && result.data.error) || 'Something went wrong. Please try again.');

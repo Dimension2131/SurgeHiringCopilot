@@ -19,6 +19,7 @@ const { CreateSessionStorage } = require('./SessionStorage');
 const { CreateHolidayStore } = require('./HolidayStore');
 const { CreateLeaveStore } = require('./LeaveStore');
 const { CreateStaffProfileStore } = require('./StaffProfileStore');
+const { CreateEmailChangeStore } = require('./EmailChangeStore');
 const { CreateInterviewBookingStore } = require('./InterviewBookingStore');
 const { CreateMessageStore } = require('./MessageStore');
 const { CreateInterviewScoreStore } = require('./InterviewScoreStore');
@@ -130,6 +131,8 @@ function OpenDatabase(filePath) {
   const leave = CreateLeaveStore(db);
   // Profiles point at users and are read together with job roles.
   const staffProfiles = CreateStaffProfileStore(db);
+  // Waiting email changes point at users, so the users columns must exist first.
+  const emailChanges = CreateEmailChangeStore(db);
   // Bookings point at applications and users, so I create them after both.
   const interviewBookings = CreateInterviewBookingStore(db);
   const messages = CreateMessageStore(db);
@@ -153,6 +156,7 @@ function OpenDatabase(filePath) {
     holidays,
     leave,
     staffProfiles,
+    emailChanges,
     interviewBookings,
     messages,
     interviewScores,

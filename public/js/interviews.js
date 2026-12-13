@@ -77,6 +77,7 @@
       AddButton(answer, 'Book this interview', async () => {
         const booked = await Surge.PostJson('/api/interviews/book', Object.assign(slot(), { expectedInterviewerId: suggestion.interviewerId, expectedDate: suggestion.interviewDate }));
         if (booked.status !== 201) ShowError(booked);
+        else Surge.ShowSuccessNotice('Interview booked.');
         await LoadHrLists();
       });
     });
@@ -118,6 +119,7 @@
       AddButton(row, 'Cancel booking', async () => {
         const result = await Surge.PostJson('/api/interviews/cancel/' + booking.bookingId, {});
         if (result.status !== 200) ShowError(result);
+        else Surge.ShowSuccessNotice('Booking cancelled.');
         await LoadHrLists();
       }, 'ghost');
     }
@@ -150,11 +152,13 @@
       AddButton(row, 'Accept', async () => {
         const result = await Surge.PostJson('/api/interviews/accept/' + booking.bookingId, {});
         if (result.status !== 200) ShowError(result);
+        else Surge.ShowSuccessNotice('Interview accepted.');
         await LoadMine();
       });
       AddButton(row, 'Decline', async () => {
         const result = await Surge.PostJson('/api/interviews/decline/' + booking.bookingId, { reason: reasonBox.value });
         if (result.status !== 200) ShowError(result);
+        else Surge.ShowSuccessNotice('Interview declined.');
         await LoadMine();
       }, 'ghost');
     }
@@ -211,7 +215,7 @@
       AddButton(section, 'Save', async () => {
         if (scoreBox.value === '') { answer.textContent = 'Choose a score from 1 to 5.'; return; }
         const result = await Surge.PostJson('/api/interview-scores/mine/' + bookingId + '/criteria/' + criterion.criterionId, { score: Number(scoreBox.value), note: noteBox.value });
-        if (result.status === 200 && result.data) { answer.textContent = 'Saved ' + FormatSavedTime(result.data.saved.updatedAt); return; }
+        if (result.status === 200 && result.data) { answer.textContent = 'Saved ' + FormatSavedTime(result.data.saved.updatedAt); Surge.ShowSuccessNotice('Score saved.'); return; }
         const fieldProblem = result.data && result.data.fields && (result.data.fields.score || result.data.fields.note);
         answer.textContent = fieldProblem || (result.data && result.data.error) || 'I could not save that. Please try again.';
       });

@@ -21,6 +21,7 @@ const { CreateApplicationService } = require('./applications/ApplicationService'
 const { CreateApplicationRetentionService } = require('./applications/ApplicationRetentionService');
 const { CreateApplicationUpload } = require('./applications/ApplicationUpload');
 const { CreateProfileService } = require('./profiles/ProfileService');
+const { CreateCandidateAccountService } = require('./profiles/CandidateAccountService');
 const { CreateProfilePhotoUpload } = require('./profiles/ProfilePhotoUpload');
 const { CreateProfileRouter } = require('./http/ProfileRoutes');
 const { CreateApplicationRouter } = require('./http/ApplicationRoutes');
@@ -156,7 +157,8 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
     AccessGuards.DisableCaching,
     AccessGuards.CreateRequestGuard(config),
     express.json({ limit: '4kb', strict: true }),
-    CreateAuthRouter({ accounts, config, logger, emailService, profileService: options && options.profileService })
+    CreateAuthRouter({ accounts, config, logger, emailService, profileService: options && options.profileService,
+      candidateAccountService: options && options.candidateAccountService })
   );
 
   // I mount the signed-in person's own profile only when a profile service is passed in.
@@ -253,6 +255,9 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
       : res.redirect('/profile')));
   app.get('/profile', AccessGuards.DisableCaching, AccessGuards.RequireSignedInPage,
     (req, res) => res.sendFile(path.join(ViewsDirectory, 'profile.html')));
+
+  // The link in an email change message opens this page. Opening it changes nothing.
+  app.get('/confirm-email', AccessGuards.DisableCaching, (req, res) => res.sendFile(path.join(ViewsDirectory, 'confirm-email.html')));
 
   // These pages are open to anyone (sign in and sign up), or to anyone signed in (no access and home).
   app.get('/', AccessGuards.DisableCaching, ServeArtworkPage(config, 'index.html'));
@@ -357,6 +362,7 @@ async function StartApplication() {
   const uploadCv = CreateApplicationUpload(config);
   const profilePhotoUpload = CreateProfilePhotoUpload(config);
   const profileService = CreateProfileService({ profileStore: database.staffProfiles, leaveStore: database.leave, photoDirectory: profilePhotoUpload.photoDirectory, logger: Logger });
+  const candidateAccountService = CreateCandidateAccountService({ database, emailService, config, logger: Logger });
   const screeningService = CreateScreeningService({ applicationStore: database.applications, vacancyStore: database.vacancies, emailService, emailMode: config.emailMode });
   const managerCoverService = CreateManagerCoverService({ requestStore: database.hiringRequests });
   const rejectionService = CreateRejectionService({ applicationStore: database.applications, screeningService, outcomeStore: database.outcomeMessages, onOutcomeQueued: skillQueue.Wake });
@@ -376,7 +382,7 @@ async function StartApplication() {
   const outcomeService = CreateOutcomeMessageService({ outcomeStore: database.outcomeMessages, messageService, logger: Logger, onOutcomeQueued: skillQueue.Wake, vacancyClosure });
   const templateService = CreateInterviewTemplateService(database.interviewTemplates);
   const jobRoleService = CreateJobRoleService(database.jobRoles, Logger);
-  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService, vacancyService, applicationService, uploadCv, { sessionStore, screeningService, rejectionService, managerCoverService, holidayService, bookingService, messageService, scoreService, decisionService, outcomeService, profileService, receivePhoto: profilePhotoUpload.receivePhoto });
+  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService, vacancyService, applicationService, uploadCv, { sessionStore, screeningService, rejectionService, managerCoverService, holidayService, bookingService, messageService, scoreService, decisionService, outcomeService, profileService, receivePhoto: profilePhotoUpload.receivePhoto, candidateAccountService });
   const server = app.listen(config.port, config.host);
   server.on('listening', () => {
     Logger.LogInfo('Surge Hiring Copilot is running at http://localhost:' + config.port);

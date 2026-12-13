@@ -6,11 +6,11 @@
   <title>Profile - Surge Hiring Copilot</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/css/site.css">
-  <script src="/js/common.js" defer></script>
-  <script src="/js/select-menu.js" defer></script>
-  <script src="/js/side-menu.js" defer></script>
-  <script src="/js/password-form.js" defer></script>
-  <script src="/js/profile.js" defer></script>
+  <script src="/js/Common.js" defer></script>
+  <script src="/js/SelectMenu.js" defer></script>
+  <script src="/js/SideMenu.js" defer></script>
+  <script src="/js/PasswordForm.js" defer></script>
+  <script src="/js/Profile.js" defer></script>
 </head>
 <body class="app-page">
   <header class="topbar"><p class="wordmark">surge <span class="product">Hiring Copilot</span></p>
@@ -60,6 +60,30 @@
         <p id="profile-saved" class="notice" role="status" hidden></p>
         <p id="profile-form-error" class="error" role="alert" hidden></p>
         <button type="submit" class="primary inline">Save details</button>
+      </form>
+    </section>
+    <section id="candidate-account" aria-label="Change your name or email" hidden>
+      <form id="name-form" class="panel-box profile-card" novalidate>
+        <h2>Change your name</h2>
+        <p class="hint">Applications you have already sent keep the name you sent them with.</p>
+        <div class="field"><label for="new-name">Full name</label><input id="new-name" type="text" autocomplete="name" maxlength="60" aria-describedby="new-name-error">
+          <p id="new-name-error" class="field-error" hidden></p></div>
+        <div class="field"><label for="name-password">Current password</label><input id="name-password" type="password" autocomplete="current-password" maxlength="128" aria-describedby="name-password-error">
+          <p id="name-password-error" class="field-error" hidden></p></div>
+        <p id="name-saved" class="notice" role="status" hidden></p>
+        <p id="name-form-error" class="error" role="alert" hidden></p>
+        <button type="submit" class="primary inline">Save name</button>
+      </form>
+      <form id="email-form" class="panel-box profile-card" novalidate>
+        <h2>Change your email</h2>
+        <p class="hint">We send a link to the new address. Your current address stays in use until you confirm.</p>
+        <p id="email-pending" class="notice" role="status" hidden></p>
+        <div class="field"><label for="new-email">New email address</label><input id="new-email" type="email" autocomplete="email" maxlength="254" aria-describedby="new-email-error">
+          <p id="new-email-error" class="field-error" hidden></p></div>
+        <div class="field"><label for="email-password">Current password</label><input id="email-password" type="password" autocomplete="current-password" maxlength="128" aria-describedby="email-password-error">
+          <p id="email-password-error" class="field-error" hidden></p></div>
+        <p id="email-form-error" class="error" role="alert" hidden></p>
+        <button type="submit" class="primary inline">Send confirmation link</button>
       </form>
     </section>
     <h2>Change your password</h2>

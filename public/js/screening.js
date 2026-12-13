@@ -153,7 +153,7 @@
       button.type = 'button';
       button.addEventListener('click', () => Surge.RunWithButtonDisabled(button, async () => {
         const saved = await Surge.PostJson('/api/screening/vacancies/' + vacancy.vacancyId + '/hiring-manager', { managerId: Number(select.value) });
-        if (saved.status === 200) box.remove();
+        if (saved.status === 200) { box.remove(); Surge.ShowSuccessNotice('Hiring manager reassigned.'); }
         else box.appendChild(MakeTextElement('p', 'error', (saved.data && saved.data.error) || 'I could not reassign.'));
       }));
       box.append(select, button);
@@ -236,6 +236,7 @@
         ShowRowMessage(message, (result.data && result.data.error) || 'I could not save that. Please try again.', true);
         return;
       }
+      Surge.ShowSuccessNotice(action === 'recommend' ? 'Rejection recommended.' : 'Recommendation withdrawn.');
       await LoadApplications(picker.value);
     }));
     wrapper.append(button, message);
@@ -267,6 +268,7 @@
         ShowRowMessage(message, (result.data && result.data.error) || 'I could not shortlist this application. Please try again.', true);
         return;
       }
+      Surge.ShowSuccessNotice('Application shortlisted.');
       onShortlisted();
     }));
     actions.appendChild(shortlistButton);

@@ -35,7 +35,8 @@
     await Surge.RunWithButtonDisabled(button, async () => {
       const result = await Surge.PostJson(OutcomesUrl + '/' + message.id + '/send', { subject: subjectField.value, body: bodyField.value });
       await LoadList();
-      status.textContent = result.status === 200 ? 'Sent. The candidate can now see the outcome.' : (result.data && result.data.error) || 'I could not send that. Please try again.';
+      if (result.status === 200) Surge.ShowSuccessNotice('Sent. The candidate can now see the outcome.');
+      else status.textContent = (result.data && result.data.error) || 'I could not send that. Please try again.';
     });
   }
 
@@ -44,7 +45,8 @@
     await Surge.RunWithButtonDisabled(button, async () => {
       const result = await Surge.PostJson(OutcomesUrl + '/' + message.id + '/retry', {});
       await LoadList();
-      status.textContent = result.status === 200 ? 'Asked for a new draft.' : (result.data && result.data.error) || 'I could not do that. Please try again.';
+      if (result.status === 200) Surge.ShowSuccessNotice('Asked for a new draft.');
+      else status.textContent = (result.data && result.data.error) || 'I could not do that. Please try again.';
     });
   }
 

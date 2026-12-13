@@ -84,7 +84,7 @@ function CreateOutcomeMessageStore(db) {
     ),
     findForSend: db.prepare(
       'SELECT o.id AS id, o.application_id AS applicationId, o.outcome AS outcome, a.request_id AS requestId, (SELECT r.positions FROM hiring_requests r WHERE r.id = a.request_id) AS positions, o.status AS status, a.status AS applicationStatus,' +
-      ' a.candidate_id AS candidateId, u.display_name AS candidateName' +
+      ' a.candidate_id AS candidateId, COALESCE(a.submitted_name, u.display_name) AS candidateName' +
       ' FROM outcome_messages o JOIN vacancy_applications a ON a.id = o.application_id LEFT JOIN users u ON u.id = a.candidate_id WHERE o.id = ?'
     ),
     markSent: db.prepare("UPDATE outcome_messages SET status = 'SENT', subject = ?, body = ?, sent_by = ?, sent_at = " + Now + ", updated_at = " + Now + " WHERE id = ? AND status = 'DRAFT'"),

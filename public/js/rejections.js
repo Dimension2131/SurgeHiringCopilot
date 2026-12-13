@@ -76,8 +76,12 @@
     await Surge.RunWithButtonDisabled(button, async () => {
       const result = await Surge.PostJson('/api/rejections/' + action, { applicationIds: ListSelectedIds(), note: note.value });
       await LoadPending();
-      if (result.status === 200) note.value = '';
-      else status.textContent = (result.data && result.data.error) || 'I could not save that. Please try again.';
+      if (result.status === 200) {
+        note.value = '';
+        Surge.ShowSuccessNotice(action === 'confirm' ? 'Rejection confirmed.' : 'Rejection overridden.');
+      } else {
+        status.textContent = (result.data && result.data.error) || 'I could not save that. Please try again.';
+      }
     });
   }
 

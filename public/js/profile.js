@@ -1,7 +1,7 @@
 'use strict';
 
-// I run the profile page. Account details are read-only; staff can also change their photo, phone and bio.
-// The password form has its own script (password-form.js).
+// I run the profile page. Staff can change their photo, phone and bio; candidates can change their name and email.
+// The password form has its own script (PasswordForm.js).
 (async function SetUpProfilePage() {
   const MaximumPhotoBytes = 2 * 1024 * 1024;
   const SeniorityLabels = { INTERN: 'Intern', JUNIOR: 'Junior', SENIOR: 'Senior', LEAD: 'Lead' };
@@ -83,11 +83,67 @@
         return;
       }
       ShowPhoto(true);
-      Find('photo-status').textContent = 'Your photo has been saved.';
+      Find('photo-status').textContent = '';
+      Surge.ShowSuccessNotice('Your photo has been saved.');
     } catch {
       Find('photo-status').textContent = '';
       Surge.ShowText(Find('photo-error'), 'That did not work. Check your connection and try again.');
     }
+  }
+
+  // I send one of the candidate's two forms and put any refusal under the field it belongs to. "fieldIds" maps
+  // the server's field names to the ids on this page.
+  async function SubmitAccountChange(address, payload, fieldIds, errorId) {
+    Surge.HideText(Find(errorId));
+    const sent = await Surge.PostJson(address, payload);
+    const fields = (sent.data && sent.data.fields) || {};
+    Object.entries(fieldIds).forEach(([fieldName, elementId]) => ShowFieldError(elementId, fields[fieldName]));
+    if (sent.status === 200) return sent.data;
+    if (!Object.keys(fields).length) Surge.ShowText(Find(errorId), (sent.data && sent.data.error) || 'That did not work.');
+    return null;
+  }
+
+  // I say which new address is still waiting to be confirmed.
+  function ShowPendingEmail(pendingEmail, currentEmail) {
+    if (!pendingEmail) return;
+    const stays = currentEmail ? ' Until then your address stays ' + currentEmail + '.' : '';
+    Surge.ShowText(Find('email-pending'), 'Check your new inbox. We sent a link to ' + pendingEmail + '.' + stays);
+  }
+
+  // I set up the name and email forms, which only candidates see.
+  async function SetUpCandidateAccount(profile) {
+    Find('candidate-account').hidden = false;
+    Find('new-name').value = profile.name;
+    const changes = await Surge.GetJson('/api/auth/account-changes');
+    if (changes.status === 200) ShowPendingEmail(changes.data.pendingEmail, profile.email);
+
+    Find('name-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      Surge.RunWithButtonDisabled(event.submitter, async () => {
+        Surge.HideText(Find('name-saved'));
+        const saved = await SubmitAccountChange('/api/auth/change-name',
+          { displayName: Find('new-name').value, currentPassword: Find('name-password').value },
+          { displayName: 'new-name', currentPassword: 'name-password' }, 'name-form-error');
+        if (!saved) return;
+        Find('name-password').value = '';
+        Find('new-name').value = saved.displayName;
+        Find('profile-name').textContent = saved.displayName;
+        document.dispatchEvent(new CustomEvent('surge:name-changed', { detail: { displayName: saved.displayName } }));
+        Surge.ShowSuccessNotice('Your name has been saved.');
+      });
+    });
+
+    Find('email-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      Surge.RunWithButtonDisabled(event.submitter, async () => {
+        const sent = await SubmitAccountChange('/api/auth/change-email',
+          { email: Find('new-email').value, currentPassword: Find('email-password').value },
+          { email: 'new-email', currentPassword: 'email-password' }, 'email-form-error');
+        if (!sent) return;
+        Find('email-form').reset();
+        ShowPendingEmail(sent.pendingEmail, profile.email);
+      });
+    });
   }
 
   const result = await Surge.GetJson('/api/profile');
@@ -97,7 +153,10 @@
   }
   const profile = result.data.profile;
   ShowDetails(profile);
-  if (!profile.canEdit) return;
+  if (!profile.canEdit) {
+    await SetUpCandidateAccount(profile);
+    return;
+  }
   // Only staff details come from the IT administrator; candidates typed their own when they signed up.
   Find('details-hint').hidden = false;
 
@@ -126,7 +185,8 @@
         return;
       }
       ShowPhoto(false);
-      Find('photo-status').textContent = 'Your photo has been removed.';
+      Find('photo-status').textContent = '';
+      Surge.ShowSuccessNotice('Your photo has been removed.');
       Find('photo-choose').focus();
     });
   });
@@ -146,7 +206,7 @@
       Find('phone').value = saved.data.profile.phone;
       Find('bio').value = saved.data.profile.bio;
       UpdateBioCount();
-      Surge.ShowText(Find('profile-saved'), 'Your details have been saved.');
+      Surge.ShowSuccessNotice('Your details have been saved.');
     });
   });
 })();

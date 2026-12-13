@@ -38,7 +38,8 @@
     await Surge.RunWithButtonDisabled(button, async () => {
       const result = await Surge.PostJson(DecisionUrl + applicationId, { decision, note: note.value });
       await LoadList();
-      status.textContent = result.status === 200 ? 'Decision recorded.' : (result.data && result.data.error) || 'I could not save that. Please try again.';
+      if (result.status === 200) Surge.ShowSuccessNotice('Decision recorded.');
+      else status.textContent = (result.data && result.data.error) || 'I could not save that. Please try again.';
     });
   }
 
@@ -75,7 +76,8 @@
     await Surge.RunWithButtonDisabled(button, async () => {
       const result = await Surge.PostJson(DecisionUrl + applicationId + '/withdraw', {});
       await LoadList();
-      status.textContent = result.status === 200 ? 'Decision withdrawn. The candidate can be decided on again.' : (result.data && result.data.error) || 'I could not withdraw that. Please try again.';
+      if (result.status === 200) Surge.ShowSuccessNotice('Decision withdrawn. The candidate can be decided on again.');
+      else status.textContent = (result.data && result.data.error) || 'I could not withdraw that. Please try again.';
     });
   }
 

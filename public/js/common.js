@@ -178,8 +178,87 @@ window.Surge = (function CreateSurgeHelpers() {
     });
   }
 
+
+  // I show a small success message at the bottom right of the screen. It closes by itself after six seconds, waits
+  // while the mouse or the keyboard focus is on it, and has a close button. I only use it for things that worked;
+  // errors stay next to the thing that failed, where the person is already looking.
+  const NoticeVisibleMilliseconds = 6000;
+  const MaximumVisibleNotices = 4;
+  const NoticeRegionId = 'notice-region';
+
+  // I find the box that holds the messages, or make it. The box is a polite live region, so a screen reader
+  // reads each new message out without pulling focus away from what the person is doing.
+  function FindOrCreateNoticeRegion() {
+    let region = document.getElementById(NoticeRegionId);
+    if (!region) {
+      region = document.createElement('div');
+      region.id = NoticeRegionId;
+      region.className = 'notice-region';
+      region.setAttribute('role', 'status');
+      region.setAttribute('aria-live', 'polite');
+      document.body.appendChild(region);
+    }
+    return region;
+  }
+
+  // I build one message with its close button and its six-second timer, which stops while it is being read.
+  function ShowSuccessNotice(message) {
+    const region = FindOrCreateNoticeRegion();
+    // The same message twice in a row would only stack up, so I replace the older copy.
+    Array.from(region.children).filter((older) => older.dataset.message === message).forEach((older) => older.remove());
+    while (region.children.length >= MaximumVisibleNotices) region.firstElementChild.remove();
+
+    const notice = document.createElement('div');
+    notice.className = 'surge-notice';
+    notice.dataset.message = message;
+    const text = document.createElement('p');
+    text.className = 'surge-notice-text';
+    text.textContent = message;
+    const closeButton = document.createElement('button');
+    closeButton.type = 'button';
+    closeButton.className = 'surge-notice-close';
+    closeButton.setAttribute('aria-label', 'Close notification');
+    closeButton.textContent = '\u00d7';
+    notice.append(text, closeButton);
+    region.appendChild(notice);
+
+    let millisecondsLeft = NoticeVisibleMilliseconds;
+    let startedAt = 0;
+    let timerId = null;
+    const StartTimer = () => {
+      if (timerId !== null) return;
+      startedAt = Date.now();
+      timerId = window.setTimeout(() => notice.remove(), millisecondsLeft);
+    };
+    const PauseTimer = () => {
+      if (timerId === null) return;
+      window.clearTimeout(timerId);
+      timerId = null;
+      millisecondsLeft = Math.max(millisecondsLeft - (Date.now() - startedAt), 1000);
+    };
+    notice.addEventListener('mouseenter', PauseTimer);
+    notice.addEventListener('mouseleave', StartTimer);
+    notice.addEventListener('focusin', PauseTimer);
+    notice.addEventListener('focusout', (event) => { if (!notice.contains(event.relatedTarget)) StartTimer(); });
+
+    // After the close button is used from the keyboard, I hand focus back to where the person was.
+    const previouslyFocused = document.activeElement;
+    closeButton.addEventListener('click', () => {
+      const hadFocus = notice.contains(document.activeElement);
+      PauseTimer();
+      notice.remove();
+      if (hadFocus && previouslyFocused && previouslyFocused !== document.body && previouslyFocused.isConnected) previouslyFocused.focus();
+    });
+    StartTimer();
+  }
+
+  // I make the message box as soon as the page exists, because a live region has to be there before its first
+  // message for screen readers to announce that message.
+  if (document.body) FindOrCreateNoticeRegion();
+  else document.addEventListener('DOMContentLoaded', FindOrCreateNoticeRegion, { once: true });
+
   return {
     SendJson, PostJson, GetJson, GetCurrentUser, GoToSignIn, ShowText, HideText, SetUpPasswordToggle, SetUpEnterToAdvance,
-    SetUpBackButtonProtection, RunWithButtonDisabled,
+    SetUpBackButtonProtection, RunWithButtonDisabled, ShowSuccessNotice,
   };
 })();

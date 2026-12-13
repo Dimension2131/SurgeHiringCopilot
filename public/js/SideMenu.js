@@ -206,6 +206,14 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
   }
   SetUpAvatarMenu();
 
+  // A candidate can change their name on the profile page, so I update the top bar without a reload.
+  document.addEventListener('surge:name-changed', (event) => {
+    const name = event.detail.displayName;
+    const shownName = document.getElementById('user-name');
+    if (shownName) shownName.textContent = name;
+    document.querySelectorAll('.avatar-button, .avatar-circle').forEach((circle) => { circle.textContent = BuildInitials(name); });
+  });
+
   // I put the person's photo over their initials in both circles, or take it away again. If the picture will
   // not load, the initials underneath stay.
   function ShowAvatarPhoto(hasPhoto, version) {

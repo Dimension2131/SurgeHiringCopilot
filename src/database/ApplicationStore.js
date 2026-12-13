@@ -30,7 +30,7 @@ const ApplicationColumnsToCopy = [
   'id', 'request_id', 'candidate_id', 'cv_original_name', 'cv_storage_path', 'cv_mime_type', 'cv_text', 'status',
   'submitted_at', 'assessment_status', 'assessment_error', 'cv_retention_deleted_at', 'shortlisted_by', 'shortlisted_at',
   'rejection_recommended_by', 'rejection_reason', 'rejection_recommended_at', 'rejection_previous_status',
-  'rejection_decided_by', 'rejection_decided_at', 'rejection_decision_note',
+  'rejection_decided_by', 'rejection_decided_at', 'rejection_decision_note', 'submitted_name',
 ].join(', ');
 
 // SQLite cannot change a CHECK rule in place, so when an older table does not allow every current stage I
@@ -75,6 +75,8 @@ function AddUpgradeColumns(db, tableName) {
   AddColumnIfMissing(db, tableName, 'rejection_decided_by', 'INTEGER REFERENCES users(id)');
   AddColumnIfMissing(db, tableName, 'rejection_decided_at', 'TEXT');
   AddColumnIfMissing(db, tableName, 'rejection_decision_note', 'TEXT');
+  // The candidate's name as it was when they applied, so a later rename does not change past applications.
+  AddColumnIfMissing(db, tableName, 'submitted_name', 'TEXT');
 }
 
 // I keep candidate identity and application status separate from the anonymous assessment profile.
@@ -83,6 +85,8 @@ function CreateApplicationStore(db) {
   db.exec('CREATE INDEX IF NOT EXISTS idx_vacancy_applications_candidate ON vacancy_applications(candidate_id, submitted_at DESC);');
   AddUpgradeColumns(db, 'vacancy_applications');
   UpgradeApplicationStatusRule(db);
+  // Names could not be changed before this column existed, so the account name is the name they applied with.
+  db.exec('UPDATE vacancy_applications SET submitted_name = (SELECT u.display_name FROM users u WHERE u.id = vacancy_applications.candidate_id) WHERE submitted_name IS NULL;');
 
   db.exec(
     'CREATE TABLE IF NOT EXISTS application_ai_jobs (' +
@@ -124,8 +128,8 @@ function CreateApplicationStore(db) {
 
   const statements = {
     insert: db.prepare(
-      'INSERT INTO vacancy_applications (request_id, candidate_id, cv_original_name, cv_storage_path, cv_mime_type, cv_text, assessment_status, assessment_error)' +
-      ' VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+      'INSERT INTO vacancy_applications (request_id, candidate_id, cv_original_name, cv_storage_path, cv_mime_type, cv_text, assessment_status, assessment_error, submitted_name)' +
+      ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT display_name FROM users WHERE id = ?))'
     ),
     insertJob: db.prepare("INSERT INTO application_ai_jobs (application_id, status) VALUES (?, 'QUEUED')"),
     listForCandidate: db.prepare(
@@ -180,7 +184,7 @@ function CreateApplicationStore(db) {
       "UPDATE vacancy_applications SET status = ?, shortlisted_by = ?, shortlisted_at = datetime('now')" +
       " WHERE id = ? AND status = ? AND assessment_status = 'ASSESSED' AND cv_retention_deleted_at IS NULL"
     ),
-    findContact: db.prepare('SELECT u.display_name AS name, u.email AS email FROM vacancy_applications a JOIN users u ON u.id = a.candidate_id WHERE a.id = ?'),
+    findContact: db.prepare('SELECT COALESCE(a.submitted_name, u.display_name) AS name, u.email AS email FROM vacancy_applications a JOIN users u ON u.id = a.candidate_id WHERE a.id = ?'),
     auditIdentity: db.prepare('INSERT INTO application_identity_access_audit (application_id, actor_id, access_reason) VALUES (?, ?, ?)'),
   };
 
@@ -191,7 +195,8 @@ function CreateApplicationStore(db) {
         const assessmentStatus = application.assessmentStatus || 'PENDING';
         const result = statements.insert.run(
           application.requestId, application.candidateId, application.originalName, application.storagePath,
-          application.mimeType, application.extractedText || '', assessmentStatus, application.assessmentError || null
+          application.mimeType, application.extractedText || '', assessmentStatus, application.assessmentError || null,
+          application.candidateId
         );
         const id = Number(result.lastInsertRowid);
         if (assessmentStatus === 'PENDING') statements.insertJob.run(id);

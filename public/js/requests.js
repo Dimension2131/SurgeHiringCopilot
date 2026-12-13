@@ -108,7 +108,8 @@
     try {
       const result = await action();
       if (result.status === 200) {
-        statusElement.textContent = successMessage;
+        statusElement.textContent = '';
+        Surge.ShowSuccessNotice(successMessage);
         return true;
       }
       Surge.ShowText(errorElement, (result.data && result.data.error) || failureMessage);
@@ -986,6 +987,7 @@
         ? await Surge.SendJson('PATCH', '/api/requests/' + editingId, payload)
         : await Surge.SendJson('POST', '/api/requests', payload);
       if (result.status === 200 || result.status === 201) {
+        Surge.ShowSuccessNotice(editingId ? 'Job requisition saved.' : 'Job requisition created.');
         window.location.hash = '#' + (editingId || result.data.id);
       } else if (result.data && result.data.fields) {
         ShowFieldErrors(result.data.fields, (name) => name, 'form-error', result.data.error);
@@ -1002,12 +1004,14 @@
   // I send a note-carrying action (send back, proceed or withdraw) for the open requisition. On success I
   // reload the detail page to show the new status and history; otherwise the server's message appears under
   // the note or at the bottom of the form. If someone else acted first, the server's message explains.
+  const NoteActionNotices = { 'send-back': 'Sent back.', proceed: 'Moved on.', withdraw: 'Job requisition withdrawn.' };
   async function SendNoteAction(action, noteId, errorId) {
     ClearFormErrors([noteId], errorId);
     const result = await Surge.PostJson('/api/requests/' + openRequest.request.id + '/' + action, {
       comment: document.getElementById(noteId).value,
     });
     if (result.status === 200) {
+      Surge.ShowSuccessNotice(NoteActionNotices[action] || 'Done.');
       await ShowDetail(openRequest.request.id);
     } else if (result.data && result.data.fields) {
       ShowFieldErrors(result.data.fields, () => noteId, errorId, result.data.error);

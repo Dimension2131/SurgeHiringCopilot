@@ -80,9 +80,40 @@ function EscapeHtml(value) {
   return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('\"', '&quot;').replaceAll("'", '&#39;');
 }
 
-// I build the router that holds the account routes (sign in, who am I, sign out, change password and sign
-// up), all under /api/auth. Keeping them together in one router means the server file only has to mount it once.
-function CreateAuthRouter({ accounts, config, logger, emailService, profileService }) {
+// I send a service answer without the internal fields.
+function SendAccountResult(res, result) {
+  const { ok, status, ...payload } = result;
+  return res.status(status).json(payload);
+}
+
+// I add the routes for a candidate changing their name or email. The service decides who may; wrong passwords
+// count against the same limit as wrong sign-ins.
+function AddCandidateAccountRoutes(router, { candidateAccountService, loginLimiter }) {
+  // Asking for an email change sends mail, so it has the same hourly limit as a password reset request.
+  const emailChangeLimiter = CreateRateLimiter({ windowMs: 60 * 60 * 1000, limit: 5, message: 'Too many email change requests. Please try again later.' });
+  const confirmLimiter = CreateRateLimiter({ windowMs: 15 * 60 * 1000, limit: 10, message: 'Too many attempts. Please wait before trying again.' });
+
+  router.get('/account-changes', RequireSignedInApi, (req, res) => res.json({ pendingEmail: candidateAccountService.FindPendingEmail(req.currentUser) }));
+
+  router.post('/change-name', RequireSignedInApi, loginLimiter, async (req, res) =>
+    SendAccountResult(res, await candidateAccountService.ChangeName(req.currentUser, req.body || {})));
+
+  router.post('/change-email', RequireSignedInApi, emailChangeLimiter, loginLimiter, async (req, res) =>
+    SendAccountResult(res, await candidateAccountService.RequestEmailChange(req.currentUser, req.body || {})));
+
+  // This one works signed out, because the link may be opened on another device.
+  router.post('/confirm-email-change', confirmLimiter, async (req, res) => {
+    const result = await candidateAccountService.ConfirmEmailChange((req.body || {}).token);
+    if (!result.ok) return res.status(result.status).json({ error: result.error });
+    // Other sessions are now signed out. I keep this one only if it belongs to the same person.
+    if (req.currentUser && req.currentUser.id === result.userId) req.session.user.authVersion = result.authVersion;
+    return res.json({ ok: true });
+  });
+}
+
+// I build the router that holds the account routes (sign in, who am I, sign out, change password, sign up and
+// a candidate's name and email changes), all under /api/auth. Keeping them together in one router means the server file only has to mount it once.
+function CreateAuthRouter({ accounts, config, logger, emailService, profileService, candidateAccountService }) {
   const router = express.Router();
   const mailer = emailService || { Send: async () => ({ sent: false }) };
 
@@ -223,6 +254,8 @@ function CreateAuthRouter({ accounts, config, logger, emailService, profileServi
     }
     return res.json({ ok: true, message: 'Your email is already verified.' });
   });
+
+  if (candidateAccountService) AddCandidateAccountRoutes(router, { candidateAccountService, loginLimiter });
 
   return router;
 }
