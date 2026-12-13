@@ -742,3 +742,162 @@ input[type="checkbox"], input[type="radio"] { min-height: 1.1rem; }
 .switch .switch-input:focus-visible + .switch-track { box-shadow: var(--ring); }
 .switch .switch-input:disabled + .switch-track { opacity: 0.5; }
 @media (pointer: coarse) { .switch { padding: 0.8rem 0; } }
+
+/* ---------- Screening and Interviews: cards, filter bar and card buttons ----------
+   These classes belong to the Screening and Interviews pages only. The older .screening-row class is still used by
+   Rejections, Outcomes and Final decisions, so I left it alone and gave these two pages their own card classes. */
+.screening-page .lead, .interviews-page .lead { max-width: 46rem; font-size: var(--text-base); }
+.section-title { margin: 2rem 0 0.75rem; font-size: var(--text-lg); }
+
+/* One size for every button that sits inside a card, so primary, secondary and destructive buttons line up. */
+:is(.app-card, .iv-card, .booking-row, .manager-alert, .filter-bar) :is(.primary, .ghost, .tertiary).small { width: auto; height: 2.25rem; min-height: 2.25rem; margin: 0; padding: 0 0.9rem; font-size: var(--text-sm); white-space: nowrap; }
+@media (pointer: coarse) { :is(.app-card, .iv-card, .booking-row, .manager-alert, .filter-bar) :is(.primary, .ghost, .tertiary).small { height: 2.75rem; min-height: 2.75rem; } }
+
+/* Filter bar: vacancy and search on one line, status chips underneath. */
+.filter-bar { display: grid; grid-template-columns: minmax(14rem, 1.6fr) minmax(10rem, 1fr); gap: 0.9rem 1rem; align-items: end; margin: 1.25rem 0 1rem; padding: 1rem 1.25rem; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.filter-field label { margin-bottom: 0.3rem; }
+.filter-bar #screening-vacancy { max-width: 100%; margin: 0; }
+.filter-chip-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding-top: 0.9rem; border-top: 1px solid var(--line-soft); }
+.filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.filter-chip { display: inline-flex; align-items: center; gap: 0.45rem; height: 2.25rem; padding: 0 0.85rem; font-size: var(--text-sm); font-weight: 600; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 999px; }
+.filter-chip:hover:not(:disabled) { border-color: var(--ink); }
+.filter-chip:focus-visible { outline: none; box-shadow: var(--ring); }
+.filter-chip[aria-pressed="true"] { color: var(--red-dark); background: var(--red-wash); border-color: var(--red); }
+.filter-chip-count { min-width: 1.25rem; padding: 0 0.35rem; font-size: var(--text-xs); font-weight: 700; line-height: 1.25rem; text-align: center; color: var(--muted); background: var(--wash); border-radius: 999px; font-variant-numeric: tabular-nums; }
+.filter-chip[aria-pressed="true"] .filter-chip-count { color: var(--red-dark); background: #ffffff; }
+.filter-chip-divider { width: 1px; height: 1.5rem; background: var(--line); }
+.filter-summary { margin: 0 0 0 auto; font-size: var(--text-sm); color: var(--muted); }
+@media (pointer: coarse) { .filter-chip { height: 2.75rem; } }
+@media (max-width: 40rem) { .filter-bar { grid-template-columns: minmax(0, 1fr); padding: 1rem; } .filter-summary { margin-left: 0; width: 100%; } .filter-chip-divider { display: none; } }
+
+#screening-notice { margin: 0 0 1rem; padding: 0.65rem 0.9rem; color: #7a4f06; background: #fbf1dc; border: 1px solid #efdcae; border-radius: var(--radius); }
+.loading-message { margin: 0.75rem 0; }
+.manager-alert { display: grid; gap: 0.6rem; margin: 0 0 1rem; padding: 0.9rem 1.1rem; background: var(--error-wash); border: 1px solid #f0c9cd; border-radius: var(--radius-lg); }
+.manager-alert > p { margin: 0; padding: 0; background: transparent; border: 0; }
+.manager-alert-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.manager-alert-controls select, .manager-alert-controls .select-menu-trigger { width: auto; min-width: 14rem; }
+.screening-tie-hint { margin: 0 0 0.75rem; }
+
+/* Application cards: rank, name, chips and scores on one row, with the buttons you need on the right. */
+.app-list { display: grid; gap: 0.75rem; }
+.app-card { background: var(--paper); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+.app-card.is-shortlisted { border-left-color: #2f8f55; }
+.app-card.is-pending { border-left-color: #c58a12; }
+.app-card.is-closed { background: #f8f9fb; }
+.app-card.is-closed .rank-tile { color: var(--muted); background: var(--line-soft); }
+.app-card-main { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.75rem 1.25rem; align-items: center; padding: 1rem 1.25rem; }
+.rank-tile { display: grid; place-items: center; align-content: center; width: 3.5rem; height: 3.5rem; color: var(--red-dark); background: var(--red-wash); border-radius: var(--radius); }
+.rank-caption { font-size: 0.625rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1; }
+.rank-number { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.app-card-body { min-width: 0; }
+.app-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; }
+.app-card-name { margin: 0; font-size: var(--text-lg); line-height: 1.3; }
+.score-row { display: flex; flex-wrap: wrap; gap: 0.5rem 1.75rem; margin-top: 0.7rem; }
+.score-item { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem 0.75rem; width: 12rem; max-width: 100%; align-items: baseline; }
+.score-name { font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.02em; color: var(--muted); }
+.score-value { font-size: var(--text-sm); font-weight: 700; font-variant-numeric: tabular-nums; }
+.score-meter { grid-column: 1 / -1; width: 100%; height: 0.4rem; border: 0; border-radius: 999px; background: var(--line-soft); appearance: none; overflow: hidden; }
+.score-meter::-webkit-progress-bar { background: var(--line-soft); border-radius: 999px; }
+.score-meter::-webkit-progress-value { background: var(--slate-dark); border-radius: 999px; }
+.score-meter::-moz-progress-bar { background: var(--slate-dark); border-radius: 999px; }
+.score-meter.is-must-have::-webkit-progress-value { background: var(--red); }
+.score-meter.is-must-have::-moz-progress-bar { background: var(--red); }
+.skill-summary { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.7rem; }
+.app-card-note { margin: 0.6rem 0 0; font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
+.app-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+.app-card-message { margin: 0; padding: 0.5rem 1.25rem 0.75rem; }
+.app-card-message:empty { display: none; }
+.app-card-panel { padding: 1rem 1.25rem 1.1rem; background: #f8f9fb; border-top: 1px solid var(--line-soft); }
+.panel-fields { display: grid; gap: 0.6rem; max-width: 34rem; }
+.panel-fields label { margin: 0; }
+.panel-fields p { margin: 0; }
+.panel-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.app-card-panel .screening-contact { background: var(--paper); }
+.app-card-details { max-width: none; margin: 0; border-top: 1px solid var(--line-soft); }
+.app-card-details > summary { display: flex; align-items: center; gap: 0.6rem; margin: 0; padding: 0.7rem 1.25rem; font-size: var(--text-sm); font-weight: 600; color: var(--muted); list-style: none; cursor: pointer; }
+.app-card-details > summary::-webkit-details-marker { display: none; }
+.app-card-details > summary::before { content: ""; flex: none; width: 0.45rem; height: 0.45rem; margin-top: -0.2rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform 120ms ease; }
+.app-card-details[open] > summary { color: var(--ink); }
+.app-card-details[open] > summary::before { margin-top: -0.1rem; transform: rotate(45deg); }
+.app-card-details > summary:hover { color: var(--ink); }
+.app-card-details > summary:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
+.evidence-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1.5rem 2rem; padding: 0.25rem 1.25rem 1.25rem; }
+.evidence-column h4 { margin: 0 0 0.6rem; font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.evidence-column h5 { margin: 1rem 0 0.35rem; font-family: var(--font-display); font-size: var(--text-sm); font-weight: 700; }
+.evidence-column h5:first-of-type { margin-top: 0; }
+.skill-list, .app-card .screening-profile-list { display: grid; gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
+.skill-item { display: grid; gap: 0.3rem; padding: 0.7rem 0.85rem; background: #f8f9fb; border: 1px solid var(--line-soft); border-radius: var(--radius); }
+.skill-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.75rem; }
+.skill-name { font-size: var(--text-sm); }
+.skill-meta { margin: 0; font-size: var(--text-xs); color: var(--muted); }
+.skill-item .screening-quote { margin: 0; font-size: var(--text-sm); }
+.skill-item p.hint { margin: 0; }
+.app-card .screening-profile-list li { padding: 0.5rem 0; border-bottom: 1px solid var(--line-soft); font-size: var(--text-sm); }
+.app-card .screening-profile-list li:last-child { border-bottom: 0; }
+.app-card .screening-profile-list li > span { font-weight: 600; }
+.empty-results { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 0; padding: 1.5rem; background: var(--paper); border: 1px dashed var(--field-line); border-radius: var(--radius-lg); }
+.empty-results p { margin: 0; }
+@media (max-width: 52rem) {
+  .app-card-main { grid-template-columns: auto minmax(0, 1fr); }
+  .app-card-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  .evidence-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 30rem) { .rank-tile { width: 3rem; height: 3rem; } .app-card-main { padding: 0.9rem 1rem; } .score-item { width: 100%; } }
+
+/* Manual-review group on the Screening page: each CV is its own small card with an amber edge. */
+.screening-page #screening-manual { margin-top: 2rem; }
+.screening-page #screening-manual h2:focus { outline: none; }
+.screening-page .screening-manual-list { display: grid; gap: 0.5rem; margin: 0.75rem 0 0; }
+.screening-page .screening-manual-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.75rem; padding: 0.75rem 1rem; background: var(--paper); border: 1px solid var(--line); border-left: 4px solid #c58a12; border-radius: var(--radius); }
+
+/* Interview cards: the same card look as the screening list, with date and time side by side. */
+.interviews-page #bookable-list, .interviews-page #bookings-list, .interviews-page #mine-list, .interviews-page #score-list, .interviews-page #messages-list { display: grid; gap: 0.75rem; }
+.interviews-page #bookable-list { grid-template-columns: repeat(auto-fill, minmax(min(23rem, 100%), 1fr)); align-items: start; }
+.interviews-page #bookable-list > p, .interviews-page #bookings-list > p, .interviews-page #mine-list > p, .interviews-page #score-list > p, .interviews-page #messages-list > p { grid-column: 1 / -1; margin: 0; }
+.iv-card { display: grid; gap: 0.85rem; min-width: 0; padding: 1.1rem 1.25rem; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+.iv-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
+.iv-card-title { margin: 0; font-family: var(--font-display); font-size: var(--text-base); font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.iv-card > p { margin: 0; }
+.iv-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.iv-field { display: block; margin: 0; font-size: var(--text-sm); font-weight: 600; }
+.iv-field > input, .iv-field > select, .iv-field > textarea { display: block; margin-top: 0.3rem; font-weight: 400; }
+.iv-card textarea { min-height: 5.5rem; }
+.iv-card-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.iv-answer { display: grid; gap: 0.5rem; }
+.iv-answer:empty { display: none; }
+.iv-answer p { margin: 0; }
+.iv-suggestion { display: grid; gap: 0.6rem; padding: 0.85rem 1rem; background: var(--red-wash); border: 1px solid #f0c9cd; border-radius: var(--radius); }
+.iv-suggestion p { margin: 0; font-weight: 600; }
+.iv-suggestion .primary.small { justify-self: start; }
+.badge-neutral { background: #eef0f3; color: #3a414b; border-color: #dde1e6; }
+.badge-booking { text-transform: capitalize; }
+.badge-booking-pending { background: #fbf1dc; color: #7a4f06; border-color: #efdcae; }
+.badge-booking-accepted { background: #e5f2ea; color: #1d6139; border-color: #c4e0cf; }
+.badge-booking-declined { background: #fbeaec; color: #8a1419; border-color: #f0c9cd; }
+.badge-booking-cancelled { background: #eef0f3; color: #3a414b; border-color: #dde1e6; }
+.booking-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; padding: 0.9rem 1.25rem; background: var(--paper); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+.booking-row.is-pending { border-left-color: #c58a12; }
+.booking-row.is-accepted { border-left-color: #2f8f55; }
+.booking-info { flex: 1 1 20rem; min-width: 0; }
+.booking-title { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.booking-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; margin-top: 0.4rem; font-size: var(--text-sm); color: var(--muted); }
+.booking-info > p.hint { margin: 0.4rem 0 0; }
+.booking-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-left: auto; }
+.booking-extra { flex: 1 1 100%; display: grid; gap: 0.5rem; max-width: 34rem; }
+.booking-extra:empty { display: none; }
+.booking-extra p { margin: 0; }
+@media (max-width: 40rem) { .iv-fields { grid-template-columns: minmax(0, 1fr); } .booking-actions { margin-left: 0; } }
+.iv-card > :is(.primary, .ghost).small { justify-self: start; }
+.app-card-panel .screening-contact { display: grid; justify-items: start; gap: 0.4rem; padding: 0.85rem 1rem; }
+.app-card-panel .screening-contact p { margin: 0; }
+.evidence-column > div + div { margin-top: 1rem; }
+.evidence-column h5, .evidence-column h5:first-of-type { margin: 0 0 0.35rem; }
+@media (max-width: 40rem) {
+  .filter-chips { flex-wrap: nowrap; width: 100%; padding-bottom: 0.25rem; overflow-x: auto; scrollbar-width: thin; }
+  .filter-chips .filter-chip { flex: none; }
+}
+.interviews-page #bookable-list { align-items: stretch; }
+.iv-card { align-content: start; }
+.iv-suggestion { background: #f8f9fb; border-color: var(--line); border-left: 3px solid var(--red); }
+.interviews-page #mine-list, .interviews-page #score-list { margin-top: 0.75rem; }
+.iv-field .select-menu-trigger, .iv-field > select { max-width: 14rem; }

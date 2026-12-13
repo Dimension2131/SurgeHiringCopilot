@@ -1,8 +1,9 @@
 'use strict';
 
-// I show HR the ranked, anonymised applications for one open vacancy. Everything from the server goes onto the
-// page as text, never as HTML. HR can shortlist an application here and, once it is shortlisted, ask to see the
-// candidate's contact details by picking a reason. The details are shown in the row and never kept anywhere else.
+// I show HR the ranked, anonymised applications for one open vacancy as cards. Everything from the server goes onto
+// the page as text, never as HTML. The buttons HR needs (Shortlist, View contact, Recommend reject) sit on the card
+// itself, and a filter bar above the list narrows it by status, ties or application number. Filtering only hides
+// cards in the browser: the order always comes from the server, which ranks with RankApplications.
 (function InitialiseScreeningPage() {
   const ProfileSectionTitles = [
     { key: 'qualifications', title: 'Qualifications' },
@@ -11,20 +12,55 @@
     { key: 'otherSkills', title: 'Other skills' },
   ];
   const JudgementLabels = { MET: 'Met', PARTIAL: 'Partly met', NOT_FOUND: 'No evidence' };
+  const JudgementOrder = ['MET', 'PARTIAL', 'NOT_FOUND'];
   const CategoryLabels = { MUST_HAVE: 'Must-have', NICE_TO_HAVE: 'Nice-to-have' };
+  const ApplicationStages = Object.freeze({
+    RECEIVED: 'RECEIVED',
+    SHORTLISTED: 'SHORTLISTED',
+    REJECTION_RECOMMENDED: 'REJECTION_RECOMMENDED',
+    NOT_SELECTED: 'NOT_SELECTED',
+    HIRED: 'HIRED',
+  });
+  // I list the status chips in the filter bar. "stages: null" means every stage.
+  const AllStagesFilterKey = 'ALL';
+  const StageFilters = Object.freeze([
+    { key: AllStagesFilterKey, label: 'All', stages: null },
+    { key: 'TO_REVIEW', label: 'To review', stages: [ApplicationStages.RECEIVED] },
+    { key: 'SHORTLISTED', label: 'Shortlisted', stages: [ApplicationStages.SHORTLISTED] },
+    { key: 'REJECTION_PENDING', label: 'Rejection pending', stages: [ApplicationStages.REJECTION_RECOMMENDED] },
+    { key: 'DECIDED', label: 'Decided', stages: [ApplicationStages.NOT_SELECTED, ApplicationStages.HIRED] },
+  ]);
+  const RejectionActions = Object.freeze({ RECOMMEND: 'recommend', WITHDRAW: 'withdraw' });
+  const PanelNames = Object.freeze({ REVEAL: 'reveal', REJECT: 'reject' });
   const PercentRoundingFactor = 10; // I round to one decimal place.
   const OtherReasonMaximumCharacters = 300; // The server enforces the same limit.
+  const PercentMaximum = 100;
 
   const picker = document.getElementById('screening-vacancy');
+  const searchBox = document.getElementById('screening-search');
+  const filterBar = document.getElementById('screening-filters');
+  const filterChipArea = document.getElementById('screening-filter-chips');
+  const summaryLine = document.getElementById('screening-summary');
   const loading = document.getElementById('screening-loading');
   const errorBox = document.getElementById('screening-error');
   const notice = document.getElementById('screening-notice');
   const rankedSection = document.getElementById('screening-ranked');
   const manualSection = document.getElementById('screening-manual');
   const manualList = document.getElementById('screening-manual-list');
+  const manualHeading = document.getElementById('screening-manual-title');
   let latestRequestNumber = 0;
   let revealReasons = [];
   let canSendTestEmail = false;
+  let loadedApplications = [];
+  let manualReviewCount = 0;
+  let activeStageKey = AllStagesFilterKey;
+  let showTiedOnly = false;
+  let searchText = '';
+  let listElement = null;
+  const cardElements = new Map();
+  const stageChipButtons = new Map();
+  let tiedChipButton = null;
+  let manualChipButton = null;
   Surge.SetUpBackButtonProtection({ signedInPage: true });
 
   // I make a small element with plain text in it.
@@ -33,6 +69,14 @@
     if (className) element.className = className;
     element.textContent = text;
     return element;
+  }
+
+  // I make a button with a label, a style class and a click handler.
+  function MakeButton(label, className, onClick) {
+    const button = MakeTextElement('button', className, label);
+    button.type = 'button';
+    if (onClick) button.addEventListener('click', onClick);
+    return button;
   }
 
   // I turn a percentage into a short readable value, such as "87.5%".
@@ -53,10 +97,46 @@
     rankedSection.setAttribute('aria-busy', isLoading ? 'true' : 'false');
   }
 
+  // I show a short message inside one card (a success or an error) and tell assistive technology about it.
+  function ShowRowMessage(messageElement, message, isError) {
+    messageElement.textContent = message || '';
+    messageElement.className = (messageElement.dataset.baseClass ? messageElement.dataset.baseClass + ' ' : '') + (isError ? 'error' : 'hint');
+    messageElement.setAttribute('role', isError ? 'alert' : 'status');
+  }
+
+  // I build one score (name, value and a bar) so HR can compare candidates at a glance. The bar is a native
+  // progress element, so it needs no inline style and screen readers read the percentage.
+  function BuildScoreItem(name, value, isMustHave) {
+    const item = document.createElement('div');
+    item.className = 'score-item';
+    item.appendChild(MakeTextElement('span', 'score-name', name));
+    item.appendChild(MakeTextElement('span', 'score-value', FormatPercent(value)));
+    const meter = document.createElement('progress');
+    meter.className = isMustHave ? 'score-meter is-must-have' : 'score-meter';
+    meter.max = PercentMaximum;
+    meter.value = Math.min(PercentMaximum, Math.max(0, Number(value)));
+    meter.setAttribute('aria-label', name + ' ' + FormatPercent(value));
+    item.appendChild(meter);
+    return item;
+  }
+
+  // I count how many vacancy skills were met, partly met or not found, and show the counts as small chips.
+  function BuildSkillSummary(judgements) {
+    const summary = document.createElement('div');
+    summary.className = 'skill-summary';
+    JudgementOrder.forEach((judgementKey) => {
+      const count = judgements.filter((judgement) => judgement.judgement === judgementKey).length;
+      if (!count) return;
+      const chipClass = 'badge screening-' + judgementKey.toLowerCase().replace('_', '-');
+      summary.appendChild(MakeTextElement('span', chipClass, count + ' ' + JudgementLabels[judgementKey]));
+    });
+    return summary;
+  }
+
   // I list one profile section (for example Experience) with the CV quotation behind each item.
   function BuildProfileSection(section, items) {
     const wrapper = document.createElement('div');
-    wrapper.appendChild(MakeTextElement('h4', '', section.title));
+    wrapper.appendChild(MakeTextElement('h5', '', section.title));
     if (!items.length) {
       wrapper.appendChild(MakeTextElement('p', 'hint', 'Nothing listed.'));
       return wrapper;
@@ -77,25 +157,22 @@
   // I show each vacancy skill with its judgement and the CV quotation, or the agreed no-evidence sentence.
   function BuildJudgementList(judgements) {
     const list = document.createElement('ul');
-    list.className = 'screening-judgement-list';
+    list.className = 'skill-list';
     judgements.forEach((judgement) => {
       const entry = document.createElement('li');
+      entry.className = 'skill-item';
+      const head = document.createElement('div');
+      head.className = 'skill-head';
+      head.appendChild(MakeTextElement('strong', 'skill-name', judgement.skillName));
+      head.appendChild(MakeTextElement('span', 'badge screening-' + judgement.judgement.toLowerCase().replace('_', '-'), JudgementLabels[judgement.judgement] || judgement.judgement));
+      entry.appendChild(head);
       const categoryText = judgement.category ? CategoryLabels[judgement.category] + ', weight ' + judgement.weight : '';
-      entry.appendChild(MakeTextElement('strong', '', judgement.skillName));
-      entry.appendChild(MakeTextElement('span', 'badge screening-' + judgement.judgement.toLowerCase().replace('_', '-'), JudgementLabels[judgement.judgement] || judgement.judgement));
-      if (categoryText) entry.appendChild(MakeTextElement('span', 'hint', categoryText));
+      if (categoryText) entry.appendChild(MakeTextElement('p', 'skill-meta', categoryText));
       const evidence = judgement.judgement === 'NOT_FOUND' ? judgement.explanation : judgement.evidenceQuote;
       entry.appendChild(MakeTextElement(judgement.judgement === 'NOT_FOUND' ? 'p' : 'blockquote', judgement.judgement === 'NOT_FOUND' ? 'hint' : 'screening-quote', evidence));
       list.appendChild(entry);
     });
     return list;
-  }
-
-  // I show a short message inside one row (a success or an error) and tell assistive technology about it.
-  function ShowRowMessage(messageElement, message, isError) {
-    messageElement.textContent = message || '';
-    messageElement.className = isError ? 'error' : 'hint';
-    messageElement.setAttribute('role', isError ? 'alert' : 'status');
   }
 
   // I build the box that shows a revealed name and email, with a button that clears it again.
@@ -106,20 +183,15 @@
     box.appendChild(MakeTextElement('p', '', 'Name: ' + contact.name));
     box.appendChild(MakeTextElement('p', '', 'Email: ' + (contact.email || 'No email on file')));
     if (contact.phoneFromCv) box.appendChild(MakeTextElement('p', '', 'Phone (found in CV, unverified): ' + contact.phoneFromCv));
-    const hideButton = MakeTextElement('button', 'ghost', 'Hide contact details');
-    hideButton.type = 'button';
-    hideButton.addEventListener('click', onHide);
-    box.appendChild(hideButton);
+    box.appendChild(MakeButton('Hide contact details', 'ghost small', onHide));
     return box;
   }
 
   // I build the test email button and show the Ethereal preview link it returns.
   function BuildTestEmailControl(application) {
     const wrapper = document.createElement('div');
-    const button = MakeTextElement('button', 'ghost', 'Send test email');
-    button.type = 'button';
     const message = document.createElement('p');
-    button.addEventListener('click', () => Surge.RunWithButtonDisabled(button, async () => {
+    const button = MakeButton('Send test email', 'ghost small', () => Surge.RunWithButtonDisabled(button, async () => {
       const result = await Surge.PostJson('/api/screening/applications/' + application.applicationId + '/test-email', {});
       if (result.status !== 200 || !result.data || !result.data.previewUrl) {
         ShowRowMessage(message, (result.data && result.data.error) || 'I could not send the test email.', true);
@@ -135,13 +207,16 @@
     return wrapper;
   }
 
-  // I warn HR about vacancies whose hiring manager cannot act, and offer a replacement.
+  // I warn HR about vacancies whose hiring manager cannot act, and offer a replacement. The warning sits above the filter bar.
   async function ShowUnavailableManagers() {
     const result = await Surge.GetJson('/api/screening/unavailable-managers');
     if (result.status !== 200 || !result.data) return;
     result.data.vacancies.forEach((vacancy) => {
       const box = document.createElement('div');
+      box.className = 'manager-alert';
       box.appendChild(MakeTextElement('p', 'error', vacancy.jobTitle + ': hiring manager ' + vacancy.managerName + ' is unavailable, so rejections cannot be approved.'));
+      const controls = document.createElement('div');
+      controls.className = 'manager-alert-controls';
       const select = document.createElement('select');
       select.setAttribute('aria-label', 'Replacement hiring manager for ' + vacancy.jobTitle);
       vacancy.replacements.forEach((person) => {
@@ -149,23 +224,22 @@
         option.value = String(person.id);
         select.appendChild(option);
       });
-      const button = MakeTextElement('button', '', 'Reassign');
-      button.type = 'button';
-      button.addEventListener('click', () => Surge.RunWithButtonDisabled(button, async () => {
+      const button = MakeButton('Reassign', 'primary small', () => Surge.RunWithButtonDisabled(button, async () => {
         const saved = await Surge.PostJson('/api/screening/vacancies/' + vacancy.vacancyId + '/hiring-manager', { managerId: Number(select.value) });
         if (saved.status === 200) { box.remove(); Surge.ShowSuccessNotice('Hiring manager reassigned.'); }
         else box.appendChild(MakeTextElement('p', 'error', (saved.data && saved.data.error) || 'I could not reassign.'));
       }));
-      box.append(select, button);
-      errorBox.before(box);
+      controls.append(select, button);
+      box.appendChild(controls);
+      filterBar.before(box);
     });
   }
 
   // I build the reveal form for a shortlisted application: a reason list, a text box that only shows for "Other",
   // and a button. The server checks the reason again and writes the audit row before it sends anything back.
-  function BuildRevealForm(application) {
+  function BuildRevealPanel(application) {
     const form = document.createElement('div');
-    form.className = 'screening-reveal';
+    form.className = 'panel-fields screening-reveal';
     const selectId = 'reveal-reason-' + application.applicationId;
     const textId = 'reveal-text-' + application.applicationId;
     const reasonLabel = MakeTextElement('label', '', 'Reason for viewing contact details');
@@ -188,16 +262,9 @@
     textWrapper.hidden = true;
     textWrapper.appendChild(textLabel);
     textWrapper.appendChild(textInput);
-    const showButton = MakeTextElement('button', '', 'Show contact details');
-    showButton.type = 'button';
     const message = document.createElement('p');
     const resultSlot = document.createElement('div');
-
-    reasonSelect.addEventListener('change', () => {
-      const chosen = revealReasons.find((reason) => reason.code === reasonSelect.value);
-      textWrapper.hidden = !(chosen && chosen.needsText);
-    });
-    showButton.addEventListener('click', () => Surge.RunWithButtonDisabled(showButton, async () => {
+    const showButton = MakeButton('Show contact details', 'primary small', () => Surge.RunWithButtonDisabled(showButton, async () => {
       ShowRowMessage(message, '', false);
       const result = await Surge.PostJson('/api/screening/applications/' + application.applicationId + '/reveal-contact', {
         reasonCode: reasonSelect.value, otherReasonText: textInput.value,
@@ -210,115 +277,324 @@
       if (canSendTestEmail && result.data.contact.email) contactBox.appendChild(BuildTestEmailControl(application));
       resultSlot.replaceChildren(contactBox);
     }));
-
-    [reasonLabel, reasonSelect, textWrapper, showButton, message, resultSlot].forEach((element) => form.appendChild(element));
+    reasonSelect.addEventListener('change', () => {
+      const chosen = revealReasons.find((reason) => reason.code === reasonSelect.value);
+      textWrapper.hidden = !(chosen && chosen.needsText);
+    });
+    const buttonRow = document.createElement('div');
+    buttonRow.className = 'panel-buttons';
+    buttonRow.appendChild(showButton);
+    [reasonLabel, reasonSelect, textWrapper, buttonRow, message, resultSlot].forEach((element) => form.appendChild(element));
     return form;
   }
 
-  // I build either the reason box with its Recommend reject button, or the button that withdraws a recommendation.
-  function BuildRejectionControl(application, action) {
-    const wrapper = document.createElement('div');
+  // I send a rejection recommendation or its withdrawal, then reload the list so the card shows its new stage.
+  async function SendRejectionAction(application, action, reasonText) {
+    const result = await Surge.PostJson('/api/rejections/' + action + '/' + application.applicationId, { reason: reasonText });
+    if (result.status !== 200) return { ok: false, error: (result.data && result.data.error) || 'I could not save that. Please try again.' };
+    Surge.ShowSuccessNotice(action === RejectionActions.RECOMMEND ? 'Rejection recommended.' : 'Recommendation withdrawn.');
+    await LoadApplications(picker.value, true);
+    return { ok: true };
+  }
+
+  // I build the reason box for "Recommend reject". The reason is required by the server, so I ask for it right here.
+  function BuildRejectionPanel(application, closePanel) {
+    const form = document.createElement('div');
+    form.className = 'panel-fields';
     const reasonInput = document.createElement('input');
-    if (action === 'recommend') {
-      reasonInput.type = 'text';
-      reasonInput.maxLength = OtherReasonMaximumCharacters;
-      reasonInput.id = 'rejection-reason-' + application.applicationId;
-      const label = MakeTextElement('label', '', 'Reason for recommending rejection (5 to 300 characters)');
-      label.htmlFor = reasonInput.id;
-      wrapper.append(label, reasonInput);
-    }
-    const button = MakeTextElement('button', 'ghost', action === 'recommend' ? 'Recommend reject' : 'Withdraw recommendation');
-    button.type = 'button';
+    reasonInput.type = 'text';
+    reasonInput.maxLength = OtherReasonMaximumCharacters;
+    reasonInput.id = 'rejection-reason-' + application.applicationId;
+    const label = MakeTextElement('label', '', 'Reason for recommending rejection (5 to 300 characters)');
+    label.htmlFor = reasonInput.id;
     const message = document.createElement('p');
-    button.addEventListener('click', () => Surge.RunWithButtonDisabled(button, async () => {
-      const result = await Surge.PostJson('/api/rejections/' + action + '/' + application.applicationId, { reason: reasonInput.value });
-      if (result.status !== 200) {
-        ShowRowMessage(message, (result.data && result.data.error) || 'I could not save that. Please try again.', true);
-        return;
-      }
-      Surge.ShowSuccessNotice(action === 'recommend' ? 'Rejection recommended.' : 'Recommendation withdrawn.');
-      await LoadApplications(picker.value);
-    }));
-    wrapper.append(button, message);
-    return wrapper;
-  }
-
-  // I build the action area of one row: a Shortlist button before the shortlist, the reveal form after it.
-  function BuildRowActions(application, onShortlisted) {
-    const actions = document.createElement('div');
-    actions.className = 'screening-actions';
-    if (application.stage === 'NOT_SELECTED' || application.stage === 'REJECTION_RECOMMENDED') {
-      const isPending = application.stage === 'REJECTION_RECOMMENDED';
-      actions.appendChild(MakeTextElement('p', 'hint', (isPending ? 'Rejection recommended: ' : 'Not selected: ') + application.rejectionReason));
-      if (isPending) actions.appendChild(BuildRejectionControl(application, 'withdraw'));
-      return actions;
-    }
-    if (application.isShortlisted) {
-      actions.appendChild(BuildRevealForm(application));
-      actions.appendChild(BuildRejectionControl(application, 'recommend'));
-      return actions;
-    }
-    const shortlistButton = MakeTextElement('button', '', 'Shortlist');
-    shortlistButton.type = 'button';
-    const message = document.createElement('p');
-    shortlistButton.addEventListener('click', () => Surge.RunWithButtonDisabled(shortlistButton, async () => {
+    const confirmButton = MakeButton('Confirm recommendation', 'primary small', () => Surge.RunWithButtonDisabled(confirmButton, async () => {
       ShowRowMessage(message, '', false);
-      const result = await Surge.PostJson('/api/screening/applications/' + application.applicationId + '/shortlist', {});
-      if (result.status !== 200 || !result.data || !result.data.ok) {
-        ShowRowMessage(message, (result.data && result.data.error) || 'I could not shortlist this application. Please try again.', true);
-        return;
-      }
-      Surge.ShowSuccessNotice('Application shortlisted.');
-      onShortlisted();
+      const outcome = await SendRejectionAction(application, RejectionActions.RECOMMEND, reasonInput.value);
+      if (!outcome.ok) ShowRowMessage(message, outcome.error, true);
     }));
-    actions.appendChild(shortlistButton);
-    actions.appendChild(message);
-    actions.appendChild(BuildRejectionControl(application, 'recommend'));
-    return actions;
+    const buttonRow = document.createElement('div');
+    buttonRow.className = 'panel-buttons';
+    buttonRow.append(confirmButton, MakeButton('Cancel', 'ghost small', closePanel));
+    form.append(label, reasonInput, buttonRow, message);
+    return form;
   }
 
-  // I build one expandable row. The summary is a native control, so the keyboard and screen readers work without extra code.
-  function BuildRankedRow(application) {
-    const row = document.createElement('details');
-    row.className = application.stage === 'NOT_SELECTED' ? 'screening-row screening-not-selected' : 'screening-row';
-    const summary = document.createElement('summary');
-    summary.appendChild(MakeTextElement('span', 'screening-rank', 'Rank ' + application.rank));
-    summary.appendChild(MakeTextElement('span', 'screening-label', application.label));
-    if (application.isTied) summary.appendChild(MakeTextElement('span', 'badge screening-tied', 'Tied'));
-    if (application.isShortlisted) summary.appendChild(MakeTextElement('span', 'badge screening-shortlisted', 'Shortlisted'));
-    summary.appendChild(MakeTextElement('span', 'screening-score', 'Must-have ' + FormatPercent(application.mustHaveCoverage) + ' · Overall ' + FormatPercent(application.overallScore)));
-    row.appendChild(summary);
-    row.appendChild(MakeTextElement('h3', '', 'Vacancy skills'));
-    row.appendChild(BuildJudgementList(application.judgements));
-    row.appendChild(MakeTextElement('h3', '', 'Anonymised profile'));
-    ProfileSectionTitles.forEach((section) => row.appendChild(BuildProfileSection(section, application.profile[section.key] || [])));
-    // After a shortlist I rebuild this one row in place, still open, so HR does not lose their place in the list.
-    row.appendChild(BuildRowActions(application, () => {
-      application.isShortlisted = true;
-      const updatedRow = BuildRankedRow(application);
-      updatedRow.open = true;
-      row.replaceWith(updatedRow);
-    }));
-    return row;
+  // I build the chips next to the application name: Tied, Shortlisted, Rejection recommended, Not selected or Hired.
+  function BuildStageChips(application) {
+    const chips = [];
+    if (application.isTied) chips.push(MakeTextElement('span', 'badge screening-tied', 'Tied'));
+    if (application.stage === ApplicationStages.SHORTLISTED || application.isShortlisted) chips.push(MakeTextElement('span', 'badge screening-shortlisted', 'Shortlisted'));
+    if (application.stage === ApplicationStages.REJECTION_RECOMMENDED) chips.push(MakeTextElement('span', 'badge badge-needs-info', 'Rejection recommended'));
+    if (application.stage === ApplicationStages.NOT_SELECTED) chips.push(MakeTextElement('span', 'badge badge-withdrawn', 'Not selected'));
+    if (application.stage === ApplicationStages.HIRED) chips.push(MakeTextElement('span', 'badge badge-filled', 'Hired'));
+    return chips;
   }
 
-  // I draw the ranked list, the manual-review group and the notices for one vacancy.
-  function ShowApplications(data) {
+  // I choose which edge colour and look a card gets from the application's stage.
+  function GetCardClassName(application) {
+    const classNames = ['app-card'];
+    if (application.stage === ApplicationStages.SHORTLISTED) classNames.push('is-shortlisted');
+    if (application.stage === ApplicationStages.REJECTION_RECOMMENDED) classNames.push('is-pending');
+    if (application.stage === ApplicationStages.NOT_SELECTED || application.stage === ApplicationStages.HIRED) classNames.push('is-closed');
+    return classNames.join(' ');
+  }
+
+  // I build the evidence area: vacancy skills on the left and the anonymised profile on the right.
+  function BuildEvidenceDetails(application, wasOpen) {
+    const details = document.createElement('details');
+    details.className = 'app-card-details';
+    details.open = Boolean(wasOpen);
+    details.appendChild(MakeTextElement('summary', '', 'Evidence and profile'));
+    const grid = document.createElement('div');
+    grid.className = 'evidence-grid';
+    const skillColumn = document.createElement('div');
+    skillColumn.className = 'evidence-column';
+    skillColumn.appendChild(MakeTextElement('h4', '', 'Vacancy skills'));
+    skillColumn.appendChild(BuildJudgementList(application.judgements));
+    const profileColumn = document.createElement('div');
+    profileColumn.className = 'evidence-column';
+    profileColumn.appendChild(MakeTextElement('h4', '', 'Anonymised profile'));
+    ProfileSectionTitles.forEach((section) => profileColumn.appendChild(BuildProfileSection(section, application.profile[section.key] || [])));
+    grid.append(skillColumn, profileColumn);
+    details.appendChild(grid);
+    return details;
+  }
+
+  // I build one card. The quick actions are on the card; the reason forms open underneath them, one at a time,
+  // and the long evidence stays folded away until HR asks for it.
+  function BuildApplicationCard(application, wasOpen) {
+    const card = document.createElement('article');
+    card.className = GetCardClassName(application);
+    card.setAttribute('aria-label', application.label + ', rank ' + application.rank);
+
+    const main = document.createElement('div');
+    main.className = 'app-card-main';
+    const rankTile = document.createElement('div');
+    rankTile.className = 'rank-tile';
+    rankTile.appendChild(MakeTextElement('span', 'rank-caption', 'Rank'));
+    rankTile.appendChild(MakeTextElement('span', 'rank-number', String(application.rank)));
+
+    const body = document.createElement('div');
+    body.className = 'app-card-body';
+    const title = document.createElement('div');
+    title.className = 'app-card-title';
+    title.appendChild(MakeTextElement('h3', 'app-card-name screening-label', application.label));
+    BuildStageChips(application).forEach((chip) => title.appendChild(chip));
+    const scores = document.createElement('div');
+    scores.className = 'score-row';
+    scores.appendChild(BuildScoreItem('Must-have', application.mustHaveCoverage, true));
+    scores.appendChild(BuildScoreItem('Overall', application.overallScore, false));
+    body.append(title, scores, BuildSkillSummary(application.judgements));
+    if (application.stage === ApplicationStages.REJECTION_RECOMMENDED || application.stage === ApplicationStages.NOT_SELECTED) {
+      const prefix = application.stage === ApplicationStages.REJECTION_RECOMMENDED ? 'Rejection recommended: ' : 'Not selected: ';
+      body.appendChild(MakeTextElement('p', 'app-card-note', prefix + application.rejectionReason));
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'app-card-actions';
+    const message = document.createElement('p');
+    message.className = 'app-card-message';
+    message.dataset.baseClass = 'app-card-message';
+    const panelSlot = document.createElement('div');
+    panelSlot.className = 'app-card-panel';
+    panelSlot.id = 'card-panel-' + application.applicationId;
+    panelSlot.hidden = true;
+    let openPanelName = '';
+    const triggerButtons = [];
+
+    // I close whichever form is open under this card.
+    function ClosePanel() {
+      panelSlot.replaceChildren();
+      panelSlot.hidden = true;
+      openPanelName = '';
+      triggerButtons.forEach((button) => button.setAttribute('aria-expanded', 'false'));
+    }
+
+    // I open one form under the card, or close it if it is already open, and move the keyboard into it.
+    function TogglePanel(panelName, triggerButton, BuildPanel) {
+      if (openPanelName === panelName) { ClosePanel(); triggerButton.focus(); return; }
+      ClosePanel();
+      ShowRowMessage(message, '', false);
+      openPanelName = panelName;
+      panelSlot.appendChild(BuildPanel());
+      panelSlot.hidden = false;
+      triggerButton.setAttribute('aria-expanded', 'true');
+      requestAnimationFrame(() => {
+        const firstControl = panelSlot.querySelector('.select-menu-trigger, input:not([hidden]), select');
+        if (firstControl) firstControl.focus();
+      });
+    }
+
+    // I add a button that opens one of the forms under this card.
+    function AddPanelTrigger(label, className, panelName, BuildPanel) {
+      const button = MakeButton(label, className, () => TogglePanel(panelName, button, BuildPanel));
+      button.setAttribute('aria-expanded', 'false');
+      button.setAttribute('aria-controls', panelSlot.id);
+      triggerButtons.push(button);
+      actions.appendChild(button);
+    }
+
+    if (application.stage === ApplicationStages.RECEIVED) {
+      const shortlistButton = MakeButton('Shortlist', 'primary small', () => Surge.RunWithButtonDisabled(shortlistButton, async () => {
+        ShowRowMessage(message, '', false);
+        const result = await Surge.PostJson('/api/screening/applications/' + application.applicationId + '/shortlist', {});
+        if (result.status !== 200 || !result.data || !result.data.ok) {
+          ShowRowMessage(message, (result.data && result.data.error) || 'I could not shortlist this application. Please try again.', true);
+          return;
+        }
+        Surge.ShowSuccessNotice('Application shortlisted.');
+        application.isShortlisted = true;
+        application.stage = ApplicationStages.SHORTLISTED;
+        RefreshApplicationCard(application);
+      }));
+      actions.appendChild(shortlistButton);
+      AddPanelTrigger('Recommend reject', 'ghost small danger', PanelNames.REJECT, () => BuildRejectionPanel(application, ClosePanel));
+    } else if (application.stage === ApplicationStages.SHORTLISTED) {
+      AddPanelTrigger('View contact', 'ghost small', PanelNames.REVEAL, () => BuildRevealPanel(application));
+      AddPanelTrigger('Recommend reject', 'ghost small danger', PanelNames.REJECT, () => BuildRejectionPanel(application, ClosePanel));
+    } else if (application.stage === ApplicationStages.REJECTION_RECOMMENDED) {
+      const withdrawButton = MakeButton('Withdraw recommendation', 'ghost small', () => Surge.RunWithButtonDisabled(withdrawButton, async () => {
+        const outcome = await SendRejectionAction(application, RejectionActions.WITHDRAW, '');
+        if (!outcome.ok) ShowRowMessage(message, outcome.error, true);
+      }));
+      actions.appendChild(withdrawButton);
+    }
+
+    main.append(rankTile, body, actions);
+    card.append(main, message, panelSlot, BuildEvidenceDetails(application, wasOpen));
+    return card;
+  }
+
+  // I say whether one application passes the status chip, the Ties only switch and the search box.
+  function MatchesFilters(application) {
+    const stageFilter = StageFilters.find((filter) => filter.key === activeStageKey);
+    if (stageFilter && stageFilter.stages && !stageFilter.stages.includes(application.stage)) return false;
+    if (showTiedOnly && !application.isTied) return false;
+    if (!searchText) return true;
+    if (/^#?\d+$/.test(searchText)) return String(application.applicationId) === searchText.replace('#', '');
+    return application.label.toLowerCase().includes(searchText);
+  }
+
+  // I update the counts on the chips, which chip is pressed, and the "Showing x of y" line.
+  function UpdateFilterBar(shownCount) {
+    StageFilters.forEach((filter) => {
+      const entry = stageChipButtons.get(filter.key);
+      const count = loadedApplications.filter((application) => !filter.stages || filter.stages.includes(application.stage)).length;
+      entry.count.textContent = String(count);
+      entry.button.setAttribute('aria-pressed', filter.key === activeStageKey ? 'true' : 'false');
+    });
+    tiedChipButton.button.setAttribute('aria-pressed', showTiedOnly ? 'true' : 'false');
+    tiedChipButton.count.textContent = String(loadedApplications.filter((application) => application.isTied).length);
+    manualChipButton.count.textContent = String(manualReviewCount);
+    manualChipButton.button.hidden = !manualReviewCount;
+    summaryLine.textContent = loadedApplications.length ? 'Showing ' + shownCount + ' of ' + loadedApplications.length + ' applications' : '';
+  }
+
+  // I put every filter back to its starting point.
+  function ResetFilters() {
+    activeStageKey = AllStagesFilterKey;
+    showTiedOnly = false;
+    searchText = '';
+    searchBox.value = '';
+  }
+
+  // I draw the cards that pass the filters, or an explanation when none do.
+  function DrawApplicationList() {
+    rankedSection.replaceChildren();
+    cardElements.clear();
+    if (!loadedApplications.length) {
+      rankedSection.appendChild(MakeTextElement('p', 'hint', 'No scored applications yet for this vacancy.'));
+      UpdateFilterBar(0);
+      return;
+    }
+    rankedSection.appendChild(MakeTextElement('p', 'hint screening-tie-hint', 'Tied applications share a rank. Their order on screen means nothing.'));
+    const matches = loadedApplications.filter(MatchesFilters);
+    if (!matches.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-results';
+      empty.appendChild(MakeTextElement('p', '', 'No applications match these filters.'));
+      empty.appendChild(MakeButton('Clear filters', 'ghost small', () => { ResetFilters(); DrawApplicationList(); }));
+      rankedSection.appendChild(empty);
+      UpdateFilterBar(0);
+      return;
+    }
+    listElement = document.createElement('div');
+    listElement.className = 'app-list';
+    matches.forEach((application) => {
+      const card = BuildApplicationCard(application, false);
+      cardElements.set(application.applicationId, card);
+      listElement.appendChild(card);
+    });
+    rankedSection.appendChild(listElement);
+    UpdateFilterBar(matches.length);
+  }
+
+  // I rebuild one card in place after a change, so HR keeps their place in the list. If the card no longer passes
+  // the filters (for example it was shortlisted while "To review" is on), I take it out of the list.
+  function RefreshApplicationCard(application) {
+    const oldCard = cardElements.get(application.applicationId);
+    if (!oldCard) { DrawApplicationList(); return; }
+    const wasOpen = oldCard.querySelector('.app-card-details').open;
+    if (MatchesFilters(application)) {
+      const newCard = BuildApplicationCard(application, wasOpen);
+      oldCard.replaceWith(newCard);
+      cardElements.set(application.applicationId, newCard);
+      // The button HR just pressed is gone, so I put the keyboard on the card's first new action instead of losing it.
+      const firstAction = newCard.querySelector('.app-card-actions button');
+      if (firstAction) firstAction.focus();
+    } else {
+      oldCard.remove();
+      cardElements.delete(application.applicationId);
+    }
+    UpdateFilterBar(cardElements.size);
+    if (!cardElements.size) DrawApplicationList();
+  }
+
+  // I build one chip button for the filter bar, with its label and a count.
+  function BuildFilterChip(label, onClick) {
+    const button = MakeButton('', 'filter-chip', onClick);
+    button.appendChild(MakeTextElement('span', '', label));
+    const count = MakeTextElement('span', 'filter-chip-count', '0');
+    button.appendChild(count);
+    return { button, count };
+  }
+
+  // I build the status chips, the Ties only switch and the manual-review shortcut once, then only update them.
+  function BuildFilterChips() {
+    StageFilters.forEach((filter) => {
+      const entry = BuildFilterChip(filter.label, () => { activeStageKey = filter.key; DrawApplicationList(); });
+      stageChipButtons.set(filter.key, entry);
+      filterChipArea.appendChild(entry.button);
+    });
+    filterChipArea.appendChild(Object.assign(document.createElement('span'), { className: 'filter-chip-divider' }));
+    tiedChipButton = BuildFilterChip('Ties only', () => { showTiedOnly = !showTiedOnly; DrawApplicationList(); });
+    filterChipArea.appendChild(tiedChipButton.button);
+    manualChipButton = BuildFilterChip('Needs manual review', () => {
+      const behavior = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+      manualSection.scrollIntoView({ behavior, block: 'start' });
+      manualHeading.focus();
+    });
+    manualChipButton.button.hidden = true;
+    filterChipArea.appendChild(manualChipButton.button);
+  }
+
+  // I draw the ranked list, the manual-review group and the notices for one vacancy. When the list is only being
+  // refreshed after an action I keep HR's filters; for a different vacancy I start again from "All".
+  function ShowApplications(data, keepFilters) {
     revealReasons = Array.isArray(data.revealReasons) ? data.revealReasons : [];
     canSendTestEmail = data.canSendTestEmail === true;
-    rankedSection.replaceChildren();
+    loadedApplications = data.rankedApplications;
+    manualReviewCount = data.applicationsNeedingManualReview.length;
+    if (!keepFilters) ResetFilters();
+    searchBox.disabled = false;
     manualList.replaceChildren();
-    if (data.rankedApplications.length) {
-      rankedSection.appendChild(MakeTextElement('p', 'hint', 'Tied applications share a rank. Their order on screen means nothing.'));
-      data.rankedApplications.forEach((application) => rankedSection.appendChild(BuildRankedRow(application)));
-    } else {
-      rankedSection.appendChild(MakeTextElement('p', 'hint', 'No scored applications yet for this vacancy.'));
-    }
-    manualSection.hidden = !data.applicationsNeedingManualReview.length;
+    DrawApplicationList();
+    manualSection.hidden = !manualReviewCount;
     data.applicationsNeedingManualReview.forEach((application) => {
       const item = document.createElement('li');
       item.appendChild(MakeTextElement('strong', '', application.label));
-      item.appendChild(MakeTextElement('span', 'hint', ' ' + application.reason));
+      item.appendChild(MakeTextElement('span', 'hint', application.reason));
       manualList.appendChild(item);
     });
     const waiting = data.unassessedApplicationCount;
@@ -327,13 +603,15 @@
   }
 
   // I load one vacancy's list. I ignore an answer that arrives after HR has already picked a different vacancy.
-  async function LoadApplications(vacancyId) {
+  async function LoadApplications(vacancyId, keepFilters) {
     latestRequestNumber += 1;
     const thisRequestNumber = latestRequestNumber;
     ShowError('');
-    rankedSection.replaceChildren();
-    manualSection.hidden = true;
-    notice.hidden = true;
+    if (!keepFilters) {
+      rankedSection.replaceChildren();
+      manualSection.hidden = true;
+      notice.hidden = true;
+    }
     SetLoading(true, 'Loading applications…');
     const result = await Surge.GetJson('/api/screening/vacancies/' + encodeURIComponent(vacancyId) + '/applications');
     if (thisRequestNumber !== latestRequestNumber) return;
@@ -342,7 +620,7 @@
       ShowError((result.data && result.data.error) || 'I could not load the applications. Please try again.');
       return;
     }
-    ShowApplications(result.data);
+    ShowApplications(result.data, Boolean(keepFilters));
   }
 
   // I fill the picker with the open vacancies and load the first one.
@@ -366,10 +644,16 @@
       picker.appendChild(option);
     });
     picker.disabled = false;
-    picker.addEventListener('change', () => LoadApplications(picker.value));
-    await LoadApplications(picker.value);
+    picker.addEventListener('change', () => LoadApplications(picker.value, false));
+    await LoadApplications(picker.value, false);
   }
 
+  BuildFilterChips();
+  UpdateFilterBar(0);
+  searchBox.addEventListener('input', () => {
+    searchText = searchBox.value.trim().toLowerCase();
+    DrawApplicationList();
+  });
   ShowUnavailableManagers().catch(() => ShowError('I could not check the hiring managers.'));
   LoadVacancies().catch(() => {
     SetLoading(false);

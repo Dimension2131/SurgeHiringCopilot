@@ -124,6 +124,17 @@
     }
   }
 
+  // I bring a panel on the detail page into view and give it keyboard focus, so that after a step such as "Proceed"
+  // the person lands on the work that is now waiting instead of at the top of the page. Nothing happens if the
+  // panel is hidden for this person or this status.
+  function ScrollToPanel(panelId) {
+    const panel = document.getElementById(panelId);
+    if (!panel || panel.hidden) return;
+    panel.tabIndex = -1;
+    panel.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: 'start' });
+  }
+
   // I show one of the three sections (list, form or detail) and hide the other two, then put keyboard focus on
   // the page heading so screen reader users know the view changed.
   function ShowView(view) {
@@ -595,6 +606,15 @@
       SchedulePanelPoll('skills', requestId, RefreshSkillsPanel);
       return;
     }
+    // When the job finishes, the server moves the requisition on (analysis to review). The status badge, the
+    // allowed buttons, the history and above all the advert and rubric panel depend on that status, so I redraw the
+    // whole detail page from the fresh answer instead of only the skills panel. Without this, the advert and rubric
+    // panel stayed hidden until the page was reloaded.
+    if (openRequest && openRequest.request.id === data.request.id && openRequest.request.status !== data.request.status) {
+      openRequest = data;
+      RenderDetail(data);
+      return;
+    }
     const isReview = data.canManageSkills && data.request.status === 'REQUIREMENTS_REVIEW';
     const isAnalysis = data.canManageSkills && data.request.status === 'REQUIREMENTS_ANALYSIS';
     document.getElementById('skills-panel').hidden = !isReview && !isAnalysis;
@@ -1013,6 +1033,8 @@
     if (result.status === 200) {
       Surge.ShowSuccessNotice(NoteActionNotices[action] || 'Done.');
       await ShowDetail(openRequest.request.id);
+      // Proceeding opens requirements analysis, whose skills panel sits far below the top of the page.
+      if (action === 'proceed') ScrollToPanel('skills-panel');
     } else if (result.data && result.data.fields) {
       ShowFieldErrors(result.data.fields, () => noteId, errorId, result.data.error);
     } else {
