@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Outcome messages - Surge Hiring Copilot</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/common.js" defer></script>
+  <script src="/js/select-menu.js" defer></script>
+  <script src="/js/side-menu.js" defer></script>
+  <script src="/js/outcomes.js" defer></script>
+</head>
+<body class="app-page">
+  <header class="topbar">
+    <p class="wordmark">surge <span class="product">Hiring Copilot</span></p>
+    <div id="shell-user" class="who">
+      <p class="who-text"><span id="user-name" class="who-name">Loading</span> <span id="user-role" class="who-role"></span></p>
+      <button type="button" id="shell-signout" class="ghost">Sign out</button>
+    </div>
+  </header>
+  <main class="workspace wide" aria-labelledby="outcomes-title">
+    <div class="page-heading"><h1 id="outcomes-title">Outcome messages</h1></div>
+    <p class="lead">The candidate is told nothing until you send. Read the draft, edit it if you want, then send it. The candidate's name is added automatically where the name marker appears.</p>
+    <p id="outcomes-status" class="hint" role="status">Loading…</p>
+    <div id="outcomes-list"></div>
+  </main>
+</body>
+</html>

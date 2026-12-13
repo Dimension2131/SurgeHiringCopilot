@@ -32,7 +32,7 @@ const StatusLabels = Object.freeze({
 });
 
 // These are statuses older versions of the app used that no longer exist. When I upgrade an old database,
-// requisitions still in one of them are removed (see HiringRequestStore.js), as agreed for Phase 1.
+// requisitions still in one of them are removed (see HiringRequestStore.js).
 const RetiredStatuses = Object.freeze(['APPROVED', 'DECLINED']);
 
 // These are the choices for "why do you need this hire?" and "how senior is the role?" on the requisition form.

@@ -1,0 +1,147 @@
+'use strict';
+
+// I show the assigned hiring manager each shortlisted candidate with an accepted interview. Opening one loads the
+// interview scores and notes by phase, with the weighted total the server calculated, and offers hire or no hire.
+// A decision HR has not sent yet is listed too, with a button to withdraw it.
+// Everything from the server goes onto the page as text.
+(function InitialiseFinalDecisionsPage() {
+  const list = document.getElementById('decisions-list');
+  const status = document.getElementById('decisions-status');
+  const DecisionUrl = '/api/final-decisions/';
+  const DecisionButtons = [{ decision: 'HIRE', label: 'Hire' }, { decision: 'NO_HIRE', label: 'No hire' }];
+
+  // I add an element with plain text to a parent.
+  function AddText(parent, tagName, text, className) {
+    const element = document.createElement(tagName);
+    element.textContent = text;
+    if (className) element.className = className;
+    parent.appendChild(element);
+    return element;
+  }
+
+  // I draw one phase: who interviewed, each criterion with its score and note, and the calculated total.
+  function AddPhase(parent, phase) {
+    const block = document.createElement('div');
+    AddText(block, 'h3', phase.phaseName + ' · ' + phase.interviewerName);
+    if (phase.criteriaNote) AddText(block, 'p', phase.criteriaNote, 'hint');
+    phase.criteria.forEach((criterion) => {
+      const scoreText = criterion.score === null ? 'not scored' : criterion.score + ' / 5';
+      AddText(block, 'p', criterion.name + ' (weight ' + criterion.weight + '): ' + scoreText + (criterion.note ? ' — ' + criterion.note : ''));
+    });
+    const totalText = phase.weightedAverage === null ? 'Not fully scored yet' : 'Weighted average ' + phase.weightedAverage + ' / 5 (calculated)';
+    AddText(block, 'p', totalText, 'hint');
+    parent.appendChild(block);
+  }
+
+  // I send the decision, then reload the list and say what happened.
+  async function SendDecision(applicationId, decision, note, button) {
+    await Surge.RunWithButtonDisabled(button, async () => {
+      const result = await Surge.PostJson(DecisionUrl + applicationId, { decision, note: note.value });
+      await LoadList();
+      status.textContent = result.status === 200 ? 'Decision recorded.' : (result.data && result.data.error) || 'I could not save that. Please try again.';
+    });
+  }
+
+  // I draw the note box and the two decision buttons. A decision cannot be undone, so the first click only asks.
+  function AddDecisionControls(parent, applicationId, sheet) {
+    if (!sheet.canDecide) {
+      AddText(parent, 'p', sheet.blockedReason, 'hint');
+      return;
+    }
+    const note = document.createElement('input');
+    note.type = 'text';
+    note.maxLength = sheet.noteMaxCharacters;
+    note.setAttribute('aria-label', 'Note (optional)');
+    note.placeholder = 'Note (optional)';
+    parent.appendChild(note);
+    DecisionButtons.forEach((choice) => {
+      const button = AddText(parent, 'button', choice.label);
+      button.type = 'button';
+      button.className = choice.decision === 'HIRE' ? 'primary inline' : 'ghost';
+      let isArmed = false;
+      button.addEventListener('click', () => {
+        if (!isArmed) {
+          isArmed = true;
+          button.textContent = 'Click again to confirm: ' + choice.label;
+          return;
+        }
+        SendDecision(applicationId, choice.decision, note, button);
+      });
+    });
+  }
+
+  // I withdraw a decision HR has not sent yet, then reload the list and say what happened.
+  async function WithdrawDecision(applicationId, button) {
+    await Surge.RunWithButtonDisabled(button, async () => {
+      const result = await Surge.PostJson(DecisionUrl + applicationId + '/withdraw', {});
+      await LoadList();
+      status.textContent = result.status === 200 ? 'Decision withdrawn. The candidate can be decided on again.' : (result.data && result.data.error) || 'I could not withdraw that. Please try again.';
+    });
+  }
+
+  // I draw one decision that has not been sent yet. Withdrawing needs a second click to confirm.
+  function AddDecidedApplication(application) {
+    const row = document.createElement('section');
+    row.className = 'screening-row';
+    const decisionLabel = application.decision === 'HIRE' ? 'Hire' : 'No hire';
+    AddText(row, 'p', application.label + ' · ' + application.jobTitle + ' · ' + decisionLabel + ' (not sent to the candidate yet)');
+    const button = AddText(row, 'button', 'Withdraw decision');
+    button.type = 'button';
+    button.className = 'ghost';
+    let isArmed = false;
+    button.addEventListener('click', () => {
+      if (!isArmed) {
+        isArmed = true;
+        button.textContent = 'Click again to confirm: withdraw';
+        return;
+      }
+      WithdrawDecision(application.applicationId, button);
+    });
+    list.appendChild(row);
+  }
+
+  // I load the scores for one candidate into their row.
+  async function OpenApplication(application, body, button) {
+    await Surge.RunWithButtonDisabled(button, async () => {
+      const result = await Surge.GetJson(DecisionUrl + application.applicationId);
+      body.replaceChildren();
+      if (result.status !== 200 || !result.data) {
+        AddText(body, 'p', (result.data && result.data.error) || 'I could not load the scores. Please try again.');
+        return;
+      }
+      result.data.phases.forEach((phase) => AddPhase(body, phase));
+      AddText(body, 'p', result.data.weightedAverageNote, 'hint');
+      AddDecisionControls(body, application.applicationId, result.data);
+    });
+  }
+
+  // I draw one waiting candidate with a button that opens the scores.
+  function AddApplication(application) {
+    const row = document.createElement('section');
+    row.className = 'screening-row';
+    AddText(row, 'p', application.label + ' · ' + application.jobTitle);
+    const body = document.createElement('div');
+    const openButton = AddText(row, 'button', 'View scores');
+    openButton.type = 'button';
+    openButton.className = 'ghost';
+    openButton.addEventListener('click', () => OpenApplication(application, body, openButton));
+    row.appendChild(body);
+    list.appendChild(row);
+  }
+
+  // I reload the list of candidates waiting for a decision.
+  async function LoadList() {
+    const result = await Surge.GetJson(DecisionUrl);
+    list.replaceChildren();
+    if (result.status !== 200 || !result.data) {
+      status.textContent = 'I could not load the list. Please refresh.';
+      return;
+    }
+    result.data.applications.forEach(AddApplication);
+    (result.data.decidedApplications || []).forEach(AddDecidedApplication);
+    const hasAnything = result.data.applications.length > 0 || (result.data.decidedApplications || []).length > 0;
+    status.textContent = hasAnything ? '' : 'No candidate is waiting for a final decision.';
+  }
+
+  LoadList().catch(() => { status.textContent = 'I could not load the list. Please refresh.'; });
+})();

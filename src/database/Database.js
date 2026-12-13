@@ -16,6 +16,14 @@ const { CreateAIStore } = require('./AIStore');
 const { CreateVacancyStore } = require('./VacancyStore');
 const { CreateApplicationStore } = require('./ApplicationStore');
 const { CreateSessionStorage } = require('./SessionStorage');
+const { CreateHolidayStore } = require('./HolidayStore');
+const { CreateLeaveStore } = require('./LeaveStore');
+const { CreateStaffProfileStore } = require('./StaffProfileStore');
+const { CreateInterviewBookingStore } = require('./InterviewBookingStore');
+const { CreateMessageStore } = require('./MessageStore');
+const { CreateInterviewScoreStore } = require('./InterviewScoreStore');
+const { CreateHiringDecisionStore } = require('./HiringDecisionStore');
+const { CreateOutcomeMessageStore } = require('./OutcomeMessageStore');
 
 // I open the SQLite database (creating the file and the tables the first time) and return an object with
 // the few operations the rest of the app is allowed to use. Keeping all the SQL inside the database folder
@@ -118,6 +126,19 @@ function OpenDatabase(filePath) {
   const vacancies = CreateVacancyStore(db);
   const applications = CreateApplicationStore(db);
   const sessions = CreateSessionStorage(db);
+  const holidays = CreateHolidayStore(db);
+  const leave = CreateLeaveStore(db);
+  // Profiles point at users and are read together with job roles.
+  const staffProfiles = CreateStaffProfileStore(db);
+  // Bookings point at applications and users, so I create them after both.
+  const interviewBookings = CreateInterviewBookingStore(db);
+  const messages = CreateMessageStore(db);
+  // Scores point at bookings and at rubric rows, so I create them after both.
+  const interviewScores = CreateInterviewScoreStore(db);
+  // Decisions point at applications and users, so I create them after both.
+  const hiringDecisions = CreateHiringDecisionStore(db);
+  // Outcome messages read the decisions table, so I create them straight after it.
+  const outcomeMessages = CreateOutcomeMessageStore(db);
 
   return {
     // These are the job role, interview template and job requisition operations. I keep them in their own
@@ -129,6 +150,14 @@ function OpenDatabase(filePath) {
     vacancies,
     applications,
     sessions,
+    holidays,
+    leave,
+    staffProfiles,
+    interviewBookings,
+    messages,
+    interviewScores,
+    hiringDecisions,
+    outcomeMessages,
 
     // These are the operations on the people who interview candidates.
     interviewers: {

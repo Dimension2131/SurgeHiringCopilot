@@ -79,11 +79,16 @@ function CreateAccountService(database, config, logger) {
 
   // I consume a reset token in the same SQL update that changes the password, so it cannot be used twice.
   async function ResetPassword(token, nextPassword) {
-    if (typeof token !== 'string' || token.length < 32 || token.length > 128) return false;
+    const InvalidLink = { ok: false, error: 'That reset link is invalid or has expired. Request a new one.' };
+    if (typeof token !== 'string' || token.length < 32 || token.length > 128) return InvalidLink;
     const hash = crypto.createHash('sha256').update(token).digest('hex');
     const record = database.FindPasswordReset(hash, new Date().toISOString());
-    if (!record || FindMissingPasswordRequirements(nextPassword, record.username).length) return false;
-    return database.CompletePasswordReset(record.id, hash, new Date().toISOString(), await HashPassword(nextPassword));
+    if (!record) return InvalidLink;
+    // The link is good, so a refused password gets its own message and the link stays usable.
+    const missing = FindMissingPasswordRequirements(nextPassword, record.username);
+    if (missing.length > 0) return { ok: false, error: missing.join(' ') };
+    const isChanged = database.CompletePasswordReset(record.id, hash, new Date().toISOString(), await HashPassword(nextPassword));
+    return isChanged ? { ok: true } : InvalidLink;
   }
 
   // I let a signed-in candidate request another verification link without exposing account existence to visitors.

@@ -2,6 +2,7 @@
 
 const { ValidateApplicationAssessment } = require('../applications/ApplicationAssessment');
 const { IsCvAssessableCriterion } = require('../applications/ApplicationScoring');
+const { OutcomeKinds, OutcomeLimits, OutcomeInstructions, ComposeOutcomeMessage } = require('../config/OutcomeMessageRules');
 
 const SkillResponseSchema = {
   type: 'OBJECT',
@@ -35,6 +36,12 @@ const ApplicationAssessmentResponseSchema = {
     }, required: ['skillName', 'judgement', 'evidenceQuote', 'explanation'] } },
   },
   required: ['profile', 'judgements'],
+};
+
+const OutcomeResponseSchema = {
+  type: 'OBJECT',
+  properties: { subject: { type: 'STRING' }, paragraph: { type: 'STRING' } },
+  required: ['subject', 'paragraph'],
 };
 
 // I remove the contact and identity patterns the decision file says must never reach an AI provider.
@@ -385,6 +392,72 @@ ${safeText}`;
     throw failure;
   }
 
-  return { GenerateSkills, GenerateAdvert, AssessApplication };
+  // I keep mock mode predictable: one fixed subject and paragraph per kind of outcome, built only from the job title.
+  function BuildMockOutcome(outcome, jobTitle) {
+    if (outcome === OutcomeKinds.HIRE) {
+      return { subject: 'Your application for ' + jobTitle,
+        paragraph: 'Thank you for your time and effort during the interviews for the ' + jobTitle + ' role. We are pleased to tell you that the hiring team has decided to move forward with you. Our HR team will be in touch with you soon about the next steps.' };
+    }
+    if (outcome === OutcomeKinds.NOT_SELECTED_FILLED) {
+      return { subject: 'Your application for ' + jobTitle,
+        paragraph: 'Thank you for applying for the ' + jobTitle + ' role and for the time you gave us. All the positions for this role have now been filled, so we will not be taking your application further. We appreciate your interest and wish you every success.' };
+    }
+    if (outcome === OutcomeKinds.VACANCY_WITHDRAWN) {
+      return { subject: 'Your application for ' + jobTitle,
+        paragraph: 'Thank you for applying for the ' + jobTitle + ' role. We have withdrawn this vacancy, so we will not be taking your application further, and we are sorry for the inconvenience. We appreciate your interest and wish you every success.' };
+    }
+    return { subject: 'Your application for ' + jobTitle,
+      paragraph: 'Thank you for applying for the ' + jobTitle + ' role and for the time you gave us. After careful consideration, the hiring team has decided not to take your application further on this occasion. We appreciate your interest and wish you every success.' };
+  }
+
+  // I check the AI's outcome text before anyone can send it: a usable subject, a paragraph of sensible length, and
+  // no email address, link or number pattern that the AI should never have been able to produce.
+  function ValidateOutcome(value) {
+    const isText = value && typeof value.subject === 'string' && typeof value.paragraph === 'string';
+    const subject = isText ? value.subject.trim() : '';
+    const paragraph = isText ? value.paragraph.trim() : '';
+    const isLengthOk = subject.length > 0 && subject.length <= OutcomeLimits.SUBJECT_MAX_CHARACTERS &&
+      paragraph.length >= OutcomeLimits.AI_PARAGRAPH_MIN_CHARACTERS && paragraph.length <= OutcomeLimits.AI_PARAGRAPH_MAX_CHARACTERS;
+    if (!isLengthOk || RemoveSensitiveText(paragraph) !== paragraph || RemoveSensitiveText(subject) !== subject) {
+      const invalid = new Error('Gemini returned an unusable outcome message.');
+      invalid.fallbackEligible = true;
+      throw invalid;
+    }
+    return { subject, paragraph };
+  }
+
+  // I draft the message HR will review for one outcome. The AI sees only the kind of outcome and the job title: no
+  // name, no score, no note, no interviewer. My code adds the greeting (with a name marker) and the sign-off.
+  async function DraftOutcomeMessage({ outcome, jobTitle }) {
+    const safeTitle = RemoveSensitiveText(jobTitle);
+    if (config.aiMode === 'mock') {
+      const mock = BuildMockOutcome(outcome, safeTitle);
+      return { subject: mock.subject, body: ComposeOutcomeMessage(mock.paragraph) };
+    }
+    if (!config.geminiApiKey || !GeminiModels.length) throw new Error('Live AI mode needs GEMINI_API_KEY and GEMINI_MODELS in .env.');
+    const prompt = 'Write a short, kind, professional email to a job candidate about the role \"' + safeTitle + '\". ' + OutcomeInstructions[outcome] +
+      ' Return a subject and one paragraph of two to four sentences. Do not write a greeting, a sign-off or any name; they are added separately. Do not invent facts, dates, links or contact details.';
+    const failures = [];
+    let retryableFailure = null;
+    for (const model of GeminiModels) {
+      try {
+        const text = await RequestStructuredText(model, prompt, OutcomeResponseSchema, 'outcome message');
+        let parsed;
+        try { parsed = JSON.parse(text); } catch (error) { error.fallbackEligible = true; throw error; }
+        const checked = ValidateOutcome(parsed);
+        return { subject: checked.subject, body: ComposeOutcomeMessage(checked.paragraph) };
+      } catch (error) {
+        failures.push({ model, message: error.message });
+        if (error.status === 429 || (error.status >= 500 && error.status <= 599) || error.name === 'TimeoutError' || error.name === 'TypeError') retryableFailure = retryableFailure || error;
+        if (!CanFallback(error)) throw error;
+      }
+    }
+    const failure = new Error('All configured Gemini models failed: ' + failures.map((item) => item.model + ' (' + item.message + ')').join('; '));
+    if (retryableFailure) { failure.status = retryableFailure.status; failure.name = retryableFailure.name; }
+    failure.modelFailures = failures;
+    throw failure;
+  }
+
+  return { GenerateSkills, GenerateAdvert, AssessApplication, DraftOutcomeMessage };
 }
 module.exports = { CreateGeminiClient, SkillResponseSchema, ApplicationAssessmentResponseSchema, RemoveSensitiveText };

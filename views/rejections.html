@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rejection approvals - Surge Hiring Copilot</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/common.js" defer></script>
+  <script src="/js/select-menu.js" defer></script>
+  <script src="/js/side-menu.js" defer></script>
+  <script src="/js/rejections.js" defer></script>
+  <script src="/js/final-decisions.js" defer></script>
+</head>
+<body class="app-page">
+  <header class="topbar">
+    <p class="wordmark">surge <span class="product">Hiring Copilot</span></p>
+    <div id="shell-user" class="who">
+      <p class="who-text"><span id="user-name" class="who-name">Loading</span> <span id="user-role" class="who-role"></span></p>
+      <button type="button" id="shell-signout" class="ghost">Sign out</button>
+    </div>
+  </header>
+  <main class="workspace wide" aria-labelledby="rejections-title">
+    <section class="queue-section" aria-labelledby="rejections-title">
+    <div class="page-heading"><h1 id="rejections-title">Rejection approvals</h1></div>
+    <p class="lead">Nobody is rejected until you confirm it. Override to keep an application in the process.</p>
+    <p id="rejections-status" class="hint" role="status">Loading…</p>
+    <div id="rejections-controls" hidden>
+    <label class="check"><input type="checkbox" id="rejections-all"> Select all</label>
+    <div id="rejections-list"></div>
+    <label for="rejections-note">Note when overriding (optional)</label>
+    <input type="text" id="rejections-note" maxlength="300">
+    <div class="button-row"><button type="button" id="rejections-confirm" class="primary inline">Confirm rejection</button>
+    <button type="button" id="rejections-override" class="ghost">Override</button></div>
+    </div>
+    </section>
+    <section class="queue-section" aria-labelledby="decisions-title">
+      <div class="page-heading"><h1 id="decisions-title">Final decisions</h1></div>
+      <p class="lead">Read the interview scores, then record one final decision. You can withdraw it only until HR sends the outcome to the candidate.</p>
+      <p id="decisions-status" class="hint" role="status">Loading…</p>
+      <div id="decisions-list"></div>
+    </section>
+  </main>
+</body>
+</html>

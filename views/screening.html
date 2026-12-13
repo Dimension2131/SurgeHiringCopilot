@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Screening - Surge Hiring Copilot</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/common.js" defer></script>
+  <script src="/js/select-menu.js" defer></script>
+  <script src="/js/side-menu.js" defer></script>
+  <script src="/js/screening.js" defer></script>
+</head>
+<body class="app-page">
+  <header class="topbar">
+    <p class="wordmark">surge <span class="product">Hiring Copilot</span></p>
+    <div id="shell-user" class="who">
+      <p class="who-text"><span id="user-name" class="who-name">Loading</span> <span id="user-role" class="who-role"></span></p>
+      <button type="button" id="shell-signout" class="ghost">Sign out</button>
+    </div>
+  </header>
+  <main class="workspace wide" aria-labelledby="screening-title">
+    <div class="page-heading"><h1 id="screening-title">Screening</h1></div>
+    <p class="lead">Applications are ranked from their CV evidence. Names stay hidden until a candidate is shortlisted. After that you can view their contact details by giving a reason, and every view is recorded.</p>
+    <label for="screening-vacancy">Open vacancy</label>
+    <select id="screening-vacancy" disabled></select>
+    <p id="screening-loading" class="loading-message" role="status">Loading open vacancies…</p>
+    <p id="screening-error" class="error" role="alert" hidden></p>
+    <p id="screening-notice" class="hint" role="status" hidden></p>
+    <section id="screening-ranked" aria-live="polite" aria-busy="false"></section>
+    <section id="screening-manual" aria-labelledby="screening-manual-title" hidden>
+      <h2 id="screening-manual-title">Needs manual review</h2>
+      <p class="hint">These CVs have no score and no rank. A person needs to read them.</p>
+      <ul id="screening-manual-list" class="screening-manual-list"></ul>
+    </section>
+  </main>
+</body>
+</html>

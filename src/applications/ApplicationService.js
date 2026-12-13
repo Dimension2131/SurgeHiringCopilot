@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { ApplicationStatuses, GetCandidateApplicationStatusLabel } = require('../config/ApplicationWorkflow');
+const { ClosureOutcomeLabels } = require('../config/OutcomeMessageRules');
 
 const PdfMimeType = 'application/pdf';
 const DocxMimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -14,7 +15,7 @@ const MinimumUsableCvCharacters = 20;
 const ExecFile = promisify(execFile);
 
 // I keep application submission separate from vacancy publishing so a candidate can only apply to an open vacancy.
-function CreateApplicationService({ applicationStore, vacancyStore, applicationQueue, logger }) {
+function CreateApplicationService({ applicationStore, vacancyStore, applicationQueue, logger, decisionStore, outcomeStore }) {
   // I use one response shape for expected validation and permission failures.
   function Refuse(status, error) {
     return { ok: false, status, error };
@@ -240,6 +241,12 @@ function CreateApplicationService({ applicationStore, vacancyStore, applicationQ
       return Refuse(403, 'Only candidates can view application status.');
     }
 
+    // An outcome that HR has not sent yet keeps the candidate's label neutral. The outcome store covers decisions and
+    // confirmed rejections; the decision store alone is the fallback. Both are optional, so older callers still work.
+    const heldSource = outcomeStore || decisionStore;
+    const heldApplicationIds = new Set(heldSource ? heldSource.ListHeldOutcomeApplicationIds(user.id) : []);
+    // A sent "position filled" or "vacancy withdrawn" message has its own wording, not "Not selected for this role".
+    const closureOutcomes = new Map((outcomeStore && outcomeStore.ListReleasedClosureOutcomes ? outcomeStore.ListReleasedClosureOutcomes(user.id) : []).map((row) => [row.applicationId, row.outcome]));
     return {
       ok: true,
       applications: applicationStore.ListForCandidate(user.id).map((application) => ({
@@ -248,8 +255,7 @@ function CreateApplicationService({ applicationStore, vacancyStore, applicationQ
         jobTitle: application.jobTitle,
         seniority: application.seniority,
         location: application.location,
-        status: application.status,
-        statusLabel: GetCandidateApplicationStatusLabel(application.status),
+        statusLabel: ClosureOutcomeLabels[closureOutcomes.get(application.id)] || GetCandidateApplicationStatusLabel(application.status, heldApplicationIds.has(application.id)),
         submittedAt: application.submittedAt,
       })),
     };

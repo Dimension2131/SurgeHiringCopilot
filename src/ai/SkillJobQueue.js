@@ -4,8 +4,8 @@ const { RedactCvText } = require('../applications/ApplicationRedaction');
 const { ValidateApplicationAssessment } = require('../applications/ApplicationAssessment');
 const { CalculateApplicationScore, IsCvAssessableCriterion } = require('../applications/ApplicationScoring');
 
-// I create one worker for the existing AI queues and the new durable application-assessment queue.
-function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationStore, geminiClient, logger, retryDelays }) {
+// I create one worker for the existing AI queues, the durable application-assessment queue and the outcome draft queue.
+function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationStore, outcomeStore, geminiClient, logger, retryDelays }) {
   const Delays = retryDelays || [1000, 2000, 4000];
   let IsRunning = false;
   let IsStopped = false;
@@ -133,6 +133,27 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     }
   }
 
+  // I write one outcome draft. The AI sees only the outcome kind and the job title. A failed draft never sends
+  // anything: it stays in the table for HR to retry, and nothing reaches the candidate.
+  async function ProcessOutcomeJob(job) {
+    try {
+      const draft = await geminiClient.DraftOutcomeMessage({ outcome: job.outcome, jobTitle: job.jobTitle });
+      outcomeStore.SaveDraft(job.id, draft.subject, draft.body);
+      logger.LogInfo('AI outcome draft ' + job.id + ' completed for application ' + job.applicationId + '.');
+    } catch (error) {
+      const message = error && error.message ? error.message.slice(0, 300) : 'Outcome draft generation failed.';
+      if (IsStopped) { outcomeStore.RetryDraft(job.id, message); return; }
+      if (IsRetryable(error) && job.attempts <= Delays.length) {
+        outcomeStore.RetryDraft(job.id, message);
+        logger.LogWarn('AI outcome draft ' + job.id + ' will retry after a temporary provider error.');
+        await Wait(Delays[job.attempts - 1] || Delays[Delays.length - 1]);
+      } else {
+        outcomeStore.FailDraft(job.id, message);
+        logger.LogError('AI outcome draft ' + job.id + ' failed: ' + message);
+      }
+    }
+  }
+
   // I drain the durable queues in order and make sure only one worker loop runs in this process.
   async function RunWorker() {
     if (IsRunning || IsStopped) return;
@@ -145,6 +166,8 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
         if (advertJob) { await ProcessAdvertJob(advertJob); continue; }
         const applicationJob = applicationStore && applicationStore.ClaimNextAssessment();
         if (applicationJob) { await ProcessApplicationJob(applicationJob); continue; }
+        const outcomeJob = outcomeStore && outcomeStore.ClaimNextDraft();
+        if (outcomeJob) { await ProcessOutcomeJob(outcomeJob); continue; }
         break;
       }
     } finally { IsRunning = false; }

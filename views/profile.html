@@ -7,8 +7,10 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/css/site.css">
   <script src="/js/common.js" defer></script>
+  <script src="/js/select-menu.js" defer></script>
   <script src="/js/side-menu.js" defer></script>
   <script src="/js/password-form.js" defer></script>
+  <script src="/js/profile.js" defer></script>
 </head>
 <body class="app-page">
   <header class="topbar"><p class="wordmark">surge <span class="product">Hiring Copilot</span></p>
@@ -16,7 +18,50 @@
       <button type="button" id="shell-signout" class="ghost">Sign out</button></div></header>
   <main class="workspace">
     <h1>Profile</h1>
-    <p id="profile-email" class="lead"></p>
+    <p id="profile-error" class="error" role="alert" hidden></p>
+    <section class="panel-box profile-card" aria-labelledby="details-heading">
+      <h2 id="details-heading">Account details</h2>
+      <p id="details-hint" class="hint" hidden>Set by your IT administrator.</p>
+      <dl class="profile-details">
+        <div><dt>Name</dt><dd id="profile-name"></dd></div>
+        <div><dt>Username</dt><dd id="profile-username"></dd></div>
+        <div><dt>Email</dt><dd id="profile-email"></dd></div>
+        <div><dt>Role</dt><dd id="profile-role"></dd></div>
+        <div class="interviewer-only" hidden><dt>Job role</dt><dd id="profile-job-role"></dd></div>
+        <div class="interviewer-only" hidden><dt>Level</dt><dd id="profile-level"></dd></div>
+      </dl>
+      <div class="interviewer-only" hidden>
+        <h3>Upcoming leave</h3>
+        <p id="leave-empty" class="hint" hidden></p>
+        <ul id="leave-list" class="leave-list"></ul>
+      </div>
+    </section>
+    <section id="staff-profile" class="panel-box profile-card" aria-labelledby="about-heading" hidden>
+      <h2 id="about-heading">Photo and contact</h2>
+      <p class="hint">Only you can see your photo.</p>
+      <div class="photo-row">
+        <span id="photo-preview" class="photo-preview" aria-hidden="true"></span>
+        <div>
+          <div class="button-row">
+            <button type="button" id="photo-choose" class="ghost">Upload photo</button>
+            <button type="button" id="photo-remove" class="ghost danger" hidden>Remove photo</button>
+          </div>
+          <p class="hint">JPEG, PNG or WebP, up to 2 MB.</p>
+          <input id="photo-file" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+        </div>
+      </div>
+      <p id="photo-status" class="hint" role="status"></p>
+      <p id="photo-error" class="error" role="alert" hidden></p>
+      <form id="profile-form" novalidate>
+        <div class="field"><label for="phone">Phone (optional)</label><input id="phone" type="tel" autocomplete="tel" maxlength="20" aria-describedby="phone-error">
+          <p id="phone-error" class="field-error" hidden></p></div>
+        <div class="field"><label for="bio">Bio (optional)</label><textarea id="bio" class="short" maxlength="300" aria-describedby="bio-count bio-error"></textarea>
+          <p id="bio-count" class="hint">0 of 300 characters</p><p id="bio-error" class="field-error" hidden></p></div>
+        <p id="profile-saved" class="notice" role="status" hidden></p>
+        <p id="profile-form-error" class="error" role="alert" hidden></p>
+        <button type="submit" class="primary inline">Save details</button>
+      </form>
+    </section>
     <h2>Change your password</h2>
     <p id="saved" class="notice" role="status" hidden></p>
     <form id="password-form" class="panel-box">

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Interviews - Surge Hiring Copilot</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/common.js" defer></script>
+  <script src="/js/select-menu.js" defer></script>
+  <script src="/js/side-menu.js" defer></script>
+  <script src="/js/interviews.js" defer></script>
+</head>
+<body class="app-page">
+  <header class="topbar">
+    <p class="wordmark">surge <span class="product">Hiring Copilot</span></p>
+    <div id="shell-user" class="who">
+      <p class="who-text"><span id="user-name" class="who-name">Loading</span> <span id="user-role" class="who-role"></span></p>
+      <button type="button" id="shell-signout" class="ghost">Sign out</button>
+    </div>
+  </header>
+  <main class="workspace wide" aria-labelledby="interviews-title">
+    <div class="page-heading"><h1 id="interviews-title">Interviews</h1></div>
+    <p id="interviews-status" class="hint" role="status">Loading…</p>
+
+    <section id="hr-panel" hidden>
+      <p class="lead">Pick a date and time, ask for the suggested interviewer, then book. The suggestion is worked out by the system and cannot be changed by hand.</p>
+      <h2>To book</h2>
+      <div id="bookable-list"></div>
+      <h2>Bookings</h2>
+      <div id="bookings-list"></div>
+    </section>
+
+    <section id="interviewer-panel" hidden>
+      <p class="lead">These interviews are waiting for you. Candidates are shown without names.</p>
+      <div id="mine-list"></div>
+      <h2>Interviews to score</h2>
+      <p class="hint">Once an accepted interview date has arrived, score each criterion from 1 to 5 and add a note. You can change a score until the candidate moves on.</p>
+      <div id="score-list"></div>
+    </section>
+    <h2>Messages</h2>
+    <div id="messages-list"></div>
+  </main>
+</body>
+</html>

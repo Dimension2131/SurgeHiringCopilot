@@ -10,6 +10,9 @@
   const formError = document.getElementById('form-error');
   let editing = null;
   let choices = null;
+  const searchBox = document.getElementById('account-search');
+  const roleFilter = document.getElementById('role-filter');
+  const statusFilter = document.getElementById('status-filter');
   Surge.SetUpBackButtonProtection({ signedInPage: true });
 
   // I add options to a drop-down, with an empty first choice where the field is optional.
@@ -40,7 +43,7 @@
     await LoadStaffList();
   }
 
-  // I ask in a pop-up, so the table never changes size while someone is deciding.
+  // I ask in a pop-up, so the cards never change size while someone is deciding.
   function Confirm(question) {
     const dialog = document.getElementById('confirm');
     document.getElementById('confirm-text').textContent = question;
@@ -49,7 +52,7 @@
     return new Promise((resolve) => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'yes'), { once: true }));
   }
 
-  // I make a row button. Risky actions are confirmed first.
+  // I make a card button. Risky actions are confirmed first.
   function CreateButton(label, question, work) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -63,39 +66,83 @@
     return button;
   }
 
-  // I load the staff list and rebuild the table.
+  // I add an element with plain text to a parent.
+  function AddText(parent, tagName, text, className) {
+    const element = document.createElement(tagName);
+    element.textContent = text;
+    if (className) element.className = className;
+    parent.appendChild(element);
+    return element;
+  }
+
+  // I write the last sign-in in the administrator's local time, reading old SQLite timestamps as UTC.
+  function FormatLastLogin(lastLoginAt) {
+    if (!lastLoginAt) return 'Never';
+    const timestamp = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(lastLoginAt) ? lastLoginAt.replace(' ', 'T') + 'Z' : lastLoginAt;
+    const date = new Date(timestamp);
+    return Number.isNaN(date.getTime()) ? 'Unavailable'
+      : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+  }
+
+  // I turn a name into the one or two letters shown in the card's circle.
+  function BuildInitials(name) {
+    const words = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return '?';
+    return (words[0].charAt(0) + (words.length > 1 ? words[words.length - 1].charAt(0) : '')).toUpperCase();
+  }
+
+  // I draw one person as a card with their details and the same three actions as before.
+  function BuildCard(user, roleLabels, seniorityLabels) {
+    const card = document.createElement('li');
+    card.className = user.isActive ? 'account-card' : 'account-card inactive';
+    const head = AddText(card, 'div', '', 'account-head');
+    AddText(head, 'span', BuildInitials(user.displayName), 'avatar-circle').setAttribute('aria-hidden', 'true');
+    const identity = AddText(head, 'div', '', 'account-identity');
+    AddText(identity, 'h2', user.displayName);
+    AddText(identity, 'p', roleLabels.get(user.role), 'hint');
+    AddText(head, 'span', user.isActive ? 'Active' : 'Deactivated', user.isActive ? 'badge badge-approved' : 'badge badge-submitted');
+    const details = AddText(card, 'dl', '', 'account-details');
+    [
+      ['Email', user.email || 'None'],
+      ['Job role', user.jobRole || 'None'],
+      ['Seniority', seniorityLabels.get(user.seniority) || 'None'],
+      [document.getElementById('last-login-heading').textContent, FormatLastLogin(user.lastLoginAt)],
+    ].forEach(([term, value]) => {
+      const pair = AddText(details, 'div', '');
+      AddText(pair, 'dt', term);
+      const detail = AddText(pair, 'dd', value);
+      // I let a long address wrap before the @ rather than in the middle of a word.
+      const atSign = term === 'Email' ? value.indexOf('@') : -1;
+      if (atSign > 0) detail.replaceChildren(value.slice(0, atSign), document.createElement('wbr'), value.slice(atSign));
+    });
+    const url = '/api/users/' + encodeURIComponent(user.username);
+    const actions = AddText(card, 'div', '', 'actions');
+    actions.append(
+      CreateButton('Edit', null, async () => OpenForm(user)),
+      CreateButton('Reset password', 'Reset the password for ' + user.displayName + '?', async () => ShowOutcome(await Surge.PostJson(url + '/reset-password'))),
+      CreateButton(user.isActive ? 'Deactivate' : 'Reactivate', (user.isActive ? 'Deactivate ' : 'Reactivate ') + user.displayName + '?', async () => ShowOutcome(await Surge.PostJson(url + '/active', { isActive: !user.isActive })))
+    );
+    return card;
+  }
+
+  // I show the cards that match the search box and both filters. Filtering happens here in the browser.
+  function RenderCards() {
+    const roleLabels = new Map(choices.roles);
+    const seniorityLabels = new Map(choices.seniorities);
+    const wanted = searchBox.value.trim().toLowerCase();
+    const matching = choices.users.filter((user) =>
+      [user.displayName, user.username, user.email || ''].some((text) => text.toLowerCase().includes(wanted))
+      && (!roleFilter.value || user.role === roleFilter.value)
+      && (!statusFilter.value || Boolean(user.isActive) === (statusFilter.value === 'active')));
+    document.getElementById('rows').replaceChildren(...matching.map((user) => BuildCard(user, roleLabels, seniorityLabels)));
+    document.getElementById('no-matches').hidden = matching.length > 0;
+  }
+
+  // I load the staff list and redraw the cards, keeping whatever is typed or chosen in the filters.
   async function LoadStaffList() {
     const result = await Surge.GetJson('/api/users');
     choices = result.data;
-    const roleLabels = new Map(choices.roles);
-    const seniorityLabels = new Map(choices.seniorities);
-    document.getElementById('rows').replaceChildren(...choices.users.map((user) => {
-      const row = document.createElement('tr');
-      [user.displayName, user.email || '', roleLabels.get(user.role), user.jobRole || 'None', seniorityLabels.get(user.seniority) || 'None', user.isActive ? 'Active' : 'Deactivated'].forEach((text) => {
-        row.insertCell().textContent = text;
-      });
-      // I interpret legacy SQLite timestamps as UTC too, and display them in the administrator's local timezone.
-      const lastLogin = row.insertCell();
-      if (user.lastLoginAt) {
-        const timestamp = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(user.lastLoginAt)
-          ? user.lastLoginAt.replace(' ', 'T') + 'Z' : user.lastLoginAt;
-        const date = new Date(timestamp);
-        lastLogin.textContent = Number.isNaN(date.getTime()) ? 'Unavailable'
-          : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
-      } else {
-        lastLogin.textContent = 'Never';
-      }
-      const url = '/api/users/' + encodeURIComponent(user.username);
-      const actions = document.createElement('div');
-      actions.className = 'actions';
-      row.insertCell().append(actions);
-      actions.append(
-        CreateButton('Edit', null, async () => OpenForm(user)),
-        CreateButton('Reset password', 'Reset the password for ' + user.displayName + '?', async () => ShowOutcome(await Surge.PostJson(url + '/reset-password'))),
-        CreateButton(user.isActive ? 'Deactivate' : 'Reactivate', (user.isActive ? 'Deactivate ' : 'Reactivate ') + user.displayName + '?', async () => ShowOutcome(await Surge.PostJson(url + '/active', { isActive: !user.isActive })))
-      );
-      return row;
-    }));
+    RenderCards();
   }
 
   // I send the form. A new account is created with POST and an edit uses PATCH. On success I close the form and
@@ -116,14 +163,19 @@
       }
     });
   });
-  // I connect the buttons around the table: new account, dismiss the message and cancel the form.
+  // I connect the buttons around the cards: new account, dismiss the message and cancel the form.
   document.getElementById('new-user').addEventListener('click', () => OpenForm(null));
   document.getElementById('dismiss').addEventListener('click', () => { message.hidden = true; });
   document.getElementById('cancel').addEventListener('click', () => { form.hidden = true; });
 
+  searchBox.addEventListener('input', RenderCards);
+  roleFilter.addEventListener('change', RenderCards);
+  statusFilter.addEventListener('change', RenderCards);
+
   // I load the list first, then fill the drop-downs from the choices the server sent.
   LoadStaffList().then(() => {
     FillSelect('role', choices.roles);
+    roleFilter.append(...choices.roles.map(([value, label]) => new Option(label, value)));
     FillSelect('jobRoleId', choices.jobRoles, true);
     FillSelect('seniority', choices.seniorities, true);
   }).catch(() => {

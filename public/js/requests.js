@@ -469,10 +469,11 @@
   }
 
   // This is what I say for each kind of history entry, after the person's name and role. DESCRIPTION_EDITED
-  // and STATUS_CHANGED only appear on requisitions from before Phase 1; I keep them so old history still reads
+  // and STATUS_CHANGED only appear on older requisitions; I keep them so old history still reads
   // well.
   const HistoryWording = {
     SUBMITTED: 'submitted the job requisition',
+    HIRING_MANAGER_CHANGED: 'changed the hiring manager',
     EDITED: 'edited the job requisition',
     RESUBMITTED: 'edited the job requisition and sent it back to HR',
     REVIEW_STARTED: 'opened the job requisition and started the review',
@@ -890,7 +891,7 @@
     document.getElementById('detail-actions').hidden = !actions.canEdit;
     document.getElementById('edit-request').textContent = request.status === 'NEEDS_INFO' ? 'Edit and resubmit' : 'Edit job requisition';
 
-    // Only requisitions from before Phase 1 can have an HR edit, so I show the note only for those. New ones show
+    // Only older requisitions can have an HR edit, so I show the note only for those. New ones show
     // the Project Leader's text.
     document.getElementById('detail-description').textContent = request.jobDescription;
     const note = document.getElementById('description-note');

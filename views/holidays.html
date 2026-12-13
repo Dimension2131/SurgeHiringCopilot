@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Holidays - Surge Hiring Copilot</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/common.js" defer></script>
+  <script src="/js/select-menu.js" defer></script>
+  <script src="/js/side-menu.js" defer></script>
+  <script src="/js/holidays.js" defer></script>
+</head>
+<body class="app-page">
+  <header class="topbar">
+    <p class="wordmark">surge <span class="product">Hiring Copilot</span></p>
+    <div class="who">
+      <p class="who-text"><span id="user-name" class="who-name">Loading</span> <span id="user-role" class="who-role"></span></p>
+      <button type="button" id="signout" class="ghost">Sign out</button>
+    </div>
+  </header>
+
+  <main class="workspace wide">
+    <h1 id="page-title" tabindex="-1">Holidays</h1>
+    <p class="lead">Interviews cannot be booked on a holiday of a blocking type. Past holidays are kept as they are.</p>
+    <p id="page-error" class="error" role="alert" hidden></p>
+    <p id="page-status" role="status"></p>
+
+    <form id="blocking-form" class="panel-box" novalidate>
+      <h2>Which types block interviews</h2>
+      <fieldset>
+        <legend class="visually-hidden">Blocking holiday types</legend>
+        <div id="blocking-choices"></div>
+      </fieldset>
+      <p id="blocking-error" class="field-error" role="alert" hidden></p>
+      <button type="submit" id="blocking-button" class="primary inline">Save blocking types</button>
+    </form>
+
+    <form id="holiday-form" class="panel-box" novalidate autocomplete="off">
+      <h2 id="holiday-form-title">Add a holiday</h2>
+      <div class="field">
+        <label for="holidayDate">Date</label>
+        <input id="holidayDate" type="date" required aria-describedby="holidayDate-error">
+        <p id="holidayDate-error" class="field-error" role="alert" hidden></p>
+      </div>
+      <div class="field">
+        <label for="name">Name</label>
+        <input id="name" type="text" maxlength="100" required aria-describedby="name-error">
+        <p id="name-error" class="field-error" role="alert" hidden></p>
+      </div>
+      <fieldset class="field">
+        <legend>Types</legend>
+        <div id="holiday-choices"></div>
+        <p id="holidayTypes-error" class="field-error" role="alert" hidden></p>
+      </fieldset>
+      <button type="submit" id="save-button" class="primary inline">Add holiday</button>
+      <button type="button" id="cancel-button" class="ghost" hidden>Cancel edit</button>
+    </form>
+
+    <div class="field">
+      <label for="year">Year</label>
+      <select id="year"></select>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col">Name</th>
+            <th scope="col">Types</th>
+            <th scope="col">Blocks interviews</th>
+            <th scope="col">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="holiday-rows"></tbody>
+      </table>
+    </div>
+  </main>
+</body>
+</html>

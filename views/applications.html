@@ -7,6 +7,7 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/css/site.css">
   <script src="/js/common.js" defer></script>
+  <script src="/js/select-menu.js" defer></script>
   <script src="/js/side-menu.js" defer></script>
   <script src="/js/applications.js" defer></script>
 </head>
@@ -24,6 +25,15 @@
     <p id="applications-loading" class="loading-message" role="status">Loading your applications…</p>
     <p id="applications-error" class="error" role="alert" hidden></p>
     <section id="applications-list" aria-live="polite" aria-busy="true"></section>
+    <section aria-labelledby="interviews-heading">
+      <h2 id="interviews-heading">Your interviews</h2>
+      <p id="interviews-status" class="hint" role="status"></p>
+      <div id="interviews-list"></div>
+    </section>
+    <section aria-labelledby="messages-heading">
+      <h2 id="messages-heading">Messages</h2>
+      <div id="messages-list"></div>
+    </section>
   </main>
 </body>
 </html>

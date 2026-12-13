@@ -31,13 +31,4 @@
   if (signOut) {
     signOut.addEventListener('click', () => Surge.PostJson('/api/auth/logout').finally(() => window.location.replace('/')));
   }
-  // I show the email on the profile page, or the username if there is no email yet.
-  const email = document.getElementById('profile-email');
-  if (email) {
-    Surge.GetCurrentUser().then((result) => {
-      if (result.status === 200 && result.data && result.data.user) {
-        email.textContent = result.data.user.email || result.data.user.username;
-      }
-    });
-  }
 })();

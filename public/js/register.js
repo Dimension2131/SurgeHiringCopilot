@@ -16,17 +16,13 @@
   });
   const checklistItems = Array.from(document.querySelectorAll('#password-requirements li'));
 
-  // These five checks copy the password rules in src/util/InputValidation.js, so the checklist can tick
-  // them off while the person types. The server checks again when the form is sent, because the
-  // browser can be bypassed. If I change the rules in one place I need to change them in the other.
-  const CommonPasswords = ['password', '12345678', '123456789', 'qwertyuiop', 'password1',
-    'iloveyou1', 'letmein123', 'admin1234', '11111111', '00000000'];
+  // These four checks copy rules in src/util/InputValidation.js, so the checklist can tick them off while the
+  // person types. The server checks them again, and also refuses common passwords, which I only say when it happens.
   const PasswordRequirements = {
     length: (password) => password.length >= 8 && password.length <= 128,
     letter: (password) => /\p{L}/u.test(password),
     number: (password) => /\p{N}/u.test(password),
     username: (password, username) => !username || password.toLowerCase() !== username.trim().toLowerCase(),
-    common: (password) => !CommonPasswords.includes(password.toLowerCase()),
   };
 
   Surge.SetUpPasswordToggle(document.getElementById('toggle-password'), [inputs.password, inputs.confirm]);

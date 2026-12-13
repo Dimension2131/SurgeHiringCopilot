@@ -59,7 +59,7 @@ const CopiedColumns = 'id, requested_by, hiring_manager_id, job_title, positions
 // statuses (including APPROVED and DECLINED). SQLite cannot change a CHECK rule in place, so I follow
 // SQLite's own recipe: build a new table, copy the rows across, drop the old table and rename the new one.
 // Requisitions that were APPROVED or DECLINED (statuses that no longer exist) are removed together with
-// their history, as agreed for Phase 1; every other requisition and its history is kept exactly as it was.
+// their history, because the app can no longer show them; every other requisition and its history is kept exactly as it was.
 // The swap happens in one transaction, so a failure leaves the old table untouched. I return how many old
 // requisitions were removed.
 function UpgradeStatusRule(db) {
@@ -120,7 +120,7 @@ function CreateHiringRequestTables(db) {
   if (ColumnExists(db, 'hiring_requests', 'team')) {
     db.exec('ALTER TABLE hiring_requests DROP COLUMN team');
   }
-  // Every requisition has an assigned hiring manager. The column is new in Phase 2c, so I add it to a table that
+  // Every requisition has an assigned hiring manager. Older tables do not have the column, so I add it to a table that
   // already exists, and give every requisition without one its own Project Leader as hiring manager (the
   // default). I do this before the status upgrade, because that rebuild copies this column across too.
   AddColumnIfMissing(db, 'hiring_requests', 'hiring_manager_id', 'INTEGER REFERENCES users(id)');
@@ -218,6 +218,29 @@ function CreateHiringRequestStore(db) {
       return statements.listByHiringManager.all(userId).map(ConvertRowToObject);
     },
 
+    // I list open requisitions whose hiring manager can no longer decide: deactivated, or moved to another role.
+    ListOpenWithUnavailableManager() {
+      return db.prepare('SELECT r.id AS vacancyId, r.job_title AS jobTitle, r.requested_by AS requestedBy, m.display_name AS managerName' +
+        ' FROM hiring_requests r JOIN users m ON m.id = r.hiring_manager_id' +
+        " WHERE r.status = 'VACANCY_OPEN' AND (m.is_active = 0 OR m.role NOT IN ('PROJECT_LEADER', 'HIRING_MANAGER'))").all();
+    },
+
+    // I list who may take over: active hiring managers and the requisition's own Project Leader.
+    ListReplacementManagers(requestedBy) {
+      return db.prepare('SELECT id, display_name AS displayName FROM users WHERE is_active = 1' +
+        " AND (role = 'HIRING_MANAGER' OR (id = ? AND role = 'PROJECT_LEADER')) ORDER BY display_name").all(requestedBy);
+    },
+
+    // I change the hiring manager and write it into the history in the same transaction.
+    ReplaceHiringManager(requestId, managerId, actorId, comment) {
+      return RunInTransaction(db, () => {
+        db.prepare('UPDATE hiring_requests SET hiring_manager_id = ? WHERE id = ?').run(managerId, requestId);
+        db.prepare("INSERT INTO hiring_request_events (request_id, actor_id, event_type, from_status, to_status, comment) VALUES (?, ?, 'HIRING_MANAGER_CHANGED', 'VACANCY_OPEN', 'VACANCY_OPEN', ?)")
+          .run(requestId, actorId, comment);
+        return { ok: true };
+      });
+    },
+
     // I list everything that happened to a requisition, oldest first, for the history on the detail page.
     ListEvents(requestId) {
       return statements.listEvents.all(requestId).map(ConvertRowToObject);
@@ -240,6 +263,15 @@ function CreateHiringRequestStore(db) {
         statements.insertEvent.run(id, actorId, eventType, expectedStatus, newStatus, comment);
         return { ok: true };
       });
+    },
+
+    // I mark a requisition FILLED and write the history entry, but I do not open my own transaction: I am only called
+    // from inside a unit that already holds one (the HR send), so the closing and the send are saved together.
+    MarkFilledInsideUnit({ id, actorId, comment, eventType }) {
+      const info = statements.updateStatus.run(RequestStatuses.FILLED, RequestStatuses.FILLED, id, RequestStatuses.VACANCY_OPEN);
+      if (Number(info.changes) === 0) return { ok: false, reason: 'changed' };
+      statements.insertEvent.run(id, actorId, eventType, RequestStatuses.VACANCY_OPEN, RequestStatuses.FILLED, comment);
+      return { ok: true };
     },
 
     // I move a requisition to a new status and record who did it and why. I return { ok: false, reason:

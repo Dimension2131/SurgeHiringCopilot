@@ -1,19 +1,15 @@
 'use strict';
 
+const { CommonPasswords } = require('../config/CommonPasswords');
+
 // A username is 3 to 32 characters: lowercase letters, numbers, dots, dashes and underscores.
 const UsernamePattern = /^[a-z0-9._-]{3,32}$/;
 // A full name is 2 to 60 characters: letters, spaces, apostrophes, dots and dashes.
 const DisplayNamePattern = /^[\p{L}\p{M}][\p{L}\p{M}' .-]{1,59}$/u;
-// A short list of passwords that are far too easy to guess.
-const CommonPasswords = new Set([
-  'password', '12345678', '123456789', 'qwertyuiop', 'password1',
-  'iloveyou1', 'letmein123', 'admin1234', '11111111', '00000000',
-]);
-
 // These are the rules a new password has to follow. Each rule has the sentence shown to the person and a
-// check that says whether a password meets it. The sign-up page repeats these same five rules as a live
-// checklist (public/js/register.js), so if I change one list I need to change the other. Changing a
-// password later uses the same rules.
+// check that says whether a password meets it. The sign-up page repeats the first four as a live checklist
+// (public/js/register.js); the common-password list stays on the server. Sign-up, changing a password and
+// resetting one all use these rules.
 const PasswordRequirements = [
   { label: 'Use 8 to 128 characters.', isMet: (password) => password.length >= 8 && password.length <= 128 },
   { label: 'Include at least one letter.', isMet: (password) => /\p{L}/u.test(password) },

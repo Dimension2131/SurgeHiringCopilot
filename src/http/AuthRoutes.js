@@ -6,6 +6,9 @@ const { NormalizeUsername, IsLoginPassword, ValidateRegistration } = require('..
 const { CreateRateLimiter, RequireSignedInApi } = require('./AccessGuards');
 const { CanCreateRequests, CanReviewRequests, CanOpenRequestsPage } = require('../config/RequestPermissions');
 const { CanManageJobRoles } = require('../config/JobRolePermissions');
+const { CanViewScreening } = require('../config/ScreeningPermissions');
+const { CanManageHolidays } = require('../config/HolidayRules');
+const { CanBookInterviews, CanRespondToInterviews } = require('../config/InterviewPermissions');
 
 const SessionCookieName = 'surge.sid';
 
@@ -63,7 +66,11 @@ function ToPublicUserDetails(user) {
       createRequests: CanCreateRequests(user.role),
       reviewRequests: CanReviewRequests(user.role),
       manageJobRoles: CanManageJobRoles(user.role),
+      viewScreening: CanViewScreening(user.role),
       manageAccounts: user.role === 'IT_ADMIN',
+      manageHolidays: CanManageHolidays(user.role),
+      bookInterviews: CanBookInterviews(user.role),
+      respondToInterviews: CanRespondToInterviews(user.role),
     },
   };
 }
@@ -75,7 +82,7 @@ function EscapeHtml(value) {
 
 // I build the router that holds the account routes (sign in, who am I, sign out, change password and sign
 // up), all under /api/auth. Keeping them together in one router means the server file only has to mount it once.
-function CreateAuthRouter({ accounts, config, logger, emailService }) {
+function CreateAuthRouter({ accounts, config, logger, emailService, profileService }) {
   const router = express.Router();
   const mailer = emailService || { Send: async () => ({ sent: false }) };
 
@@ -122,7 +129,9 @@ function CreateAuthRouter({ accounts, config, logger, emailService }) {
   // I tell the browser who is signed in right now. The pages call this when they load so they can show the
   // person's name and role, and they send them back to sign-in if the session has ended.
   router.get('/me', RequireSignedInApi, (req, res) => {
-    res.json({ user: ToPublicUserDetails(req.currentUser) });
+    // I also say whether there is a photo, so the avatar knows whether to ask for it.
+    const hasPhoto = Boolean(profileService && profileService.HasPhoto(req.currentUser));
+    res.json({ user: Object.assign(ToPublicUserDetails(req.currentUser), { hasPhoto }) });
   });
 
   // I sign the person out by destroying their session on the server and removing the cookie from the browser.
@@ -195,8 +204,8 @@ function CreateAuthRouter({ accounts, config, logger, emailService }) {
   // I accept a new password only when the one-time reset token is valid and unused.
   router.post('/reset-password', CreateRateLimiter({ windowMs: 15 * 60 * 1000, limit: 10, message: 'Too many reset attempts. Please wait before trying again.' }), async (req, res) => {
     const body = req.body || {};
-    const ok = await accounts.ResetPassword(body.token, body.password);
-    return ok ? res.json({ ok: true }) : res.status(400).json({ error: 'That reset link is invalid or has expired. Request a new one.' });
+    const result = await accounts.ResetPassword(body.token, body.password);
+    return result.ok ? res.json({ ok: true }) : res.status(400).json({ error: result.error });
   });
 
   // I send a fresh one-hour verification link only to the signed-in, unverified candidate.

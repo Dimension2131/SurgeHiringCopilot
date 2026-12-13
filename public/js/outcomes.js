@@ -1,0 +1,100 @@
+'use strict';
+
+// I show HR the outcome messages that are waiting: the AI draft for each decided application, with the subject and
+// text editable. Sending is permanent, so the first click only asks. Everything from the server goes onto the page
+// as text, and the candidate's name never appears here.
+(function InitialiseOutcomesPage() {
+  const list = document.getElementById('outcomes-list');
+  const status = document.getElementById('outcomes-status');
+  const OutcomesUrl = '/api/outcome-messages';
+
+  // I add an element with plain text to a parent.
+  function AddText(parent, tagName, text, className) {
+    const element = document.createElement(tagName);
+    element.textContent = text;
+    if (className) element.className = className;
+    parent.appendChild(element);
+    return element;
+  }
+
+  // I add a labelled text field and return it.
+  function AddField(parent, tagName, labelText, value, maxLength, idText) {
+    const label = AddText(parent, 'label', labelText);
+    const field = document.createElement(tagName);
+    field.id = idText;
+    label.htmlFor = idText;
+    field.value = value;
+    field.maxLength = maxLength;
+    if (tagName === 'textarea') field.rows = 10;
+    parent.appendChild(field);
+    return field;
+  }
+
+  // I send the edited message, then reload the list and say what happened.
+  async function SendMessage(message, subjectField, bodyField, button) {
+    await Surge.RunWithButtonDisabled(button, async () => {
+      const result = await Surge.PostJson(OutcomesUrl + '/' + message.id + '/send', { subject: subjectField.value, body: bodyField.value });
+      await LoadList();
+      status.textContent = result.status === 200 ? 'Sent. The candidate can now see the outcome.' : (result.data && result.data.error) || 'I could not send that. Please try again.';
+    });
+  }
+
+  // I ask for a new draft after a failure.
+  async function RetryDraft(message, button) {
+    await Surge.RunWithButtonDisabled(button, async () => {
+      const result = await Surge.PostJson(OutcomesUrl + '/' + message.id + '/retry', {});
+      await LoadList();
+      status.textContent = result.status === 200 ? 'Asked for a new draft.' : (result.data && result.data.error) || 'I could not do that. Please try again.';
+    });
+  }
+
+  // I draw a draft HR can edit and send. The first click on Send only asks for confirmation.
+  function AddEditableDraft(row, message, limits) {
+    const subjectField = AddField(row, 'input', 'Subject', message.subject, limits.subjectMax, 'outcome-subject-' + message.id);
+    const bodyField = AddField(row, 'textarea', 'Message', message.body, limits.bodyMax, 'outcome-body-' + message.id);
+    const sendButton = AddText(row, 'button', 'Send to candidate');
+    sendButton.type = 'button';
+    let isArmed = false;
+    sendButton.addEventListener('click', () => {
+      if (!isArmed) {
+        isArmed = true;
+        sendButton.textContent = 'Click again to confirm: send now';
+        return;
+      }
+      SendMessage(message, subjectField, bodyField, sendButton);
+    });
+  }
+
+  // I draw one waiting message in the way its state allows.
+  function AddMessage(message, limits) {
+    const row = document.createElement('section');
+    row.className = 'screening-row';
+    AddText(row, 'h2', message.label + ' · ' + message.jobTitle);
+    AddText(row, 'p', message.outcomeLabel, 'hint');
+    if (message.canSend) {
+      AddEditableDraft(row, message, limits);
+    } else if (message.canRetry) {
+      AddText(row, 'p', 'The AI could not write this draft. ' + (message.errorMessage || ''), 'hint');
+      const retryButton = AddText(row, 'button', 'Draft again');
+      retryButton.type = 'button';
+      retryButton.addEventListener('click', () => RetryDraft(message, retryButton));
+    } else {
+      AddText(row, 'p', 'The draft is being written. Refresh in a moment.', 'hint');
+    }
+    list.appendChild(row);
+  }
+
+  // I reload the list of messages waiting for HR.
+  async function LoadList() {
+    const result = await Surge.GetJson(OutcomesUrl);
+    list.replaceChildren();
+    if (result.status !== 200 || !result.data) {
+      status.textContent = 'I could not load the list. Please refresh.';
+      return;
+    }
+    result.data.messages.forEach((message) => AddMessage(message, result.data.limits));
+    status.textContent = result.data.messages.length ? 'Name marker: ' + result.data.namePlaceholder : 'No outcome message is waiting.';
+  }
+
+  LoadList().catch(() => { status.textContent = 'I could not load the list. Please refresh.'; });
+})();

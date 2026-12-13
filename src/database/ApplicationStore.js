@@ -1,13 +1,16 @@
 'use strict';
 
 const { RunInTransaction } = require('./Transactions');
-const { AddColumnIfMissing } = require('./SchemaHelpers');
+const { AddColumnIfMissing, ToSqlList } = require('./SchemaHelpers');
 const { ApplicationStatuses } = require('../config/ApplicationWorkflow');
 
-// I keep candidate identity and application status separate from the anonymous assessment profile.
-function CreateApplicationStore(db) {
-  db.exec(
-    'CREATE TABLE IF NOT EXISTS vacancy_applications (' +
+const ApplicationStatusList = ToSqlList(Object.values(ApplicationStatuses));
+
+// I describe the applications table in one place, so the first-run create and the later rebuild cannot drift
+// apart. The status CHECK lists every stage in ApplicationStatuses.
+function ApplicationTableDefinition(tableName) {
+  return (
+    'CREATE TABLE IF NOT EXISTS ' + tableName + ' (' +
     ' id INTEGER PRIMARY KEY AUTOINCREMENT,' +
     ' request_id INTEGER NOT NULL REFERENCES hiring_requests(id) ON DELETE CASCADE,' +
     ' candidate_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,' +
@@ -15,17 +18,71 @@ function CreateApplicationStore(db) {
     ' cv_storage_path TEXT NOT NULL,' +
     ' cv_mime_type TEXT NOT NULL CHECK (cv_mime_type IN (\'application/pdf\', \'application/vnd.openxmlformats-officedocument.wordprocessingml.document\')),' +
     ' cv_text TEXT NOT NULL,' +
-    " status TEXT NOT NULL DEFAULT '" + ApplicationStatuses.RECEIVED + "' CHECK (status IN ('" + ApplicationStatuses.RECEIVED + "'))," +
+    " status TEXT NOT NULL DEFAULT '" + ApplicationStatuses.RECEIVED + "' CHECK (status IN (" + ApplicationStatusList + "))," +
     " submitted_at TEXT NOT NULL DEFAULT (datetime('now'))," +
     ' UNIQUE(candidate_id, request_id)' +
-    ');' +
-    'CREATE INDEX IF NOT EXISTS idx_vacancy_applications_candidate ON vacancy_applications(candidate_id, submitted_at DESC);'
+    ');'
   );
+}
 
-  // I add internal assessment and retention fields without rebuilding the table that already holds candidate applications.
-  AddColumnIfMissing(db, 'vacancy_applications', 'assessment_status', "TEXT NOT NULL DEFAULT 'PENDING' CHECK (assessment_status IN ('PENDING', 'RUNNING', 'ASSESSED', 'MANUAL_REVIEW', 'FAILED', 'EXPIRED'))");
-  AddColumnIfMissing(db, 'vacancy_applications', 'assessment_error', 'TEXT');
-  AddColumnIfMissing(db, 'vacancy_applications', 'cv_retention_deleted_at', 'TEXT');
+// The columns I copy across when I rebuild the table. Older databases get the last six through AddColumnIfMissing.
+const ApplicationColumnsToCopy = [
+  'id', 'request_id', 'candidate_id', 'cv_original_name', 'cv_storage_path', 'cv_mime_type', 'cv_text', 'status',
+  'submitted_at', 'assessment_status', 'assessment_error', 'cv_retention_deleted_at', 'shortlisted_by', 'shortlisted_at',
+  'rejection_recommended_by', 'rejection_reason', 'rejection_recommended_at', 'rejection_previous_status',
+  'rejection_decided_by', 'rejection_decided_at', 'rejection_decision_note',
+].join(', ');
+
+// SQLite cannot change a CHECK rule in place, so when an older table does not allow every current stage I
+// rebuild it: make the new table, copy every row, drop the old one and rename. The swap is one transaction, so
+// a failure leaves the old table untouched. Every row keeps its id and its status. Foreign keys are switched
+// off while I swap (that setting can only change outside a transaction), and I check every link before committing.
+function UpgradeApplicationStatusRule(db) {
+  const table = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'vacancy_applications'").get();
+  if (!table || Object.values(ApplicationStatuses).every((status) => table.sql.includes("'" + status + "'"))) return;
+  db.exec('PRAGMA foreign_keys = OFF;');
+  try {
+    RunInTransaction(db, () => {
+      db.exec('DROP TABLE IF EXISTS vacancy_applications_upgrade;');
+      db.exec(ApplicationTableDefinition('vacancy_applications_upgrade'));
+      AddUpgradeColumns(db, 'vacancy_applications_upgrade');
+      db.exec('INSERT INTO vacancy_applications_upgrade (' + ApplicationColumnsToCopy + ') SELECT ' + ApplicationColumnsToCopy + ' FROM vacancy_applications;');
+      db.exec('DROP TABLE vacancy_applications;');
+      db.exec('ALTER TABLE vacancy_applications_upgrade RENAME TO vacancy_applications;');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_vacancy_applications_candidate ON vacancy_applications(candidate_id, submitted_at DESC);');
+      if (db.prepare('PRAGMA foreign_key_check').all().length > 0) {
+        throw new Error('Upgrading the vacancy_applications table would break links between tables, so nothing was changed.');
+      }
+      return { ok: true };
+    });
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON;');
+  }
+}
+
+// I add the columns that were not in the very first version of the table. I run it on the live table and on the
+// rebuilt one, so both always end up with the same columns.
+function AddUpgradeColumns(db, tableName) {
+  AddColumnIfMissing(db, tableName, 'assessment_status', "TEXT NOT NULL DEFAULT 'PENDING' CHECK (assessment_status IN ('PENDING', 'RUNNING', 'ASSESSED', 'MANUAL_REVIEW', 'FAILED', 'EXPIRED'))");
+  AddColumnIfMissing(db, tableName, 'assessment_error', 'TEXT');
+  AddColumnIfMissing(db, tableName, 'cv_retention_deleted_at', 'TEXT');
+  AddColumnIfMissing(db, tableName, 'shortlisted_by', 'INTEGER REFERENCES users(id)');
+  AddColumnIfMissing(db, tableName, 'shortlisted_at', 'TEXT');
+  AddColumnIfMissing(db, tableName, 'rejection_recommended_by', 'INTEGER REFERENCES users(id)');
+  AddColumnIfMissing(db, tableName, 'rejection_reason', 'TEXT');
+  AddColumnIfMissing(db, tableName, 'rejection_recommended_at', 'TEXT');
+  AddColumnIfMissing(db, tableName, 'rejection_previous_status', 'TEXT');
+  AddColumnIfMissing(db, tableName, 'rejection_decided_by', 'INTEGER REFERENCES users(id)');
+  AddColumnIfMissing(db, tableName, 'rejection_decided_at', 'TEXT');
+  AddColumnIfMissing(db, tableName, 'rejection_decision_note', 'TEXT');
+}
+
+// I keep candidate identity and application status separate from the anonymous assessment profile.
+function CreateApplicationStore(db) {
+  db.exec(ApplicationTableDefinition('vacancy_applications'));
+  db.exec('CREATE INDEX IF NOT EXISTS idx_vacancy_applications_candidate ON vacancy_applications(candidate_id, submitted_at DESC);');
+  AddUpgradeColumns(db, 'vacancy_applications');
+  UpgradeApplicationStatusRule(db);
 
   db.exec(
     'CREATE TABLE IF NOT EXISTS application_ai_jobs (' +
@@ -98,10 +155,16 @@ function CreateApplicationStore(db) {
     failJob: db.prepare("UPDATE application_ai_jobs SET status = 'FAILED', error_message = ?, updated_at = datetime('now') WHERE id = ? AND status = 'RUNNING'"),
     markFailed: db.prepare("UPDATE vacancy_applications SET assessment_status = 'FAILED', assessment_error = ? WHERE id = ? AND assessment_status = 'RUNNING'"),
     listAssessments: db.prepare(
-      'SELECT a.id AS applicationId, p.profile_json AS profileJson, p.judgements_json AS judgementsJson,' +
+      'SELECT a.id AS applicationId, a.status AS status, a.rejection_reason AS rejectionReason, p.profile_json AS profileJson, p.judgements_json AS judgementsJson,' +
       ' p.must_have_coverage AS mustHaveCoverage, p.overall_score AS overallScore, p.assessed_at AS assessedAt' +
       ' FROM vacancy_applications a JOIN application_profiles p ON p.application_id = a.id' +
       " WHERE a.request_id = ? AND a.assessment_status = 'ASSESSED' ORDER BY a.id"
+    ),
+    listManualReview: db.prepare(
+      "SELECT id AS applicationId FROM vacancy_applications WHERE request_id = ? AND assessment_status = 'MANUAL_REVIEW' ORDER BY id"
+    ),
+    countUnassessed: db.prepare(
+      "SELECT COUNT(*) AS total FROM vacancy_applications WHERE request_id = ? AND assessment_status IN ('PENDING', 'RUNNING', 'FAILED')"
     ),
     listExpired: db.prepare(
       'SELECT a.id, a.cv_storage_path AS storagePath FROM vacancy_applications a' +
@@ -112,6 +175,12 @@ function CreateApplicationStore(db) {
     deleteProfile: db.prepare('DELETE FROM application_profiles WHERE application_id = ?'),
     clearCv: db.prepare("UPDATE vacancy_applications SET cv_original_name = '', cv_storage_path = '', cv_text = '', cv_retention_deleted_at = datetime('now'), assessment_status = 'EXPIRED', assessment_error = NULL WHERE id = ?"),
     expireJobs: db.prepare("UPDATE application_ai_jobs SET status = 'FAILED', error_message = 'CV retention period expired.', updated_at = datetime('now') WHERE application_id = ? AND status IN ('QUEUED', 'RUNNING')"),
+    findForScreening: db.prepare('SELECT id AS applicationId, request_id AS vacancyId, status, assessment_status AS assessmentStatus FROM vacancy_applications WHERE id = ?'),
+    markShortlisted: db.prepare(
+      "UPDATE vacancy_applications SET status = ?, shortlisted_by = ?, shortlisted_at = datetime('now')" +
+      " WHERE id = ? AND status = ? AND assessment_status = 'ASSESSED' AND cv_retention_deleted_at IS NULL"
+    ),
+    findContact: db.prepare('SELECT u.display_name AS name, u.email AS email FROM vacancy_applications a JOIN users u ON u.id = a.candidate_id WHERE a.id = ?'),
     auditIdentity: db.prepare('INSERT INTO application_identity_access_audit (application_id, actor_id, access_reason) VALUES (?, ?, ?)'),
   };
 
@@ -205,12 +274,22 @@ function CreateApplicationStore(db) {
     ListAssessmentsForVacancy(requestId) {
       return statements.listAssessments.all(requestId).map((row) => ({
         applicationId: row.applicationId,
+        status: row.status,
+        rejectionReason: row.rejectionReason,
         profile: JSON.parse(row.profileJson),
         judgements: JSON.parse(row.judgementsJson),
         mustHaveCoverage: row.mustHaveCoverage,
         overallScore: row.overallScore,
         assessedAt: row.assessedAt,
       }));
+    },
+    // I return only the ids of applications that need a person to read the CV, because no safe score exists for them.
+    ListManualReviewForVacancy(requestId) {
+      return statements.listManualReview.all(requestId).map((row) => ({ applicationId: row.applicationId }));
+    },
+    // I count the applications that are not scored yet (waiting, running or failed) without returning anything about them.
+    CountUnassessedForVacancy(requestId) {
+      return Number(statements.countUnassessed.get(requestId).total);
     },
     // I find only applications whose vacancy has been closed for at least twelve months.
     ListExpiredCvArtifacts() { return statements.listExpired.all().map((row) => Object.assign({}, row)); },
@@ -222,6 +301,78 @@ function CreateApplicationStore(db) {
         statements.expireJobs.run(applicationId);
         return { ok: true };
       });
+    },
+    // I return only what screening needs to decide whether an application may be shortlisted: which vacancy it
+    // belongs to, its stage and whether it was assessed. I never join the candidate here.
+    FindApplicationForScreening(applicationId) {
+      const row = statements.findForScreening.get(applicationId);
+      return row ? Object.assign({}, row) : null;
+    },
+    // I move an assessed application from RECEIVED to SHORTLISTED and record who did it and when. The stage is
+    // checked inside the UPDATE, so two clicks at once cannot both succeed. I return true only if this call changed it.
+    // I park the application for the hiring manager and remember the stage it came from.
+    MarkRejectionRecommended(applicationId, actorId, reason) {
+      const result = db.prepare('UPDATE vacancy_applications SET rejection_previous_status = status, status = ?,' +
+        ' rejection_recommended_by = ?, rejection_reason = ?, rejection_recommended_at = CURRENT_TIMESTAMP,' +
+        ' rejection_decided_by = NULL, rejection_decided_at = NULL, rejection_decision_note = NULL' +
+        " WHERE id = ? AND status IN (?, ?) AND assessment_status = 'ASSESSED'")
+        .run(ApplicationStatuses.REJECTION_RECOMMENDED, actorId, reason, applicationId,
+          ApplicationStatuses.RECEIVED, ApplicationStatuses.SHORTLISTED);
+      return Number(result.changes) === 1;
+    },
+
+    // I undo a recommendation that nobody has decided yet.
+    WithdrawRejectionRecommendation(applicationId) {
+      const result = db.prepare('UPDATE vacancy_applications SET status = rejection_previous_status, rejection_reason = NULL' +
+        ' WHERE id = ? AND status = ?').run(applicationId, ApplicationStatuses.REJECTION_RECOMMENDED);
+      return Number(result.changes) === 1;
+    },
+
+    // I find what I need to check who may decide on an application.
+    FindRejectionContext(applicationId) {
+      return db.prepare('SELECT a.status AS status, a.request_id AS vacancyId, h.hiring_manager_id AS hiringManagerId' +
+        ' FROM vacancy_applications a JOIN hiring_requests h ON h.id = a.request_id WHERE a.id = ?').get(applicationId) || null;
+    },
+
+    // I list the vacancies where this person has recommendations waiting.
+    ListVacancyIdsAwaitingDecision(userId) {
+      return db.prepare('SELECT DISTINCT a.request_id AS vacancyId FROM vacancy_applications a' +
+        ' JOIN hiring_requests h ON h.id = a.request_id WHERE a.status = ? AND h.hiring_manager_id = ?')
+        .all(ApplicationStatuses.REJECTION_RECOMMENDED, userId).map((row) => row.vacancyId);
+    },
+
+    // I decide a whole batch in one transaction, so it is saved completely or not at all. For a confirmed rejection I
+    // call onConfirmed(applicationId) inside that same transaction, so a confirmed rejection always has its outcome
+    // message queued with it (Phase 13b).
+    DecideRejections(applicationIds, actorId, isConfirmed, note, onConfirmed) {
+      const newStatus = isConfirmed ? '?' : 'rejection_previous_status';
+      const update = db.prepare('UPDATE vacancy_applications SET status = ' + newStatus + ', rejection_decided_by = ?,' +
+        ' rejection_decided_at = CURRENT_TIMESTAMP, rejection_decision_note = ? WHERE id = ? AND status = ?');
+      return RunInTransaction(db, () => {
+        for (const applicationId of applicationIds) {
+          const values = [actorId, note, applicationId, ApplicationStatuses.REJECTION_RECOMMENDED];
+          if (isConfirmed) values.unshift(ApplicationStatuses.NOT_SELECTED);
+          if (Number(update.run(...values).changes) !== 1) return { ok: false };
+          if (isConfirmed && onConfirmed) onConfirmed(applicationId);
+        }
+        return { ok: true };
+      });
+    },
+
+    MarkShortlisted(applicationId, actorId) {
+      const result = statements.markShortlisted.run(ApplicationStatuses.SHORTLISTED, actorId, applicationId, ApplicationStatuses.RECEIVED);
+      return Number(result.changes) === 1;
+    },
+    // I return the candidate's name and email. Only the reveal path may call this, after it has written the audit row.
+    FindCvText(applicationId) {
+      const row = db.prepare('SELECT cv_text AS cvText FROM vacancy_applications WHERE id = ?').get(applicationId);
+      return row && row.cvText ? row.cvText : '';
+    },
+
+    // I look up the name and email behind an application.
+    FindCandidateContact(applicationId) {
+      const row = statements.findContact.get(applicationId);
+      return row ? { name: row.name, email: row.email || '' } : null;
     },
     // I leave an audit record whenever a later authorised workflow reveals an application's identity.
     RecordIdentityAccess(applicationId, actorId, reason) {
