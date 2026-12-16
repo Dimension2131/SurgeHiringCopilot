@@ -37,6 +37,7 @@ const { CanManageJobRoles } = require('./config/JobRolePermissions');
 const { CanViewScreening } = require('./config/ScreeningPermissions');
 const { CreateScreeningRouter } = require('./http/ScreeningRoutes');
 const { CreateScreeningService } = require('./applications/ScreeningService');
+const { CreateRejectedInterviewRelease } = require('./interviews/RejectedInterviewRelease');
 const { CreateRejectionService, CanDecideRejections } = require('./applications/RejectionService');
 const { CreateManagerCoverService } = require('./applications/ManagerCoverService');
 const { CreateRejectionRouter } = require('./http/RejectionRoutes');
@@ -46,10 +47,18 @@ const { CreateInterviewScoreService } = require('./interviews/InterviewScoreServ
 const { CreateInterviewScoreRouter } = require('./http/InterviewScoreRoutes');
 const { CreateHiringDecisionService } = require('./interviews/HiringDecisionService');
 const { CreateHiringDecisionRouter } = require('./http/HiringDecisionRoutes');
+const { CreatePhaseProgressService } = require('./interviews/PhaseProgressService');
+const { CreatePhaseCompletionRouter } = require('./http/PhaseCompletionRoutes');
 const { CreateOutcomeMessageService } = require('./outcomes/OutcomeMessageService');
 const { CreateVacancyClosureService } = require('./outcomes/VacancyClosureService');
+const { CreateFixedRejectionSender } = require('./outcomes/FixedRejectionSender');
 const { CreateOutcomeMessageRouter } = require('./http/OutcomeMessageRoutes');
+const { CreateQuestionPackRouter } = require('./http/QuestionPackRoutes');
+const { CreateQuestionPackService } = require('./interviews/QuestionPackService');
+const { CreateInterviewSummaryRouter } = require('./http/InterviewSummaryRoutes');
+const { CreateInterviewSummaryService } = require('./interviews/InterviewSummaryService');
 const { CreateMessageService } = require('./messages/MessageService');
+const { CreateCalendarInviteService } = require('./interviews/CalendarInviteService');
 const { CreateMessageRouter } = require('./http/MessageRoutes');
 const { CanOpenInterviewsPage } = require('./config/InterviewPermissions');
 const { CreateSqliteSessionStore } = require('./http/SqliteSessionStore');
@@ -57,6 +66,9 @@ const { CreateHolidayService, FormatCompanyDate } = require('./holidays/HolidayS
 const { ListNextWorkingDates } = require('./interviews/InterviewerSuggestion');
 const { CreateHolidayRouter } = require('./http/HolidayRoutes');
 const { CanManageHolidays } = require('./config/HolidayRules');
+const { CreateAvailabilityRouter } = require('./http/AvailabilityRoutes');
+const { CreateAvailabilityService } = require('./availability/AvailabilityService');
+const { CanManageOwnAvailability } = require('./config/AvailabilityRules');
 
 const PublicDirectory = path.resolve(__dirname, '..', 'public');
 const ViewsDirectory = path.resolve(__dirname, '..', 'views');
@@ -228,6 +240,11 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
     app.use('/api/interview-scores', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '8kb', strict: true }), CreateInterviewScoreRouter({ scoreService: options.scoreService }));
   }
 
+  // I mount the marking of unscored interview phases only when a progress service is passed in.
+  if (options && options.progressService) {
+    app.use('/api/phase-completions', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '4kb', strict: true }), CreatePhaseCompletionRouter({ progressService: options.progressService }));
+  }
+
   // I mount the hiring manager's final decision only when a decision service is passed in.
   if (options && options.decisionService) {
     app.use('/api/final-decisions', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '4kb', strict: true }), CreateHiringDecisionRouter({ decisionService: options.decisionService }));
@@ -238,8 +255,23 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
     app.use('/api/outcome-messages', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '16kb', strict: true }), CreateOutcomeMessageRouter({ outcomeService: options.outcomeService }));
   }
 
+  // I mount the question pack only when a pack service is passed in.
+  if (options && options.packService) {
+    app.use('/api/question-packs', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '32kb', strict: true }), CreateQuestionPackRouter({ packService: options.packService }));
+  }
+
+  // I mount HR's AI interview summaries only when a summary service is passed in.
+  if (options && options.summaryService) {
+    app.use('/api/interview-summaries', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '4kb', strict: true }), CreateInterviewSummaryRouter({ summaryService: options.summaryService }));
+  }
+
   if (options && options.holidayService) {
     app.use('/api/holidays', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '4kb', strict: true }), CreateHolidayRouter({ holidayService: options.holidayService, config }));
+  }
+
+  // I mount each person's own busy time only when an availability service is passed in.
+  if (options && options.availabilityService) {
+    app.use('/api/availability', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '4kb', strict: true }), CreateAvailabilityRouter({ availabilityService: options.availabilityService, config }));
   }
 
   if (staffAccounts) {
@@ -308,6 +340,9 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
   app.get('/holidays', AccessGuards.DisableCaching, AccessGuards.CreateRolePageGuard(CanManageHolidays, NoAccessPage),
     (req, res) => res.sendFile(path.join(ViewsDirectory, 'holidays.html')));
 
+  app.get('/availability', AccessGuards.DisableCaching, AccessGuards.CreateRolePageGuard(CanManageOwnAvailability, NoAccessPage),
+    (req, res) => res.sendFile(path.join(ViewsDirectory, 'availability.html')));
+
   // These two come last: first any address nothing matched, then the safety net for unexpected errors.
   app.use(AccessGuards.NotFoundHandler);
   app.use(AccessGuards.CreateErrorHandler(logger));
@@ -334,6 +369,8 @@ async function StartApplication() {
   const retentionService = CreateApplicationRetentionService({
     applicationStore: database.applications,
     uploadDirectory: path.join(path.dirname(config.databasePath), 'uploads', 'applications'),
+    questionPackStore: database.questionPacks,
+    summaryStore: database.interviewSummaries,
     logger: Logger,
   });
   await retentionService.PurgeExpired().catch((error) => Logger.LogWarn('CV retention could not complete at startup: ' + error.message));
@@ -343,7 +380,11 @@ async function StartApplication() {
   retentionTimer.unref();
 
   const geminiClient = CreateGeminiClient(config);
-  const skillQueue = CreateSkillJobQueue({ aiStore: database.ai, requestStore: database.hiringRequests, vacancyStore: database.vacancies, applicationStore: database.applications, outcomeStore: database.outcomeMessages, geminiClient, logger: Logger });
+  // The summary service wakes the queue after a draft is queued, and the queue calls the service while drafting, so the
+  // wake hook looks the queue up only when it runs. I build the progress service first because the summary service needs it.
+  const progressService = CreatePhaseProgressService({ progressStore: database.phaseCompletions, scoreStore: database.interviewScores, vacancyStore: database.vacancies, logger: Logger });
+  const summaryService = CreateInterviewSummaryService({ summaryStore: database.interviewSummaries, progressService, scoreStore: database.interviewScores, vacancyStore: database.vacancies, onDraftQueued: () => skillQueue.Wake() });
+  const skillQueue = CreateSkillJobQueue({ aiStore: database.ai, requestStore: database.hiringRequests, vacancyStore: database.vacancies, applicationStore: database.applications, outcomeStore: database.outcomeMessages, questionPackStore: database.questionPacks, summaryStore: database.interviewSummaries, summaryService, geminiClient, logger: Logger });
   skillQueue.Start();
   const requestService = CreateHiringRequestService({
     requestStore: database.hiringRequests,
@@ -357,7 +398,7 @@ async function StartApplication() {
     // The closing service is built further down; this runs only when a requisition is withdrawn, long after start-up.
     onWithdrawn: (requestId) => vacancyClosure.HandleWithdrawnVacancy(requestId),
   });
-  const vacancyService = CreateVacancyService({ requestStore: database.hiringRequests, vacancyStore: database.vacancies, aiStore: database.ai, queue: skillQueue, logger: Logger });
+  const vacancyService = CreateVacancyService({ requestStore: database.hiringRequests, vacancyStore: database.vacancies, aiStore: database.ai, templateStore: database.interviewTemplates, queue: skillQueue, logger: Logger });
   const applicationService = CreateApplicationService({ applicationStore: database.applications, vacancyStore: database.vacancies, applicationQueue: skillQueue, logger: Logger, decisionStore: database.hiringDecisions, outcomeStore: database.outcomeMessages });
   const uploadCv = CreateApplicationUpload(config);
   const profilePhotoUpload = CreateProfilePhotoUpload(config);
@@ -365,24 +406,36 @@ async function StartApplication() {
   const candidateAccountService = CreateCandidateAccountService({ database, emailService, config, logger: Logger });
   const screeningService = CreateScreeningService({ applicationStore: database.applications, vacancyStore: database.vacancies, emailService, emailMode: config.emailMode });
   const managerCoverService = CreateManagerCoverService({ requestStore: database.hiringRequests });
-  const rejectionService = CreateRejectionService({ applicationStore: database.applications, screeningService, outcomeStore: database.outcomeMessages, onOutcomeQueued: skillQueue.Wake });
   const holidayService = CreateHolidayService({ holidayStore: database.holidays, logger: Logger });
+  // In demo mode I fill staff calendars with made-up busy time for the next 60 working days.
+  if (config.demoMode) {
+    const todayDate = FormatCompanyDate(new Date());
+    database.busyBlocks.SeedBusyBlocksIfNone(todayDate, ListNextWorkingDates(todayDate, 60, holidayService));
+  }
   // In demo mode I give one senior interviewer a few days of leave, so suggestions have someone to skip.
   const demoInterviewerOnLeave = config.demoMode ? database.FindByUsername('tharushi.fernando') : null;
   if (demoInterviewerOnLeave) {
     database.leave.SeedLeaveIfEmpty(demoInterviewerOnLeave.id, ListNextWorkingDates(FormatCompanyDate(new Date()), 5, holidayService));
   }
   const messageService = CreateMessageService({ messageStore: database.messages, emailService, logger: Logger });
-  const bookingService = CreateInterviewBookingService({ bookingStore: database.interviewBookings, interviewerStore: database.interviewers, leaveStore: database.leave, holidayService, logger: Logger, messageService,
+  const rejectionSender = CreateFixedRejectionSender({ outcomeStore: database.outcomeMessages, messageService });
+  const calendarService = CreateCalendarInviteService({ inviteStore: database.calendarInvites, bookingStore: database.interviewBookings, messageService });
+  const interviewRelease = CreateRejectedInterviewRelease({ bookingStore: database.interviewBookings, messageService, logger: Logger, calendarService });
+  const rejectionService = CreateRejectionService({ applicationStore: database.applications, screeningService, sendRejection: rejectionSender.SendFixedRejection,
+    releaseInterviews: interviewRelease.CancelUpcomingInterviews });
+  rejectionSender.SendStrandedHeldRejections();
+  const bookingService = CreateInterviewBookingService({ bookingStore: database.interviewBookings, progressService, interviewerStore: database.interviewers, leaveStore: database.leave, busyStore: database.busyBlocks, holidayService, logger: Logger, messageService, calendarService,
     findHeldApplicationIds: (candidateId) => database.outcomeMessages.ListHeldOutcomeApplicationIds(candidateId) });
+  const availabilityService = CreateAvailabilityService({ busyStore: database.busyBlocks, bookingStore: database.interviewBookings, staffStore: database.staffProfiles, holidayService });
   const scoreService = CreateInterviewScoreService({ scoreStore: database.interviewScores, vacancyStore: database.vacancies, logger: Logger });
-  const decisionService = CreateHiringDecisionService({ decisionStore: database.hiringDecisions, scoreStore: database.interviewScores, vacancyStore: database.vacancies, logger: Logger,
+  const decisionService = CreateHiringDecisionService({ decisionStore: database.hiringDecisions, progressService, scoreStore: database.interviewScores, vacancyStore: database.vacancies, logger: Logger,
     outcomeStore: database.outcomeMessages, onOutcomeQueued: skillQueue.Wake });
-  const vacancyClosure = CreateVacancyClosureService({ decisionStore: database.hiringDecisions, requestStore: database.hiringRequests, bookingStore: database.interviewBookings, outcomeStore: database.outcomeMessages, logger: Logger, onOutcomeQueued: skillQueue.Wake });
+  const vacancyClosure = CreateVacancyClosureService({ decisionStore: database.hiringDecisions, requestStore: database.hiringRequests, bookingStore: database.interviewBookings, outcomeStore: database.outcomeMessages, logger: Logger, onOutcomeQueued: skillQueue.Wake, rejectionSender, calendarService });
   const outcomeService = CreateOutcomeMessageService({ outcomeStore: database.outcomeMessages, messageService, logger: Logger, onOutcomeQueued: skillQueue.Wake, vacancyClosure });
+  const packService = CreateQuestionPackService({ questionStore: database.questionPacks, logger: Logger, onDraftQueued: skillQueue.Wake });
   const templateService = CreateInterviewTemplateService(database.interviewTemplates);
   const jobRoleService = CreateJobRoleService(database.jobRoles, Logger);
-  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService, vacancyService, applicationService, uploadCv, { sessionStore, screeningService, rejectionService, managerCoverService, holidayService, bookingService, messageService, scoreService, decisionService, outcomeService, profileService, receivePhoto: profilePhotoUpload.receivePhoto, candidateAccountService });
+  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService, vacancyService, applicationService, uploadCv, { sessionStore, screeningService, rejectionService, managerCoverService, holidayService, availabilityService, bookingService, messageService, scoreService, progressService, decisionService, outcomeService, packService, summaryService, profileService, receivePhoto: profilePhotoUpload.receivePhoto, candidateAccountService });
   const server = app.listen(config.port, config.host);
   server.on('listening', () => {
     Logger.LogInfo('Surge Hiring Copilot is running at http://localhost:' + config.port);

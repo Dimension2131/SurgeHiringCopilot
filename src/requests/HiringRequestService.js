@@ -7,7 +7,7 @@ const {
 } = require('../config/RequestWorkflow');
 const { FindInterviewerLevel, PickInterviewersForCandidate } = require('../interviews/InterviewerMatching');
 const {
-  CanCreateRequests, CanSeeAllRequests, CanReviewRequests, CanReadAssignedRequests, CanOpenRequestsPage,
+  CanCreateRequests, CanSeeAllRequests, CanReviewRequests, CanOpenRequestsPage,
 } = require('../config/RequestPermissions');
 const { ValidateHiringRequest, ValidateComment } = require('../util/RequestValidation');
 
@@ -58,6 +58,14 @@ function ReadNote(value, isRequired, missingMessage) {
   return Refuse(400, message, { comment: message });
 }
 
+// I tell whether an edit really changes a saved requisition. Both sides have been cleaned by the same form
+// validation, so extra spaces or Windows line endings alone do not count as a change.
+function HasRequestChanged(row, values) {
+  return Object.keys(values).some((field) => values[field] !== row[field]);
+}
+
+const { ReadPanelSizes } = require('./PanelSizes');
+
 // I build the short version of a requisition used in the list (no job description text), with friendly
 // labels next to each code so the browser never has to translate them.
 function ToRequestSummary(row) {
@@ -81,6 +89,7 @@ function ToRequestSummary(row) {
     targetStartDate: row.targetStartDate,
     templateId: row.templateId,
     templateName: row.templateName,
+    panelSizes: JSON.parse(row.panelSizes || '{}'),
     status: row.status,
     statusLabel: StatusLabels[row.status],
     requesterName: row.requesterName,
@@ -124,9 +133,10 @@ function DescribePhases(phases, row, interviewerStore) {
     };
     if (phase.interviewerKind === InterviewerKinds.HR_RECRUITER) {
       description.runBy = 'HR recruiter';
-    } else if (phase.interviewerKind === InterviewerKinds.HIRING_MANAGER) {
+    } else if (phase.interviewerKind === InterviewerKinds.PROJECT_LEAD) {
       description.runBy = 'Hiring manager';
     } else {
+      description.panelSize = JSON.parse(row.panelSizes || '{}')[phase.position] || 1;
       description.runBy = SeniorityLabels[match.level || targetLevel] + ' ' + row.jobRoleName + ' interviewer';
       description.people = match.people.map((person) => person.displayName);
       if (match.people.length === 0) {
@@ -167,30 +177,34 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
   }
 
   // I check which hiring manager a requisition gets. With none named, or the Project Leader naming themselves,
-  // the Project Leader is the hiring manager. Anyone else must be an active hiring manager. I put the final
-  // answer into values.hiringManagerId (that object is my own copy from the validation, so changing it is safe)
-  // and return an error for the field when the choice is not allowed.
+  // the Project Leader is the hiring manager. Anyone else must be an active Project Leader of the same job role.
+  // I add the panel sizes to the checked values. The template has already been checked when I am called.
+  function CheckPanelSizes(body, values) {
+    const read = ReadPanelSizes(body.panelSizes, templateStore.ListPhases(values.templateId));
+    if (!read.ok) return { panelSizes: read.error };
+    values.panelSizes = read.text;
+    return {};
+  }
+
+  // I put the answer into values.hiringManagerId (my own copy from the validation) and return any field error.
   function CheckHiringManager(user, values) {
     if (values.hiringManagerId === null || values.hiringManagerId === user.id) {
       values.hiringManagerId = user.id;
       return {};
     }
-    if (!hiringManagerStore || !hiringManagerStore.FindActiveById(values.hiringManagerId)) {
+    if (!hiringManagerStore || !hiringManagerStore.FindActiveById(values.hiringManagerId, values.jobRoleId)) {
       return { hiringManagerId: 'Please choose one of the hiring managers in the list.' };
     }
     return {};
   }
 
   // I decide whether this person may see this requisition: HR and management see all of them; a Project
-  // Leader sees only the ones they wrote themselves; a hiring manager sees only the ones assigned to them.
+  // Leader sees the ones they wrote and the ones that name them as hiring manager.
   function CanUserSeeRequest(user, row) {
     if (CanSeeAllRequests(user.role)) {
       return true;
     }
-    if (CanReadAssignedRequests(user.role)) {
-      return row.hiringManagerId === user.id;
-    }
-    return CanCreateRequests(user.role) && row.requestedBy === user.id;
+    return CanCreateRequests(user.role) && (row.requestedBy === user.id || row.hiringManagerId === user.id);
   }
 
   // I work out what this person can do with this requisition right now, so the page only offers real
@@ -214,12 +228,7 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
     if (!CanOpenRequestsPage(user.role)) {
       return RefuseNoAccess();
     }
-    let rows = requestStore.ListByOwner(user.id);
-    if (CanSeeAllRequests(user.role)) {
-      rows = requestStore.ListAll();
-    } else if (CanReadAssignedRequests(user.role)) {
-      rows = requestStore.ListByHiringManager(user.id);
-    }
+    const rows = CanSeeAllRequests(user.role) ? requestStore.ListAll() : requestStore.ListByOwnerOrHiringManager(user.id);
     return { ok: true, requests: rows.map(ToRequestSummary) };
   }
 
@@ -261,6 +270,7 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
       return Refuse(400, 'Please check the details and try again.', checked.errors);
     }
     const choiceErrors = Object.assign(CheckJobRoleAndTemplate(checked.values), CheckHiringManager(user, checked.values));
+    if (!choiceErrors.templateId) Object.assign(choiceErrors, CheckPanelSizes(body, checked.values));
     if (Object.keys(choiceErrors).length > 0) {
       return Refuse(400, 'Please check the details and try again.', choiceErrors);
     }
@@ -274,7 +284,9 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
     if (!CanCreateRequests(user.role)) {
       return RefuseNoAccess();
     }
-    return { ok: true, hiringManagers: hiringManagerStore ? hiringManagerStore.ListActive() : [] };
+    const leads = hiringManagerStore ? hiringManagerStore.ListActive() : [];
+    // The person asking is already the default choice, so I leave them out of the list.
+    return { ok: true, hiringManagers: leads.filter((lead) => lead.id !== user.id) };
   }
 
   // I let a Project Leader change their own requisition while it is still SUBMITTED or has been sent back
@@ -300,11 +312,16 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
     }
 
     const choiceErrors = Object.assign(CheckJobRoleAndTemplate(checked.values), CheckHiringManager(user, checked.values));
+    if (!choiceErrors.templateId) Object.assign(choiceErrors, CheckPanelSizes(body, checked.values));
     if (Object.keys(choiceErrors).length > 0) {
       return Refuse(400, 'Please check the details and try again.', choiceErrors);
     }
 
     const resubmitting = row.status === RequestStatuses.NEEDS_INFO;
+    // HR sent this back for a reason, so I refuse to return it exactly as it was. A note alone is not a change.
+    if (resubmitting && !HasRequestChanged(row, checked.values)) {
+      return Refuse(409, 'Nothing has changed since HR sent this back');
+    }
     const result = requestStore.UpdateOwnedRequest({
       id,
       actorId: user.id,

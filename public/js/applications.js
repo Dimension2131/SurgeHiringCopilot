@@ -38,25 +38,12 @@
     return element;
   }
 
-  // I draw one interview date with an Accept button until the candidate has accepted it. There is no reschedule.
+  // I draw one confirmed interview date. The candidate has nothing to answer.
   function AddInterview(interview) {
     const card = document.createElement('article');
     card.className = 'panel-box application-card';
     AddText(card, 'h3', interview.jobTitle + ' · ' + (interview.phaseName || 'Interview'));
     AddText(card, 'p', interview.interviewDate + ' at ' + interview.startTime + ' Sri Lanka time, ' + interview.durationMinutes + ' minutes');
-    if (interview.candidateAcceptedAt) {
-      AddText(card, 'p', 'You have accepted this date.', 'application-status');
-    } else {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = 'Accept this date';
-      button.addEventListener('click', () => Surge.RunWithButtonDisabled(button, async () => {
-        const result = await Surge.PostJson('/api/interviews/candidate/accept/' + interview.bookingId, {});
-        if (result.status !== 200) interviewsStatus.textContent = (result.data && result.data.error) || 'I could not save that. Please try again.';
-        await LoadInterviews();
-      }));
-      card.appendChild(button);
-    }
     interviewsList.appendChild(card);
   }
 

@@ -9,6 +9,7 @@
   <script src="/js/Common.js" defer></script>
   <script src="/js/SelectMenu.js" defer></script>
   <script src="/js/SideMenu.js" defer></script>
+  <script src="/js/QuestionPacks.js" defer></script>
   <script src="/js/Interviews.js" defer></script>
 </head>
 <body class="app-page interviews-page">
@@ -24,7 +25,23 @@
     <p id="interviews-status" class="hint" role="status">Loading…</p>
 
     <section id="hr-panel" hidden>
-      <p class="lead">Pick a date and time, ask for the suggested interviewer, then book. The suggestion is worked out by the system and cannot be changed by hand.</p>
+      <p class="lead">Pick a date and time and the panel size, ask for the suggested panel, then book. You can also choose the interviewers yourself from the people at the right level who are free at that date and time. A phase can be booked once the earlier phases are finished.</p>
+      <h2 class="section-title">Plan several at once</h2>
+      <article id="bulk-card" class="iv-card">
+        <div class="iv-fields">
+          <label class="iv-field">Vacancy <select id="bulk-vacancy"></select></label>
+          <label class="iv-field">Phase <select id="bulk-phase"></select></label>
+          <label class="iv-field">Panel size for this run <select id="bulk-panel-size"></select></label>
+        </div>
+        <fieldset id="bulk-candidates" class="iv-bulk-list"></fieldset>
+        <label class="iv-field">Working day <input id="bulk-day" type="date"></label>
+        <div id="bulk-days" class="iv-card-actions"></div>
+        <div class="iv-card-actions">
+          <button type="button" id="bulk-add-day" class="ghost small">Add day</button>
+          <button type="button" id="bulk-plan" class="primary small">Make plan</button>
+        </div>
+        <div id="bulk-answer" class="iv-answer" aria-live="polite"></div>
+      </article>
       <h2 class="section-title">To book</h2>
       <div id="bookable-list"></div>
       <h2 class="section-title">Bookings</h2>
@@ -34,10 +51,15 @@
     <section id="interviewer-panel" hidden>
       <p class="lead">These interviews are waiting for you. Candidates are shown without names.</p>
       <div id="mine-list"></div>
+      <h2 id="packs-heading" class="section-title">Question packs</h2>
+      <p class="hint">These questions were approved by HR for candidates whose interview you accepted. They are aimed at what the CV did not fully show.</p>
+      <div id="packs-list"></div>
       <h2 class="section-title">Interviews to score</h2>
       <p class="hint">Once an accepted interview date has arrived, score each criterion from 1 to 5 and add a note. You can change a score until the candidate moves on.</p>
       <div id="score-list"></div>
     </section>
+    <h2 id="complete-heading" class="section-title" hidden>Phases to mark completed</h2>
+    <div id="complete-list" hidden></div>
     <h2 class="section-title">Messages</h2>
     <div id="messages-list"></div>
   </main>

@@ -1,6 +1,8 @@
 'use strict';
 
 const nodemailer = require('nodemailer');
+const { BuildCalendarFile } = require('./CalendarFile');
+const { CalendarSettings } = require('../config/CalendarRules');
 
 // I create one mail sender for the selected mode. Ethereal is a safe preview inbox; Gmail mode rewrites every
 // destination before SMTP sees it; off mode deliberately sends nothing.
@@ -29,7 +31,7 @@ function CreateEmailService(config, logger) {
   }
 
   // I send a message only after checking the configured mode and, for Gmail testing, rewriting its recipient.
-  async function Send({ to, redirectUsername, subject, text, html }) {
+  async function Send({ to, redirectUsername, subject, text, html, invite }) {
     if (config.emailMode === 'off') {
       logger.LogInfo('Email is disabled; message was not sent.');
       return { sent: false, reason: 'off' };
@@ -38,7 +40,14 @@ function CreateEmailService(config, logger) {
     const recipient = config.emailMode === 'gmail_redirect'
       ? config.gmailRedirectBase.replace('{username}', encodeURIComponent(redirectUsername || String(to).split('@')[0]))
       : to;
-    const result = await setup.transport.sendMail({ from: setup.from, to: recipient, subject, text, html });
+    const mail = { from: setup.from, to: recipient, subject, text, html };
+    // The invite names the person's own address even when delivery is redirected, and the sender as organiser.
+    if (invite) {
+      const bracketed = /<([^>]+)>/.exec(setup.from);
+      mail.icalEvent = { filename: CalendarSettings.FILE_NAME, method: invite.method,
+        content: BuildCalendarFile({ invite, organizerEmail: bracketed ? bracketed[1] : setup.from, attendeeEmail: to }) };
+    }
+    const result = await setup.transport.sendMail(mail);
     const previewUrl = nodemailer.getTestMessageUrl(result);
     if (previewUrl) logger.LogInfo('Ethereal email preview: ' + previewUrl);
     return { sent: true, previewUrl: previewUrl || null };

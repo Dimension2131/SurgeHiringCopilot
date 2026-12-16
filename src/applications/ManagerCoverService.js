@@ -9,7 +9,7 @@ function CreateManagerCoverService({ requestStore }) {
       vacancyId: row.vacancyId,
       jobTitle: row.jobTitle,
       managerName: row.managerName,
-      replacements: requestStore.ListReplacementManagers(row.requestedBy),
+      replacements: requestStore.ListReplacementManagers(row.requestedBy, row.jobRoleId),
     }));
     return { ok: true, status: 200, vacancies };
   }

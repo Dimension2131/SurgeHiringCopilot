@@ -25,12 +25,12 @@ function ApplicationTableDefinition(tableName) {
   );
 }
 
-// The columns I copy across when I rebuild the table. Older databases get the last six through AddColumnIfMissing.
+// The columns I copy across when I rebuild the table. Columns added later come through AddColumnIfMissing.
 const ApplicationColumnsToCopy = [
   'id', 'request_id', 'candidate_id', 'cv_original_name', 'cv_storage_path', 'cv_mime_type', 'cv_text', 'status',
   'submitted_at', 'assessment_status', 'assessment_error', 'cv_retention_deleted_at', 'shortlisted_by', 'shortlisted_at',
   'rejection_recommended_by', 'rejection_reason', 'rejection_recommended_at', 'rejection_previous_status',
-  'rejection_decided_by', 'rejection_decided_at', 'rejection_decision_note', 'submitted_name',
+  'rejection_decided_by', 'rejection_decided_at', 'rejection_decision_note', 'submitted_name', 'rejection_held_at',
 ].join(', ');
 
 // SQLite cannot change a CHECK rule in place, so when an older table does not allow every current stage I
@@ -77,6 +77,8 @@ function AddUpgradeColumns(db, tableName) {
   AddColumnIfMissing(db, tableName, 'rejection_decision_note', 'TEXT');
   // The candidate's name as it was when they applied, so a later rename does not change past applications.
   AddColumnIfMissing(db, tableName, 'submitted_name', 'TEXT');
+  // Set while the Project Lead is holding a rejection until the vacancy closes. The stage stays REJECTION_RECOMMENDED.
+  AddColumnIfMissing(db, tableName, 'rejection_held_at', 'TEXT');
 }
 
 // I keep candidate identity and application status separate from the anonymous assessment profile.
@@ -159,7 +161,7 @@ function CreateApplicationStore(db) {
     failJob: db.prepare("UPDATE application_ai_jobs SET status = 'FAILED', error_message = ?, updated_at = datetime('now') WHERE id = ? AND status = 'RUNNING'"),
     markFailed: db.prepare("UPDATE vacancy_applications SET assessment_status = 'FAILED', assessment_error = ? WHERE id = ? AND assessment_status = 'RUNNING'"),
     listAssessments: db.prepare(
-      'SELECT a.id AS applicationId, a.status AS status, a.rejection_reason AS rejectionReason, p.profile_json AS profileJson, p.judgements_json AS judgementsJson,' +
+      'SELECT a.id AS applicationId, a.status AS status, a.rejection_reason AS rejectionReason, a.rejection_held_at AS rejectionHeldAt, p.profile_json AS profileJson, p.judgements_json AS judgementsJson,' +
       ' p.must_have_coverage AS mustHaveCoverage, p.overall_score AS overallScore, p.assessed_at AS assessedAt' +
       ' FROM vacancy_applications a JOIN application_profiles p ON p.application_id = a.id' +
       " WHERE a.request_id = ? AND a.assessment_status = 'ASSESSED' ORDER BY a.id"
@@ -281,6 +283,7 @@ function CreateApplicationStore(db) {
         applicationId: row.applicationId,
         status: row.status,
         rejectionReason: row.rejectionReason,
+        isRejectionHeld: Boolean(row.rejectionHeldAt),
         profile: JSON.parse(row.profileJson),
         judgements: JSON.parse(row.judgementsJson),
         mustHaveCoverage: row.mustHaveCoverage,
@@ -319,7 +322,7 @@ function CreateApplicationStore(db) {
     MarkRejectionRecommended(applicationId, actorId, reason) {
       const result = db.prepare('UPDATE vacancy_applications SET rejection_previous_status = status, status = ?,' +
         ' rejection_recommended_by = ?, rejection_reason = ?, rejection_recommended_at = CURRENT_TIMESTAMP,' +
-        ' rejection_decided_by = NULL, rejection_decided_at = NULL, rejection_decision_note = NULL' +
+        ' rejection_decided_by = NULL, rejection_decided_at = NULL, rejection_decision_note = NULL, rejection_held_at = NULL' +
         " WHERE id = ? AND status IN (?, ?) AND assessment_status = 'ASSESSED'")
         .run(ApplicationStatuses.REJECTION_RECOMMENDED, actorId, reason, applicationId,
           ApplicationStatuses.RECEIVED, ApplicationStatuses.SHORTLISTED);
@@ -329,7 +332,7 @@ function CreateApplicationStore(db) {
     // I undo a recommendation that nobody has decided yet.
     WithdrawRejectionRecommendation(applicationId) {
       const result = db.prepare('UPDATE vacancy_applications SET status = rejection_previous_status, rejection_reason = NULL' +
-        ' WHERE id = ? AND status = ?').run(applicationId, ApplicationStatuses.REJECTION_RECOMMENDED);
+        ' WHERE id = ? AND status = ? AND rejection_held_at IS NULL').run(applicationId, ApplicationStatuses.REJECTION_RECOMMENDED);
       return Number(result.changes) === 1;
     },
 
@@ -346,19 +349,20 @@ function CreateApplicationStore(db) {
         .all(ApplicationStatuses.REJECTION_RECOMMENDED, userId).map((row) => row.vacancyId);
     },
 
-    // I decide a whole batch in one transaction, so it is saved completely or not at all. For a confirmed rejection I
-    // call onConfirmed(applicationId) inside that same transaction, so a confirmed rejection always has its outcome
-    // message queued with it (Phase 13b).
-    DecideRejections(applicationIds, actorId, isConfirmed, note, onConfirmed) {
-      const newStatus = isConfirmed ? '?' : 'rejection_previous_status';
-      const update = db.prepare('UPDATE vacancy_applications SET status = ' + newStatus + ', rejection_decided_by = ?,' +
-        ' rejection_decided_at = CURRENT_TIMESTAMP, rejection_decision_note = ? WHERE id = ? AND status = ?');
+    // I decide a whole batch in one transaction, so it is saved completely or not at all. A confirmed rejection calls
+    // onRejected(applicationId) inside that transaction, so the stage and the candidate's message are saved together.
+    // A held one keeps its stage and is only marked, and can later be released (confirm) or reverted (override).
+    DecideRejections(applicationIds, actorId, { isConfirmed, isHold, note, onRejected, onConfirmed }) {
+      let change = 'status = rejection_previous_status, rejection_held_at = NULL';
+      if (isConfirmed) change = isHold ? "rejection_held_at = datetime('now')" : "status = '" + ApplicationStatuses.NOT_SELECTED + "', rejection_held_at = NULL";
+      const update = db.prepare('UPDATE vacancy_applications SET ' + change + ', rejection_decided_by = ?,' +
+        ' rejection_decided_at = CURRENT_TIMESTAMP, rejection_decision_note = ? WHERE id = ? AND status = ?' +
+        (isHold ? ' AND rejection_held_at IS NULL' : ''));
       return RunInTransaction(db, () => {
         for (const applicationId of applicationIds) {
-          const values = [actorId, note, applicationId, ApplicationStatuses.REJECTION_RECOMMENDED];
-          if (isConfirmed) values.unshift(ApplicationStatuses.NOT_SELECTED);
-          if (Number(update.run(...values).changes) !== 1) return { ok: false };
+          if (Number(update.run(actorId, note, applicationId, ApplicationStatuses.REJECTION_RECOMMENDED).changes) !== 1) return { ok: false };
           if (isConfirmed && onConfirmed) onConfirmed(applicationId);
+          if (isConfirmed && !isHold && onRejected) onRejected(applicationId);
         }
         return { ok: true };
       });

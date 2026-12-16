@@ -8,7 +8,8 @@ const { CanCreateRequests, CanReviewRequests, CanOpenRequestsPage } = require('.
 const { CanManageJobRoles } = require('../config/JobRolePermissions');
 const { CanViewScreening } = require('../config/ScreeningPermissions');
 const { CanManageHolidays } = require('../config/HolidayRules');
-const { CanBookInterviews, CanRespondToInterviews } = require('../config/InterviewPermissions');
+const { CanManageOwnAvailability } = require('../config/AvailabilityRules');
+const { CanBookInterviews, CanRespondToInterviews, CanCompleteInterviewPhases } = require('../config/InterviewPermissions');
 
 const SessionCookieName = 'surge.sid';
 
@@ -69,8 +70,10 @@ function ToPublicUserDetails(user) {
       viewScreening: CanViewScreening(user.role),
       manageAccounts: user.role === 'IT_ADMIN',
       manageHolidays: CanManageHolidays(user.role),
+      manageOwnAvailability: CanManageOwnAvailability(user.role),
       bookInterviews: CanBookInterviews(user.role),
       respondToInterviews: CanRespondToInterviews(user.role),
+      completeInterviewPhases: CanCompleteInterviewPhases(user.role),
     },
   };
 }

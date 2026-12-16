@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My availability - Surge Hiring Copilot</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/Common.js" defer></script>
+  <script src="/js/SelectMenu.js" defer></script>
+  <script src="/js/SideMenu.js" defer></script>
+  <script src="/js/Availability.js" defer></script>
+</head>
+<body class="app-page">
+  <header class="topbar">
+    <p class="wordmark">surge <span class="product">Hiring Copilot</span></p>
+    <div class="who">
+      <p class="who-text"><span id="user-name" class="who-name">Loading</span> <span id="user-role" class="who-role"></span></p>
+      <button type="button" id="signout" class="ghost">Sign out</button>
+    </div>
+  </header>
+
+  <main class="workspace wide">
+    <h1 id="page-title" tabindex="-1">My availability</h1>
+    <p class="lead">Add the times you cannot interview. You are not suggested or picked for an interview while you are busy. Only you can see this page.</p>
+    <p id="page-error" class="error" role="alert" hidden></p>
+    <p id="page-status" role="status"></p>
+    <p id="profile-notice" class="empty" hidden></p>
+
+    <div class="availability-layout">
+      <section class="panel-box" aria-labelledby="busy-title">
+        <h2 id="busy-title">Your busy time</h2>
+        <p id="busy-empty" class="hint" hidden>You have no busy time coming up.</p>
+        <div id="busy-table" class="table-wrap" hidden>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Date</th>
+                <th scope="col">Time</th>
+                <th scope="col">Length</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="busy-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <form id="availability-form" class="panel-box" novalidate autocomplete="off" hidden>
+        <h2>Add busy time</h2>
+        <div class="field">
+          <label for="busyDate">Date</label>
+          <select id="busyDate" aria-describedby="busyDate-error"></select>
+          <p id="busyDate-error" class="field-error" role="alert" hidden></p>
+        </div>
+        <div class="field">
+          <label for="startTime">Starts at</label>
+          <select id="startTime" aria-describedby="startTime-error"></select>
+          <p id="startTime-error" class="field-error" role="alert" hidden></p>
+        </div>
+        <div class="field">
+          <label for="lengthHours">Length</label>
+          <select id="lengthHours" aria-describedby="lengthHours-error"></select>
+          <p id="lengthHours-error" class="field-error" role="alert" hidden></p>
+        </div>
+        <button type="submit" id="add-button" class="primary inline">Add busy time</button>
+      </form>
+    </div>
+  </main>
+</body>
+</html>

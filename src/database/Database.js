@@ -6,6 +6,8 @@
 const fs = require('fs');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
+const { RunInTransaction } = require('./Transactions');
+const { InterviewingRoles } = require('../config/InterviewPermissions');
 const { Roles, IsValidRole } = require('../config/Roles');
 const { SeniorityLadder } = require('../config/RequestWorkflow');
 const { ToSqlList, AddColumnIfMissing } = require('./SchemaHelpers');
@@ -18,17 +20,52 @@ const { CreateApplicationStore } = require('./ApplicationStore');
 const { CreateSessionStorage } = require('./SessionStorage');
 const { CreateHolidayStore } = require('./HolidayStore');
 const { CreateLeaveStore } = require('./LeaveStore');
+const { CreateBusyBlockStore } = require('./BusyBlockStore');
 const { CreateStaffProfileStore } = require('./StaffProfileStore');
 const { CreateEmailChangeStore } = require('./EmailChangeStore');
 const { CreateInterviewBookingStore } = require('./InterviewBookingStore');
 const { CreateMessageStore } = require('./MessageStore');
+const { CreateCalendarInviteStore } = require('./CalendarInviteStore');
 const { CreateInterviewScoreStore } = require('./InterviewScoreStore');
 const { CreateHiringDecisionStore } = require('./HiringDecisionStore');
+const { CreatePhaseCompletionStore } = require('./PhaseCompletionStore');
 const { CreateOutcomeMessageStore } = require('./OutcomeMessageStore');
+const { CreateQuestionPackStore } = require('./QuestionPackStore');
+const { CreateInterviewSummaryStore } = require('./InterviewSummaryStore');
 
 // I open the SQLite database (creating the file and the tables the first time) and return an object with
 // the few operations the rest of the app is allowed to use. Keeping all the SQL inside the database folder
 // means no other file ever builds a query, so there is one folder to check for safety.
+// SQLite cannot change a CHECK in place, so I copy the users table into a new one with the current role list.
+// Foreign keys are off while I swap them, and I check them before I commit.
+function UpgradeUserRoleRule(db, roleList) {
+  const table = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get();
+  const rule = /CHECK \(role IN \(([^)]*)\)\)/.exec(table.sql);
+  if (!rule || rule[1] === roleList) return;
+  const indexes = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'users' AND sql IS NOT NULL").all();
+  const createCopy = table.sql.replace(rule[0], 'CHECK (role IN (' + roleList + '))').replace(/^CREATE TABLE "?users"?/, 'CREATE TABLE users_upgraded');
+  db.exec('PRAGMA foreign_keys = OFF;');
+  try {
+    RunInTransaction(db, () => {
+      db.exec(createCopy);
+      // The removed roles become EMPLOYEE. I switch old hiring managers off, so they gain no new rights.
+      const columns = db.prepare('PRAGMA table_info(users)').all().map((column) => column.name);
+      const values = columns.map((name) => {
+        if (name === 'role') return "CASE WHEN role IN ('INTERVIEWER', 'HIRING_MANAGER') THEN 'EMPLOYEE' ELSE role END";
+        if (name === 'is_active') return "CASE WHEN role = 'HIRING_MANAGER' THEN 0 ELSE is_active END";
+        return name;
+      });
+      db.exec('INSERT INTO users_upgraded (' + columns.join(', ') + ') SELECT ' + values.join(', ') + ' FROM users;');
+      db.exec('DROP TABLE users;');
+      db.exec('ALTER TABLE users_upgraded RENAME TO users;');
+      indexes.forEach((index) => db.exec(index.sql));
+      if (db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('The users table upgrade broke a reference.');
+    });
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON;');
+  }
+}
+
 function OpenDatabase(filePath) {
   if (filePath !== ':memory:') {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -53,6 +90,9 @@ function OpenDatabase(filePath) {
     ' last_login_at TEXT' +
     ');'
   );
+
+  // An older database has a shorter role list in its CHECK, so I rebuild that rule before anything else.
+  UpgradeUserRoleRule(db, roleList);
 
   // I create job roles first because staff profiles (below) and interview templates point at them.
   const jobRoles = CreateJobRoleStore(db);
@@ -100,11 +140,11 @@ function OpenDatabase(filePath) {
     findReset: db.prepare('SELECT id, username, password_hash AS passwordHash FROM users WHERE password_reset_token_hash = ? AND password_reset_expires_at > ? AND is_active = 1'),
     consumeReset: db.prepare('UPDATE users SET password_hash = ?, password_reset_token_hash = NULL, password_reset_expires_at = NULL, verification_token_hash = NULL, verification_expires_at = NULL, auth_version = auth_version + 1, must_change_password = 0 WHERE id = ? AND password_reset_token_hash = ? AND password_reset_expires_at > ? AND is_active = 1'),
     findByEmail: db.prepare('SELECT id, username, email FROM users WHERE email = ? COLLATE NOCASE AND is_active = 1'),
-    listActiveByRole: db.prepare('SELECT id, display_name AS displayName FROM users WHERE role = ? AND is_active = 1 ORDER BY display_name'),
-    findActiveByRole: db.prepare('SELECT id, display_name AS displayName FROM users WHERE id = ? AND role = ? AND is_active = 1'),
+    listProjectLeads: db.prepare('SELECT id, display_name AS displayName, job_role_id AS jobRoleId FROM users WHERE role = ? AND is_active = 1 ORDER BY display_name'),
+    findProjectLead: db.prepare('SELECT id, display_name AS displayName FROM users WHERE id = ? AND role = ? AND is_active = 1 AND job_role_id = ?'),
     listInterviewersByJobRole: db.prepare(
       'SELECT id, display_name AS displayName, seniority FROM users' +
-      " WHERE role = 'INTERVIEWER' AND is_active = 1 AND job_role_id = ? AND seniority IS NOT NULL ORDER BY display_name"
+      " WHERE role IN (" + ToSqlList(InterviewingRoles) + ") AND is_active = 1 AND job_role_id = ? AND seniority IS NOT NULL ORDER BY display_name"
     ),
     list: db.prepare(
       'SELECT u.username, u.display_name AS displayName, u.email, u.role, jr.name AS jobRole, u.seniority,' +
@@ -129,6 +169,7 @@ function OpenDatabase(filePath) {
   const sessions = CreateSessionStorage(db);
   const holidays = CreateHolidayStore(db);
   const leave = CreateLeaveStore(db);
+  const busyBlocks = CreateBusyBlockStore(db);
   // Profiles point at users and are read together with job roles.
   const staffProfiles = CreateStaffProfileStore(db);
   // Waiting email changes point at users, so the users columns must exist first.
@@ -136,12 +177,19 @@ function OpenDatabase(filePath) {
   // Bookings point at applications and users, so I create them after both.
   const interviewBookings = CreateInterviewBookingStore(db);
   const messages = CreateMessageStore(db);
+  const calendarInvites = CreateCalendarInviteStore(db);
   // Scores point at bookings and at rubric rows, so I create them after both.
   const interviewScores = CreateInterviewScoreStore(db);
   // Decisions point at applications and users, so I create them after both.
   const hiringDecisions = CreateHiringDecisionStore(db);
+  // Completed phases point at applications and users, so I create them after both.
+  const phaseCompletions = CreatePhaseCompletionStore(db);
   // Outcome messages read the decisions table, so I create them straight after it.
   const outcomeMessages = CreateOutcomeMessageStore(db);
+  // Question packs read applications, requisitions and bookings, so I create them after all three.
+  const questionPacks = CreateQuestionPackStore(db);
+  // Interview summaries read applications, requisitions, bookings and template phases, so I create them after all of those.
+  const interviewSummaries = CreateInterviewSummaryStore(db);
 
   return {
     // These are the job role, interview template and job requisition operations. I keep them in their own
@@ -155,13 +203,18 @@ function OpenDatabase(filePath) {
     sessions,
     holidays,
     leave,
+    busyBlocks,
     staffProfiles,
     emailChanges,
     interviewBookings,
+    calendarInvites,
     messages,
     interviewScores,
     hiringDecisions,
+    phaseCompletions,
     outcomeMessages,
+    questionPacks,
+    interviewSummaries,
 
     // These are the operations on the people who interview candidates.
     interviewers: {
@@ -172,17 +225,16 @@ function OpenDatabase(filePath) {
       },
     },
 
-    // These are the operations on the people a Project Leader can name as hiring manager for a requisition.
+    // These are the operations on the Project Leaders who can be the hiring manager of a requisition.
     hiringManagers: {
-      // I list the active hiring managers, for the dropdown on the job requisition form.
+      // I list the active Project Leaders with their job role, for the dropdown on the job requisition form.
       ListActive() {
-        return statements.listActiveByRole.all(Roles.HIRING_MANAGER).map(ConvertDatabaseRowToObject);
+        return statements.listProjectLeads.all(Roles.PROJECT_LEADER).map(ConvertDatabaseRowToObject);
       },
 
-      // I find one hiring manager by id, but only if they still have that role and are active. I use it to make
-      // sure a requisition can only be assigned to a real, current hiring manager.
-      FindActiveById(id) {
-        return ConvertDatabaseRowToObject(statements.findActiveByRole.get(id, Roles.HIRING_MANAGER));
+      // I find one Project Leader by id, but only if they are active and belong to the requisition's job role.
+      FindActiveById(id, jobRoleId) {
+        return ConvertDatabaseRowToObject(statements.findProjectLead.get(id, Roles.PROJECT_LEADER, jobRoleId));
       },
     },
 

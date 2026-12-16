@@ -1,12 +1,18 @@
 'use strict';
 
 // I let the assigned hiring manager read the interview scores for one candidate and record one final decision,
-// hire or no hire. I decide who may do it and when, I work out the weighted totals from the rubric weights (no AI
-// figure), and I refuse a decision while any accepted interview is not fully scored. I never reveal a name.
+// hire or no hire. A phase with a panel is one row: each member's scores, the panel's average per criterion, and the
+// weighted average, with a panel's scores kept hidden until every member has scored (PanelScoring.js). I decide who may do it and when, I work out the weighted totals from the rubric weights (no AI
+// figure), and I refuse a decision until every phase of the application's interview template is finished: each
+// scored phase accepted and fully scored, each unscored phase marked completed. I never reveal a name.
 // Until HR sends the outcome message the manager may withdraw the decision; after that nobody can. Every decision
 // also queues an outcome draft for HR (Phase 13b).
 const { FinalDecisions, StageAfterDecision, DecisionLimits, DecisionMessages } = require('../config/HiringDecisionRules');
-const { FindRubricScopeForPhase, ScoreLimits } = require('../config/InterviewScoringRules');
+const { ScoreLimits } = require('../config/InterviewScoringRules');
+const { FindCriteriaForPhase } = require('../config/InterviewCriteriaSets');
+const { PhaseProgressMessages } = require('../config/PhaseProgressRules');
+const { DescribeUnfinishedPhases } = require('./PhaseProgressService');
+const { RoundAverage, BuildPanelRow, GroupBookingsByPhase } = require('./PanelScoring');
 const { ApplicationStatuses } = require('../config/ApplicationWorkflow');
 const { RequestStatuses, InterviewerKinds } = require('../config/RequestWorkflow');
 const { AnonymousLabelPrefix } = require('../applications/ScreeningService');
@@ -22,20 +28,19 @@ function Refuse(status, error, fields) {
   return { ok: false, status, error, fields };
 }
 
-// I work out one phase's weighted average on the 1 to 5 scale: each score times its weight, divided by the total
+// I work out one interviewer's weighted average on the 1 to 5 scale: each score times its weight, divided by the total
 // weight. I return null until every criterion has a score, so a half-scored phase never shows a number.
 function CalculateWeightedAverage(criteria) {
   if (criteria.length === 0 || criteria.some((criterion) => criterion.score === null)) return null;
   const totalWeight = criteria.reduce((sum, criterion) => sum + criterion.weight, 0);
   const weightedPoints = criteria.reduce((sum, criterion) => sum + criterion.weight * criterion.score, 0);
-  const scale = Math.pow(10, DecisionLimits.AVERAGE_DECIMAL_PLACES);
-  return Math.round((weightedPoints / totalWeight) * scale) / scale;
+  return RoundAverage(weightedPoints / totalWeight);
 }
 
 // I stand in for the outcome store in places that do not use outcome messages, so the older callers keep working.
 const NoOutcomeStore = Object.freeze({ EnqueueDraft() {}, DeleteUnsentForApplication() {} });
 
-function CreateHiringDecisionService({ decisionStore, scoreStore, vacancyStore, logger, outcomeStore = NoOutcomeStore, onOutcomeQueued = () => {} }) {
+function CreateHiringDecisionService({ decisionStore, progressService, scoreStore, vacancyStore, logger, outcomeStore = NoOutcomeStore, onOutcomeQueued = () => {} }) {
   // I find an application only for its assigned, active hiring manager. Anyone else gets "not found", so nobody
   // learns that another manager's application exists.
   function FindAssignedContext(user, applicationId) {
@@ -44,42 +49,49 @@ function CreateHiringDecisionService({ decisionStore, scoreStore, vacancyStore, 
     return isAssigned ? context : null;
   }
 
-  // I describe one accepted interview: who ran it, every criterion with its score and note, and the weighted
-  // average once the phase is fully scored. A phase with no criteria mapping yet cannot be scored, and I say so.
-  function DescribePhase(context, booking, rubric) {
-    const rubricScope = FindRubricScopeForPhase(context.seniority, booking.phaseName);
-    const phase = { bookingId: booking.bookingId, phaseName: booking.phaseName, interviewerName: booking.interviewerName,
-      interviewDate: booking.interviewDate, criteria: [], criteriaNote: '', isFullyScored: false, weightedAverage: null };
-    const phaseCriteria = rubricScope ? rubric.filter((row) => row.assessmentScope === rubricScope) : [];
-    if (phaseCriteria.length === 0) {
-      phase.criteriaNote = DecisionMessages.CRITERIA_NOT_SET;
-      return phase;
-    }
+  // I describe one panel member: who they are, every criterion with their score and note, and whether they have
+  // scored every criterion.
+  function DescribeMember(booking, phaseCriteria) {
     const savedScores = scoreStore.ListScoresForBooking(booking.bookingId);
-    phase.criteria = phaseCriteria.map((criterion) => {
+    const criteria = phaseCriteria.map((criterion) => {
       const saved = savedScores.find((row) => row.criterionId === criterion.id);
       return { criterionId: criterion.id, name: criterion.name, category: criterion.category, weight: criterion.weight,
         score: saved ? saved.score : null, note: saved && saved.note ? saved.note : '', updatedAt: saved ? saved.updatedAt : null };
     });
-    phase.weightedAverage = CalculateWeightedAverage(phase.criteria);
-    phase.isFullyScored = phase.weightedAverage !== null;
-    return phase;
+    return { bookingId: booking.bookingId, interviewerName: booking.interviewerName, interviewDate: booking.interviewDate,
+      criteria, isFullyScored: CalculateWeightedAverage(criteria) !== null };
   }
 
-  // I build the scores view and say whether a decision may be recorded. Only interviewer-run phases count: HR's
-  // and the hiring manager's own phases are not scored. At least one such interview must exist, and every one must
-  // be fully scored.
+  // I describe one phase from all of its accepted bookings: one row with every member and the panel's averages. A phase
+  // with no stored criteria sets cannot be scored, and I say so.
+  function DescribePhase(context, bookings, rubric) {
+    const first = bookings[0];
+    const found = FindCriteriaForPhase(rubric, scoreStore.ListPhaseSets(context.templateId, first.phasePosition));
+    const phaseCriteria = found.ok ? found.criteria : [];
+    return BuildPanelRow({
+      phaseName: first.phaseName, phasePosition: first.phasePosition,
+      panelSize: Math.max(...bookings.map((booking) => booking.panelSize)),
+      criteriaNote: phaseCriteria.length === 0 ? DecisionMessages.CRITERIA_NOT_SET : '',
+      members: bookings.map((booking) => DescribeMember(booking, phaseCriteria)),
+    });
+  }
+
+  // I build the scores view and say whether a decision may be recorded. The view lists the accepted interviewer-run
+  // phases, one row each, however many members the panel has. The gate looks at every phase of the template, so a phase that was never booked, or an HR chat nobody
+  // marked completed, blocks the decision too. A scored phase is named first, because it is the one the manager
+  // can chase; the unscored phases are named only when every scored phase is finished.
   function BuildSheet(context) {
     const rubric = vacancyStore.ListRubric(context.requestId);
-    const phases = decisionStore.ListAcceptedBookingsForApplication(context.applicationId)
-      .filter((booking) => booking.interviewerKind === InterviewerKinds.SAME_JOB_ROLE_NEXT_LEVEL)
-      .map((booking) => DescribePhase(context, booking, rubric));
-    const unscoredPhases = phases.filter((phase) => !phase.isFullyScored);
+    const interviewerBookings = decisionStore.ListAcceptedBookingsForApplication(context.applicationId)
+      .filter((booking) => booking.interviewerKind === InterviewerKinds.SAME_JOB_ROLE_NEXT_LEVEL);
+    const phases = GroupBookingsByPhase(interviewerBookings).map((bookings) => DescribePhase(context, bookings, rubric));
+    const unfinishedPhases = progressService.FindUnfinishedPhases(context.applicationId) || [];
+    const unfinishedScored = unfinishedPhases.filter((phase) => phase.isScored);
+    const unfinishedUnscored = unfinishedPhases.filter((phase) => !phase.isScored);
     let blockedReason = '';
     if (phases.length === 0) blockedReason = DecisionMessages.NO_INTERVIEWS;
-    else if (unscoredPhases.length > 0) {
-      blockedReason = DecisionMessages.MISSING_PREFIX + unscoredPhases.map((phase) => phase.phaseName + (phase.criteriaNote ? ' (criteria not set)' : '')).join(', ') + '.';
-    }
+    else if (unfinishedScored.length > 0) blockedReason = DecisionMessages.MISSING_PREFIX + DescribeUnfinishedPhases(unfinishedScored) + '.';
+    else if (unfinishedUnscored.length > 0) blockedReason = PhaseProgressMessages.DECISION_PREFIX + DescribeUnfinishedPhases(unfinishedUnscored) + '.';
     return { phases, blockedReason };
   }
 
@@ -130,10 +142,13 @@ function CreateHiringDecisionService({ decisionStore, scoreStore, vacancyStore, 
     return fields;
   }
 
-  // I keep the weighted totals the manager saw, so the record shows what the decision was based on.
+  // I keep what the manager saw, so the record shows what the decision was based on: for each phase the panel's
+  // weighted average and average per criterion, and each member's own score per criterion.
   function MakeScoresSnapshot(phases) {
-    return JSON.stringify(phases.map((phase) => ({ phaseName: phase.phaseName, interviewerName: phase.interviewerName,
-      weightedAverage: phase.weightedAverage, criteria: phase.criteria.map((criterion) => ({ name: criterion.name, weight: criterion.weight, score: criterion.score })) })));
+    return JSON.stringify(phases.map((phase) => ({ phaseName: phase.phaseName, panelSize: phase.panelSize, weightedAverage: phase.weightedAverage,
+      criteria: phase.criteria.map((criterion) => ({ name: criterion.name, weight: criterion.weight, averageScore: criterion.averageScore })),
+      members: phase.members.map((member) => ({ interviewerName: member.interviewerName,
+        criteria: member.criteria.map((criterion) => ({ name: criterion.name, weight: criterion.weight, score: criterion.score })) })) })));
   }
 
   // I record the one final decision. I check everything and save in one unit, so a score changed or a vacancy

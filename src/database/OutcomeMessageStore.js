@@ -88,6 +88,20 @@ function CreateOutcomeMessageStore(db) {
       ' FROM outcome_messages o JOIN vacancy_applications a ON a.id = o.application_id LEFT JOIN users u ON u.id = a.candidate_id WHERE o.id = ?'
     ),
     markSent: db.prepare("UPDATE outcome_messages SET status = 'SENT', subject = ?, body = ?, sent_by = ?, sent_at = " + Now + ", updated_at = " + Now + " WHERE id = ? AND status = 'DRAFT'"),
+    insertSent: db.prepare(
+      'INSERT INTO outcome_messages (application_id, outcome, status, subject, body, sent_by, sent_at)' +
+      " VALUES (?, ?, 'SENT', ?, ?, ?, " + Now + ') ON CONFLICT(application_id) DO NOTHING'
+    ),
+    findRecipient: db.prepare(
+      'SELECT a.candidate_id AS candidateId, a.rejection_decided_by AS decidedBy, r.job_title AS jobTitle,' +
+      ' COALESCE(a.submitted_name, u.display_name) AS candidateName FROM vacancy_applications a' +
+      ' JOIN hiring_requests r ON r.id = a.request_id LEFT JOIN users u ON u.id = a.candidate_id WHERE a.id = ?'
+    ),
+    listHeldRejections: db.prepare(
+      'SELECT a.id AS applicationId FROM vacancy_applications a JOIN hiring_requests r ON r.id = a.request_id' +
+      ' WHERE a.status = ? AND a.rejection_held_at IS NOT NULL AND r.status IN (?, ?) AND (? IS NULL OR r.id = ?) ORDER BY a.id'
+    ),
+    endHeldRejection: db.prepare('UPDATE vacancy_applications SET status = ?, rejection_held_at = NULL WHERE id = ?'),
     releaseDecision: db.prepare('UPDATE hiring_decisions SET outcome_released_at = ' + Now + ' WHERE application_id = ? AND outcome_released_at IS NULL AND undone_at IS NULL'),
     deleteUnsent: db.prepare("DELETE FROM outcome_messages WHERE application_id = ? AND status != 'SENT'"),
     listHeld: db.prepare(
@@ -97,9 +111,9 @@ function CreateOutcomeMessageStore(db) {
     ),
     queueClosureMessages: db.prepare(
       "INSERT INTO outcome_messages (application_id, outcome, status) SELECT a.id, ?, 'QUEUED' FROM vacancy_applications a" +
-      ' WHERE a.request_id = ? AND a.status IN (' + ToSqlList(StagesStillInProcess) + ') ON CONFLICT(application_id) DO NOTHING'
+      ' WHERE a.request_id = ? AND a.status IN (' + ToSqlList(StagesStillInProcess) + ') AND a.rejection_held_at IS NULL ON CONFLICT(application_id) DO NOTHING'
     ),
-    moveClosureApplications: db.prepare('UPDATE vacancy_applications SET status = ? WHERE request_id = ? AND status IN (' + ToSqlList(StagesStillInProcess) + ')'),
+    moveClosureApplications: db.prepare('UPDATE vacancy_applications SET status = ? WHERE request_id = ? AND status IN (' + ToSqlList(StagesStillInProcess) + ') AND rejection_held_at IS NULL'),
     listClosedWithPeople: db.prepare(
       'SELECT DISTINCT r.id AS requestId, r.status AS requestStatus FROM hiring_requests r JOIN vacancy_applications a ON a.request_id = r.id' +
       ' WHERE r.status IN (?, ?) AND a.status IN (' + ToSqlList(StagesStillInProcess) + ')'
@@ -196,6 +210,27 @@ function CreateOutcomeMessageStore(db) {
     // I stamp the hiring decision as released. A rejection confirmed in 8c has no decision row, so nothing changes.
     ReleaseDecision(applicationId) {
       statements.releaseDecision.run(applicationId);
+    },
+
+    // I find who a fixed rejection goes to.
+    FindRejectionRecipient(applicationId) {
+      return ConvertRowToObject(statements.findRecipient.get(applicationId));
+    },
+
+    // I record a message that was sent without a draft. It says false if one is already on file, so nobody gets two.
+    RecordSentMessage(applicationId, outcome, subject, body, sentBy) {
+      return Number(statements.insertSent.run(applicationId, outcome, subject, body, sentBy).changes) === 1;
+    },
+
+    // I list held rejections on closed vacancies, for one requisition or, with no id, for all of them.
+    ListHeldRejections(requestId = null) {
+      return statements.listHeldRejections.all(ApplicationStatuses.REJECTION_RECOMMENDED, RequestStatuses.FILLED,
+        RequestStatuses.WITHDRAWN, requestId, requestId).map((row) => row.applicationId);
+    },
+
+    // I end a held rejection as NOT_SELECTED.
+    EndHeldRejection(applicationId) {
+      statements.endHeldRejection.run(ApplicationStatuses.NOT_SELECTED, applicationId);
     },
 
     // I queue the closing messages for a vacancy that has just filled or been withdrawn (see QueueClosureMessages).

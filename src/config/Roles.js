@@ -6,8 +6,7 @@ const Roles = Object.freeze({
   IT_ADMIN: 'IT_ADMIN',
   PROJECT_LEADER: 'PROJECT_LEADER',
   HR_RECRUITER: 'HR_RECRUITER',
-  INTERVIEWER: 'INTERVIEWER',
-  HIRING_MANAGER: 'HIRING_MANAGER',
+  EMPLOYEE: 'EMPLOYEE',
   CANDIDATE: 'CANDIDATE',
   MANAGEMENT_VIEWER: 'MANAGEMENT_VIEWER',
 });
@@ -18,8 +17,7 @@ const RoleLabels = Object.freeze({
   IT_ADMIN: 'IT administrator',
   PROJECT_LEADER: 'Project leader',
   HR_RECRUITER: 'HR / recruiter',
-  INTERVIEWER: 'Interviewer',
-  HIRING_MANAGER: 'Hiring manager',
+  EMPLOYEE: 'Employee',
   CANDIDATE: 'Candidate',
   MANAGEMENT_VIEWER: 'Management viewer',
 });

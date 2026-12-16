@@ -40,7 +40,8 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
     { href: '/screening', label: 'Screening', icon: 'search', show: user.abilities.viewScreening },
     { href: '/outcomes', label: 'Outcome messages', icon: 'mail', show: user.abilities.viewScreening },
     { href: '/interviews', label: 'Interviews', icon: 'calendar', show: user.abilities.bookInterviews || user.abilities.respondToInterviews },
-    { href: '/rejections', label: 'Rejection approvals', icon: 'reject', show: user.role === 'PROJECT_LEADER' || user.role === 'HIRING_MANAGER' },
+    { href: '/availability', label: 'My availability', icon: 'clock', show: user.abilities.manageOwnAvailability },
+    { href: '/rejections', label: 'Rejection approvals', icon: 'reject', show: user.role === 'PROJECT_LEADER' },
     { href: '/job-roles', label: 'Job roles', icon: 'briefcase', show: user.abilities.manageJobRoles },
     { href: '/accounts', label: 'Accounts', icon: 'users', show: user.abilities.manageAccounts },
     { href: '/holidays', label: 'Holidays', icon: 'sun', show: user.abilities.manageHolidays },
@@ -57,6 +58,7 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
     reject: ['M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0', 'M9.5 9.5l5 5', 'M14.5 9.5l-5 5'],
     briefcase: ['M5 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z', 'M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7', 'M3 13h18'],
     users: ['M5.5 8.5a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0', 'M2.5 20c0-3.3 2.9-6 6.5-6s6.5 2.7 6.5 6', 'M15.5 5.3a3.4 3.4 0 0 1 0 6.4', 'M18 14.4c1.9.8 3.5 2.6 3.5 5.6'],
+    clock: ['M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0', 'M12 7v5l3 2'],
     sun: ['M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0', 'M12 2v2', 'M12 20v2', 'M4.9 4.9l1.4 1.4', 'M17.7 17.7l1.4 1.4', 'M2 12h2', 'M20 12h2', 'M4.9 19.1l1.4-1.4', 'M17.7 6.3l1.4-1.4'],
   };
   // I draw one line icon as an svg element from the path lists above.

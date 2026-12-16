@@ -27,6 +27,31 @@
   let rubricDraft = [];
   const PanelPollTimers = { skills: null, advert: null };
   let loadedVacancyRequestId = null;
+  let hiringManagerChoices = [];
+  // The advert length limits, matching the check in VacancyService.js.
+  const AdvertMinimumCharacters = 100;
+  const AdvertMaximumCharacters = 12000;
+  // The rubric groups in the order HR sees them. The codes and names match src/config/InterviewCriteriaSets.js (a test
+  // checks that they still do), because each saved row carries the code of the set it belongs to.
+  const RubricSkillsGroupCode = 'SKILLS';
+  const RubricGeneralGroupCode = 'GENERAL';
+  const RubricInterviewScope = 'INTERVIEW';
+  const RubricGroups = Object.freeze([
+    { code: RubricSkillsGroupCode, name: 'Skills' },
+    { code: RubricGeneralGroupCode, name: 'General criteria' },
+    { code: 'DESIGN_OWNERSHIP', name: 'Design and ownership' },
+    { code: 'LEADERSHIP', name: 'Leadership' },
+    { code: 'DELIVERY_RISK', name: 'Delivery and risk' },
+  ]);
+  const RubricCategoryLabels = Object.freeze({ MUST_HAVE: 'Must-have', NICE_TO_HAVE: 'Nice-to-have' });
+  const RubricWeights = Object.freeze([1, 2, 3, 4, 5]);
+  const RubricWaitingText = 'Waiting for the AI draft…';
+  const RubricFailedText = 'The AI draft did not work. The current text is kept.';
+  const RubricUnnamedText = 'Unnamed criterion';
+  // I remember which rubric groups and rows HR has open (rows by their saved id), so drawing the editor again after a
+  // save or after adding criteria puts everything back as HR left it. Both start empty, so every group starts collapsed.
+  const openRubricGroups = new Set();
+  const openRubricRows = new Set();
   let advertDraftDirty = false;
   let advertPreviewOpen = false;
   let advertRevealFrame = null;
@@ -48,12 +73,27 @@
     return element;
   }
 
+  // I show how long the advert is against the allowed range. I count the trimmed text, as the server does.
+  function UpdateAdvertCounter() {
+    const length = document.getElementById('advert-text').value.trim().length;
+    const counter = document.getElementById('advert-counter');
+    counter.textContent = length.toLocaleString('en-US') + ' characters (allowed ' +
+      AdvertMinimumCharacters.toLocaleString('en-US') + ' to ' + AdvertMaximumCharacters.toLocaleString('en-US') + ')';
+    counter.classList.toggle('is-out-of-range', length < AdvertMinimumCharacters || length > AdvertMaximumCharacters);
+  }
+
+  // I clear the messages under the advert and rubric buttons, so one requisition never shows another's result.
+  function ClearVacancyMessages() {
+    ['advert-save-status', 'rubric-status'].forEach((id) => { document.getElementById(id).textContent = ''; });
+    ['advert-error', 'rubric-error'].forEach((id) => { document.getElementById(id).hidden = true; });
+  }
+
   // I reveal generated advert text quickly without delaying the actual generation or blocking editing.
   function RevealAdvertText(target) {
     const field = document.getElementById('advert-text');
     const text = String(target || '');
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      CancelAdvertReveal(); field.value = text; return;
+      CancelAdvertReveal(); field.value = text; UpdateAdvertCounter(); return;
     }
     if (!text.startsWith(field.value)) field.value = '';
     advertRevealTarget = text;
@@ -67,6 +107,7 @@
       advertRevealCarry -= count;
       const remaining = advertRevealTarget.length - field.value.length;
       if (remaining > 0) field.value += advertRevealTarget.slice(field.value.length, field.value.length + Math.min(count, remaining));
+      UpdateAdvertCounter();
       if (field.value.length < advertRevealTarget.length) advertRevealFrame = requestAnimationFrame(StepReveal);
       else { advertRevealFrame = null; advertRevealLastTime = 0; advertRevealCarry = 0; UpdateAdvertPreview(); }
     }
@@ -215,7 +256,7 @@
     if (kind === 'HR_RECRUITER') {
       return 'HR recruiter';
     }
-    if (kind === 'HIRING_MANAGER') {
+    if (kind === 'PROJECT_LEAD') {
       return 'Hiring manager';
     }
     return 'Same job role, one level above the hire';
@@ -224,6 +265,23 @@
   // Fills a numbered list with the phases of an interview template (for example 1. HR chat, 2. Assignment
   // project), including who runs each one. The detail page's phases already say who runs them and by name
   // ("runBy", "people", "note"); the preview under the template choice only has the kind, so I fall back to it.
+  // The panel sizes chosen on the form, by phase position.
+  let formPanelSizes = {};
+
+  // I put a panel size picker under each interviewer-run phase of the form's template preview.
+  function AddPanelPickers(listElement, phases) {
+    phases.forEach((phase, index) => {
+      if (phase.interviewerKind !== 'SAME_JOB_ROLE_NEXT_LEVEL') return;
+      const label = CreateElement('label', 'phase-runby', 'Suggested panel size ');
+      const select = document.createElement('select');
+      [1, 2, 3, 4].forEach((size) => select.add(new Option(String(size), String(size))));
+      select.value = String(formPanelSizes[phase.position] || 1);
+      select.addEventListener('change', () => { formPanelSizes[phase.position] = Number(select.value); });
+      label.appendChild(select);
+      listElement.children[index].appendChild(label);
+    });
+  }
+
   function RenderPhases(listElement, phases) {
     listElement.replaceChildren();
     phases.forEach((phase) => {
@@ -233,6 +291,7 @@
       const runBy = phase.runBy || DescribeInterviewerKind(phase.interviewerKind);
       const people = phase.people && phase.people.length > 0 ? ': ' + phase.people.join(', ') : '';
       item.appendChild(CreateElement('span', 'phase-runby', 'Run by ' + runBy + people));
+      if (phase.panelSize) item.appendChild(CreateElement('span', 'phase-runby', 'Suggested panel: ' + phase.panelSize));
       if (phase.note) {
         item.appendChild(CreateElement('span', 'phase-note', phase.note));
       }
@@ -285,15 +344,24 @@
       ShowPageError("We couldn't load the hiring managers. Please refresh the page.");
       return false;
     }
+    hiringManagerChoices = result.data.hiringManagers;
+    return true;
+  }
+
+  // I list only the Project Leaders of the job role chosen above, keeping the current pick if it still fits.
+  function ShowMatchingHiringManagers() {
     const select = document.getElementById('hiringManagerId');
+    const jobRoleId = document.getElementById('jobRoleId').value;
+    const previousValue = select.value;
     select.replaceChildren(CreateElement('option', '', 'Me (the default)'));
     select.firstChild.value = '';
-    result.data.hiringManagers.forEach((manager) => {
+    hiringManagerChoices.filter((manager) => String(manager.jobRoleId) === jobRoleId).forEach((manager) => {
       const option = CreateElement('option', '', manager.displayName);
       option.value = String(manager.id);
       select.appendChild(option);
     });
-    return true;
+    select.value = previousValue;
+    if (select.selectedIndex < 0) select.value = '';
   }
 
   // I rebuild the template dropdown so it lists only the templates that fit the job role and seniority chosen
@@ -340,6 +408,7 @@
     preview.hidden = !chosen;
     if (chosen) {
       RenderPhases(preview, chosen.phases);
+      AddPanelPickers(preview, chosen.phases);
     }
   }
 
@@ -370,8 +439,6 @@
       lead.textContent = 'Ask for new people for your team and follow each job requisition until the role is filled.';
     } else if (signedInUser.abilities.reviewRequests) {
       lead.textContent = 'Check each job requisition has enough to work with: send it back for more information or move it on to requirements analysis.';
-    } else if (signedInUser.role === 'HIRING_MANAGER') {
-      lead.textContent = 'The job requisitions that name you as hiring manager. You can look but not change anything.';
     } else {
       lead.textContent = 'Every job requisition and where it stands. You can look but not change anything.';
     }
@@ -403,8 +470,6 @@
     empty.hidden = requests.length !== 0;
     if (signedInUser.abilities.createRequests) {
       empty.textContent = "You haven't made any job requisitions yet. Choose New job requisition to ask for your first hire.";
-    } else if (signedInUser.role === 'HIRING_MANAGER') {
-      empty.textContent = 'No job requisition names you as hiring manager yet.';
     } else {
       empty.textContent = 'There are no job requisitions yet.';
     }
@@ -656,53 +721,287 @@
     if (queued) await RefreshSkillsPanel(requestId);
   }
 
-  // I draw each rubric criterion as editable fields and keep every change in rubricDraft until HR saves it.
+  // I copy a saved rubric row into the editor's own list. "isDescriptionEdited" records that HR typed in its
+  // descriptions, so neither a late AI draft nor a save puts other text over them. "criteriaSet" says which group
+  // the row is drawn in; the server decides it, so the editor only reads it.
+  function CopyRubricRow(item) {
+    return {
+      id: item.id, name: item.name, category: item.category, weight: item.weight, assessmentScope: item.assessmentScope || 'CV',
+      criteriaSet: item.criteriaSet,
+      scoreDescriptions: Array.isArray(item.scoreDescriptions) ? item.scoreDescriptions.slice() : [],
+      descriptionOrigin: item.descriptionOrigin, draftStatus: item.draftStatus,
+      isDescriptionEdited: false, keepStoredDescriptions: true,
+    };
+  }
+
+  // I say whether a row is still waiting for its AI draft.
+  function IsAwaitingDraft(criterion) { return ['QUEUED', 'RUNNING'].includes(criterion.draftStatus); }
+
+  // I work out which group a row is drawn in. Every saved row carries its criteria set. For a row without one I fall
+  // back the way the server does: interview criteria are general criteria and everything else is a skill.
+  function FindRubricGroupCode(criterion) {
+    if (RubricGroups.some((group) => group.code === criterion.criteriaSet)) return criterion.criteriaSet;
+    return criterion.assessmentScope === RubricInterviewScope ? RubricGeneralGroupCode : RubricSkillsGroupCode;
+  }
+
+  // I write "1 criterion" or "3 criteria" with the right form for the number.
+  function FormatCount(count, singular, plural) { return count + ' ' + (count === 1 ? singular : plural); }
+
+  // I say whether one set stored on an interview phase covers a rubric row. The set must be the row's set, and when the
+  // phase names only some criteria of the set, the row's name must be one of them (an empty list means the whole set).
+  function DoesPhaseSetCoverCriterion(phaseSet, criterion) {
+    if (phaseSet.code !== FindRubricGroupCode(criterion)) return false;
+    const namedCriteria = phaseSet.criterionNames || [];
+    return namedCriteria.length === 0 || namedCriteria.some((name) => name.toLowerCase() === String(criterion.name).trim().toLowerCase());
+  }
+
+  // I list the names of the phases of this requisition's template that score one row, in phase order. If the templates
+  // did not load, or the template is no longer on offer, I list nothing, and the row simply shows no chips.
+  function ListPhasesScoringCriterion(criterion) {
+    const templateId = openRequest && openRequest.request.templateId;
+    const template = (interviewTemplates || []).find((item) => String(item.id) === String(templateId));
+    if (!template) return [];
+    return template.phases
+      .filter((phase) => (phase.criteriaSets || []).some((phaseSet) => DoesPhaseSetCoverCriterion(phaseSet, criterion)))
+      .map((phase) => phase.name);
+  }
+
+  // I draw the chips for the phases that score one row. They follow the name as it is typed, because a phase that
+  // names a criterion stops scoring it once the row is renamed.
+  function ShowRubricChips(index) {
+    const holder = document.getElementById('rubric-chips-' + index);
+    if (!holder) return;
+    const phaseNames = ListPhasesScoringCriterion(rubricDraft[index]);
+    holder.replaceChildren();
+    holder.hidden = phaseNames.length === 0;
+    if (phaseNames.length === 0) return;
+    holder.appendChild(CreateElement('span', 'rubric-chips-label', 'Scored in'));
+    phaseNames.forEach((phaseName) => holder.appendChild(CreateElement('span', 'phase-chip', phaseName)));
+  }
+
+  // I write the one-line summary above the groups and show the "waiting" flag on every group that still has a row
+  // waiting for its AI draft, so HR can see where to look without opening anything.
+  function ShowRubricSummary() {
+    const summary = document.getElementById('rubric-summary');
+    if (!summary) return;
+    const waitingGroupCodes = new Set(rubricDraft.filter(IsAwaitingDraft).map(FindRubricGroupCode));
+    RubricGroups.forEach((group) => {
+      const flag = document.getElementById('rubric-group-flag-' + group.code);
+      if (flag) flag.hidden = !waitingGroupCodes.has(group.code);
+    });
+    if (rubricDraft.length === 0) { summary.textContent = ''; return; }
+    const waitingCount = rubricDraft.filter(IsAwaitingDraft).length;
+    const groupCount = new Set(rubricDraft.map(FindRubricGroupCode)).size;
+    summary.textContent = FormatCount(rubricDraft.length, 'criterion', 'criteria') + ' in ' + FormatCount(groupCount, 'group', 'groups') + '.'
+      + (waitingCount > 0 ? ' ' + waitingCount + ' waiting for the AI draft.' : '');
+  }
+
+  // I show the calm waiting line on the closed row, and the queued or failed line and the redraft button inside the
+  // open row. A published rubric has no redraft controls, so only the closed row's line is set there.
+  function ShowRubricDraftState(index) {
+    const criterion = rubricDraft[index];
+    const flag = document.getElementById('rubric-row-flag-' + index);
+    if (flag) {
+      flag.textContent = RubricWaitingText;
+      flag.hidden = !IsAwaitingDraft(criterion);
+    }
+    const state = document.getElementById('rubric-draft-state-' + index);
+    const button = document.getElementById('rubric-redraft-' + index);
+    if (!state || !button) return;
+    if (IsAwaitingDraft(criterion)) state.textContent = RubricWaitingText;
+    else if (criterion.draftStatus === 'FAILED') state.textContent = RubricFailedText;
+    else state.textContent = '';
+    button.disabled = IsAwaitingDraft(criterion);
+  }
+
+  // I bring newly arrived drafts into the editor without redrawing it, so typing is never interrupted.
+  function MergeRubricDrafts(savedRows) {
+    rubricDraft.forEach((criterion, index) => {
+      const saved = savedRows.find((row) => row.id === criterion.id);
+      if (!saved) return;
+      criterion.descriptionOrigin = saved.descriptionOrigin;
+      criterion.draftStatus = saved.draftStatus;
+      if (criterion.isDescriptionEdited && JSON.stringify(criterion.scoreDescriptions) === JSON.stringify(saved.scoreDescriptions)) {
+        criterion.isDescriptionEdited = false;
+        criterion.keepStoredDescriptions = true;
+      }
+      if (!criterion.isDescriptionEdited) {
+        criterion.scoreDescriptions = saved.scoreDescriptions.slice();
+        criterion.scoreDescriptions.forEach((text, scoreIndex) => {
+          const input = document.getElementById('rubric-score-' + index + '-' + scoreIndex);
+          if (input && input.value !== text) input.value = text;
+        });
+      }
+      ShowRubricDraftState(index);
+    });
+    ShowRubricSummary();
+  }
+
+  // I ask for a new AI draft of one row, checking first when that would replace text HR may have written.
+  async function RedraftRubricRow(index) {
+    if (!openRequest) return;
+    const requestId = openRequest.request.id;
+    const criterion = rubricDraft[index];
+    const needsConfirmation = criterion.isDescriptionEdited || ['HR_EDITED', 'KEPT'].includes(criterion.descriptionOrigin);
+    if (needsConfirmation && !window.confirm('Replace the descriptions of "' + criterion.name + '" with a new AI draft? Your edits to them will be lost.')) return;
+    const queued = await RunPanelAction(document.getElementById('rubric-redraft-' + index), document.getElementById('rubric-error'), document.getElementById('rubric-status'),
+      () => Surge.PostJson('/api/vacancies/manage/' + requestId + '/rubric/' + criterion.id + '/redraft', { confirmOverwrite: needsConfirmation }),
+      'AI draft requested.', 'Could not request a new draft.');
+    if (queued && openRequest && openRequest.request.id === requestId) {
+      criterion.isDescriptionEdited = false;
+      criterion.keepStoredDescriptions = true;
+      document.getElementById('rubric-status').textContent = '';
+      await LoadVacancyEditor(openRequest.request);
+    }
+  }
+
+  // I make a group or a row open or closed as HR left it, and remember every later change in the given set.
+  // The key is the group's code or the row's saved id.
+  function KeepOpenStateOf(details, openKeys, key) {
+    details.open = openKeys.has(key);
+    details.addEventListener('toggle', () => {
+      if (details.open) openKeys.add(key);
+      else openKeys.delete(key);
+    });
+  }
+
+  // I draw the closed line of one row: its name, category, weight and origin, plus the waiting flag. Each part has its
+  // own id, so typing in the open row can keep the closed line up to date.
+  function CreateRubricRowSummary(criterion, index) {
+    const summary = document.createElement('summary');
+    const isInterviewCriterion = criterion.assessmentScope === RubricInterviewScope;
+    const name = CreateElement('span', 'rubric-row-name', criterion.name || RubricUnnamedText);
+    name.id = 'rubric-row-name-' + index;
+    const category = CreateElement('span', 'rubric-row-meta', RubricCategoryLabels[criterion.category] || criterion.category);
+    category.id = 'rubric-row-category-' + index;
+    const weight = CreateElement('span', 'rubric-row-meta', 'Weight ' + criterion.weight);
+    weight.id = 'rubric-row-weight-' + index;
+    const origin = CreateElement('span', 'origin-tag ' + (isInterviewCriterion ? 'origin-standard' : 'origin-ai'), isInterviewCriterion ? 'Standard interview criterion' : 'Vacancy skill');
+    const flag = CreateElement('span', 'rubric-flag', RubricWaitingText);
+    flag.id = 'rubric-row-flag-' + index; flag.hidden = true;
+    summary.append(name, category, weight, origin, flag);
+    return summary;
+  }
+
+  // I draw the three editable fields of one row (name, category, weight). Each change goes into rubricDraft and
+  // into the row's closed line.
+  function CreateRubricFields(index, isDisabled) {
+    const criterion = rubricDraft[index];
+    const name = document.createElement('input');
+    name.type = 'text'; name.maxLength = 100; name.required = true; name.value = criterion.name;
+    name.id = 'rubric-name-' + index; name.disabled = Boolean(isDisabled);
+    name.addEventListener('input', () => {
+      rubricDraft[index].name = name.value;
+      document.getElementById('rubric-row-name-' + index).textContent = name.value.trim() || RubricUnnamedText;
+      ShowRubricChips(index);
+    });
+    const category = document.createElement('select');
+    category.id = 'rubric-category-' + index; category.disabled = Boolean(isDisabled);
+    Object.entries(RubricCategoryLabels).forEach(([value, label]) => {
+      const option = CreateElement('option', '', label); option.value = value; category.appendChild(option);
+    });
+    category.value = criterion.category;
+    category.addEventListener('change', () => {
+      rubricDraft[index].category = category.value;
+      document.getElementById('rubric-row-category-' + index).textContent = RubricCategoryLabels[category.value] || category.value;
+    });
+    const weight = document.createElement('select');
+    weight.id = 'rubric-weight-' + index; weight.disabled = Boolean(isDisabled);
+    RubricWeights.forEach((value) => { const option = CreateElement('option', '', String(value)); option.value = String(value); weight.appendChild(option); });
+    weight.value = String(criterion.weight);
+    weight.addEventListener('change', () => {
+      rubricDraft[index].weight = Number(weight.value);
+      document.getElementById('rubric-row-weight-' + index).textContent = 'Weight ' + weight.value;
+    });
+    const fields = CreateElement('div', 'rubric-fields');
+    [[name, 'Name'], [category, 'Category'], [weight, 'Weight (1–5)']].forEach(([control, text]) => {
+      const field = CreateElement('div', 'rubric-field');
+      const label = CreateElement('label', '', text);
+      label.htmlFor = control.id;
+      field.append(label, control);
+      fields.appendChild(field);
+    });
+    return fields;
+  }
+
+  // I draw the five score descriptions of one row. Typing in one marks the row as edited, so no AI pass overwrites it.
+  function CreateRubricScoreGrid(index, isDisabled) {
+    const scores = CreateElement('div', 'rubric-score-grid');
+    rubricDraft[index].scoreDescriptions.forEach((description, scoreIndex) => {
+      const card = CreateElement('div', 'rubric-score-card');
+      const label = CreateElement('label', '', 'Score ' + (scoreIndex + 1) + ' description');
+      const input = document.createElement('textarea');
+      input.rows = 2; input.maxLength = 300; input.required = true; input.value = description; input.className = 'rubric-description';
+      input.id = 'rubric-score-' + index + '-' + scoreIndex; label.htmlFor = input.id; input.disabled = Boolean(isDisabled);
+      input.addEventListener('input', () => {
+        rubricDraft[index].scoreDescriptions[scoreIndex] = input.value;
+        rubricDraft[index].isDescriptionEdited = true;
+        rubricDraft[index].keepStoredDescriptions = false;
+      });
+      card.append(label, input);
+      scores.appendChild(card);
+    });
+    return scores;
+  }
+
+  // I draw the per-row "Redraft with AI" button and the line that says whether a draft is waiting or failed.
+  function CreateRubricRedraftControls(index) {
+    const controls = CreateElement('div', 'rubric-redraft');
+    const redraft = CreateElement('button', 'ghost small', 'Redraft with AI');
+    redraft.type = 'button'; redraft.id = 'rubric-redraft-' + index;
+    redraft.addEventListener('click', () => RedraftRubricRow(index));
+    const state = CreateElement('p', 'hint');
+    state.id = 'rubric-draft-state-' + index; state.setAttribute('role', 'status');
+    controls.append(redraft, state);
+    return controls;
+  }
+
+  // I draw one row: a closed line that opens to the chips, the editable fields and the score descriptions.
+  function CreateRubricRow(index, isDisabled) {
+    const criterion = rubricDraft[index];
+    const row = CreateElement('details', 'rubric-row');
+    KeepOpenStateOf(row, openRubricRows, criterion.id);
+    const body = CreateElement('div', 'rubric-row-body');
+    const chips = CreateElement('div', 'rubric-chips');
+    chips.id = 'rubric-chips-' + index;
+    const sourceNote = CreateElement('span', 'origin-tag origin-template', 'Starter score guidance');
+    body.append(chips, sourceNote, CreateRubricFields(index, isDisabled), CreateRubricScoreGrid(index, isDisabled));
+    if (!isDisabled) body.appendChild(CreateRubricRedraftControls(index));
+    row.append(CreateRubricRowSummary(criterion, index), body);
+    return row;
+  }
+
+  // I draw one group: its closed line (name, how many criteria, the waiting flag) and its rows in rubric order.
+  // "rowIndexes" are positions in rubricDraft, which stay the numbers in the element ids.
+  function CreateRubricGroup(group, rowIndexes, isDisabled) {
+    const details = CreateElement('details', 'rubric-group');
+    details.id = 'rubric-group-' + group.code;
+    KeepOpenStateOf(details, openRubricGroups, group.code);
+    const summary = document.createElement('summary');
+    const flag = CreateElement('span', 'rubric-flag', RubricWaitingText);
+    flag.id = 'rubric-group-flag-' + group.code; flag.hidden = true;
+    summary.append(CreateElement('span', 'rubric-group-name', group.name), CreateElement('span', 'rubric-row-meta', FormatCount(rowIndexes.length, 'criterion', 'criteria')), flag);
+    const body = CreateElement('div', 'rubric-group-body');
+    rowIndexes.forEach((index) => body.appendChild(CreateRubricRow(index, isDisabled)));
+    details.append(summary, body);
+    return details;
+  }
+
+  // I draw the rubric as collapsible groups of collapsible rows and keep every change in rubricDraft until HR saves it.
+  // Rows keep their order inside a group. A group with no rows is not drawn.
   function RenderRubricEditor(isDisabled) {
     const editor = document.getElementById('rubric-editor');
     editor.replaceChildren();
-    rubricDraft.forEach((criterion, index) => {
-      const row = CreateElement('section', 'rubric-row');
-      const heading = CreateElement('h4', '', 'Criterion ' + (index + 1));
-      const source = CreateElement('span', 'origin-tag ' + (criterion.assessmentScope === 'INTERVIEW' ? 'origin-standard' : 'origin-ai'), criterion.assessmentScope === 'INTERVIEW' ? 'Standard interview criterion' : 'Vacancy skill');
-      const sourceNote = CreateElement('span', 'origin-tag origin-template', 'Starter score guidance');
-      const name = document.createElement('input');
-      name.type = 'text'; name.maxLength = 100; name.required = true; name.value = criterion.name;
-      name.id = 'rubric-name-' + index; name.disabled = Boolean(isDisabled);
-      name.addEventListener('input', () => { rubricDraft[index].name = name.value; });
-      const category = document.createElement('select');
-      category.id = 'rubric-category-' + index; category.disabled = Boolean(isDisabled);
-      [['MUST_HAVE', 'Must-have'], ['NICE_TO_HAVE', 'Nice-to-have']].forEach(([value, label]) => {
-        const option = CreateElement('option', '', label); option.value = value; category.appendChild(option);
-      });
-      category.value = criterion.category;
-      category.addEventListener('change', () => { rubricDraft[index].category = category.value; });
-      const weight = document.createElement('select');
-      weight.id = 'rubric-weight-' + index; weight.disabled = Boolean(isDisabled);
-      [1, 2, 3, 4, 5].forEach((value) => { const option = CreateElement('option', '', String(value)); option.value = String(value); weight.appendChild(option); });
-      weight.value = String(criterion.weight);
-      weight.addEventListener('change', () => { rubricDraft[index].weight = Number(weight.value); });
-      const fields = CreateElement('div', 'rubric-fields');
-      [[name, 'Name'], [category, 'Category'], [weight, 'Weight (1–5)']].forEach(([control, text]) => {
-        const field = CreateElement('div', 'rubric-field');
-        const label = CreateElement('label', '', text);
-        label.htmlFor = control.id;
-        field.append(label, control);
-        fields.appendChild(field);
-      });
-      const scores = CreateElement('div', 'rubric-score-grid');
-      criterion.scoreDescriptions.forEach((description, scoreIndex) => {
-        const card = CreateElement('div', 'rubric-score-card');
-        const label = CreateElement('label', '', 'Score ' + (scoreIndex + 1) + ' description');
-        const input = document.createElement('textarea');
-        input.rows = 2; input.maxLength = 300; input.required = true; input.value = description; input.className = 'rubric-description';
-        input.id = 'rubric-score-' + index + '-' + scoreIndex; label.htmlFor = input.id; input.disabled = Boolean(isDisabled);
-        input.addEventListener('input', () => { rubricDraft[index].scoreDescriptions[scoreIndex] = input.value; });
-        card.append(label, input);
-        scores.appendChild(card);
-      });
-      row.append(heading, source, sourceNote, fields, scores);
-      editor.appendChild(row);
+    RubricGroups.forEach((group) => {
+      const rowIndexes = rubricDraft.map((criterion, index) => index).filter((index) => FindRubricGroupCode(rubricDraft[index]) === group.code);
+      if (rowIndexes.length > 0) editor.appendChild(CreateRubricGroup(group, rowIndexes, isDisabled));
     });
+    // The chips and waiting lines look their elements up by id, so I fill them in only now that every row is in the page.
+    rubricDraft.forEach((criterion, index) => {
+      ShowRubricChips(index);
+      ShowRubricDraftState(index);
+    });
+    ShowRubricSummary();
   }
 
   // I load only the vacancy panel data and keep existing advert and rubric edits during every background poll.
@@ -720,6 +1019,8 @@
       document.getElementById('advert-text').disabled = true;
       document.getElementById('save-advert').disabled = true;
       document.getElementById('save-rubric').disabled = true;
+      // The chips on each rubric row come from the template's phases, so I make sure the templates are loaded first.
+      await LoadInterviewTemplates();
     }
     const result = await Surge.GetJson('/api/vacancies/manage/' + request.id);
     if (!openRequest || openRequest.request.id !== request.id || window.location.hash !== '#' + request.id) return;
@@ -739,11 +1040,13 @@
       advertDraftDirty = false;
       CancelAdvertReveal();
       advertText.value = advert ? advert.advertText : '';
-      rubricDraft = (result.data.rubric || []).map((item) => ({
-        name: item.name, category: item.category, weight: item.weight, assessmentScope: item.assessmentScope || 'CV',
-        scoreDescriptions: Array.isArray(item.scoreDescriptions) ? item.scoreDescriptions.slice() : [],
-      }));
+      rubricDraft = (result.data.rubric || []).map(CopyRubricRow);
+      // A different requisition starts with every group and row collapsed.
+      openRubricGroups.clear();
+      openRubricRows.clear();
       RenderRubricEditor(request.status !== 'REQUIREMENTS_REVIEW');
+      document.getElementById('add-missing-criteria').hidden = !result.data.hasMissingCriteria;
+      ClearVacancyMessages();
     } else if (isBusy && job && job.progressMode === 'STREAMING' && job.progressText && !advertDraftDirty) {
       // I show the provider's genuine streamed text in the editor without treating it as a saved HR edit.
       RevealAdvertText(job.progressText);
@@ -752,6 +1055,8 @@
       if (advertRevealPending) { RevealAdvertText(advert.advertText); advertRevealPending = false; }
       else advertText.value = advert.advertText;
     }
+    if (!isNewRequest) MergeRubricDrafts(result.data.rubric || []);
+    const isDrafting = request.status === 'REQUIREMENTS_REVIEW' && (result.data.rubric || []).some(IsAwaitingDraft);
     error.hidden = true;
     advertText.disabled = false;
     const status = document.getElementById('advert-status');
@@ -782,9 +1087,11 @@
     document.getElementById('save-rubric').disabled = request.status !== 'REQUIREMENTS_REVIEW';
     document.getElementById('publish-vacancy').hidden = request.status !== 'REQUIREMENTS_REVIEW' || isPublished;
     document.getElementById('save-rubric').hidden = request.status !== 'REQUIREMENTS_REVIEW';
+    if (request.status !== 'REQUIREMENTS_REVIEW') document.getElementById('add-missing-criteria').hidden = true;
     panel.setAttribute('aria-busy', String(isBusy));
+    UpdateAdvertCounter();
     UpdateAdvertPreview();
-    if (isBusy) SchedulePanelPoll('advert', request.id, RefreshVacancyPanel);
+    if (isBusy || isDrafting) SchedulePanelPoll('advert', request.id, RefreshVacancyPanel);
     else StopPanelPoll('advert');
   }
 
@@ -841,6 +1148,7 @@
       // I let the next generation replace an intentionally cleared or discarded draft.
       advertDraftDirty = false;
       document.getElementById('advert-text').value = '';
+      UpdateAdvertCounter();
       advertRevealPending = true;
       CancelAdvertReveal();
       button.disabled = true;
@@ -858,11 +1166,12 @@
     const requestId = openRequest.request.id;
     const advertField = document.getElementById('advert-text');
     const advertText = advertField.value;
-    const saved = await RunPanelAction(document.getElementById('save-advert'), document.getElementById('vacancy-error'), document.getElementById('advert-status'),
+    const saveStatus = document.getElementById('advert-save-status');
+    const saved = await RunPanelAction(document.getElementById('save-advert'), document.getElementById('advert-error'), saveStatus,
       () => Surge.SendJson('PUT', '/api/vacancies/manage/' + requestId + '/advert', { advertText }), 'Advert saved.', 'Could not save the advert.');
     if (saved) {
       advertDraftDirty = advertField.value !== advertText;
-      if (advertDraftDirty) document.getElementById('advert-status').textContent = 'Advert saved. Further edits made while saving are still unsaved.';
+      saveStatus.textContent = advertDraftDirty ? 'Advert saved. Further edits made while saving are still unsaved.' : 'Advert saved.';
       UpdateAdvertPreview();
     }
   }
@@ -871,9 +1180,42 @@
   async function SaveRubric() {
     if (!openRequest) return;
     const requestId = openRequest.request.id;
-    const saved = await RunPanelAction(document.getElementById('save-rubric'), document.getElementById('vacancy-error'), document.getElementById('rubric-status'),
-      () => Surge.SendJson('PUT', '/api/vacancies/manage/' + requestId + '/rubric', { rubric: rubricDraft }), 'Vacancy rubric saved.', 'Could not save the vacancy rubric.');
-    if (saved) RenderRubricEditor(false);
+    const rubricStatus = document.getElementById('rubric-status');
+    let hasMissingCriteria = false;
+    const saved = await RunPanelAction(document.getElementById('save-rubric'), document.getElementById('rubric-error'), rubricStatus,
+      async () => {
+        const result = await Surge.SendJson('PUT', '/api/vacancies/manage/' + requestId + '/rubric', { rubric: rubricDraft });
+        hasMissingCriteria = Boolean(result.data && result.data.hasMissingCriteria);
+        return result;
+      }, 'Vacancy rubric saved.', 'Could not save the vacancy rubric.');
+    if (saved) {
+      rubricStatus.textContent = 'Vacancy rubric saved.';
+      document.getElementById('add-missing-criteria').hidden = !hasMissingCriteria;
+      RenderRubricEditor(false);
+      // The reload picks up each row's new origin and any draft that is still waiting.
+      await LoadVacancyEditor(openRequest.request);
+    }
+  }
+
+  // I add the criteria the template needs to the end of the editor, so HR's unsaved edits to other rows stay.
+  async function AddMissingCriteria() {
+    if (!openRequest) return;
+    const requestId = openRequest.request.id;
+    const button = document.getElementById('add-missing-criteria');
+    let addedRows = [];
+    const added = await RunPanelAction(button, document.getElementById('rubric-error'), document.getElementById('rubric-status'),
+      async () => {
+        const result = await Surge.PostJson('/api/vacancies/manage/' + requestId + '/add-missing-criteria', {});
+        addedRows = (result.data && result.data.addedRows) || [];
+        return result;
+      }, 'Missing criteria added.', 'Could not add the missing criteria.');
+    if (added && openRequest && openRequest.request.id === requestId) {
+      rubricDraft = rubricDraft.concat(addedRows.map(CopyRubricRow));
+      button.hidden = true;
+      RenderRubricEditor(false);
+      // The new rows are queued for drafting, so I reload to show their state and keep checking.
+      await LoadVacancyEditor(openRequest.request);
+    }
   }
 
   // I publish the saved advert and rubric, then update only the status and vacancy panel.
@@ -984,7 +1326,9 @@
       const input = document.getElementById(name);
       input.value = request && request[name] !== undefined ? request[name] : '';
     });
+    formPanelSizes = Object.assign({}, request && request.panelSizes);
     ShowMatchingTemplates(request ? String(request.templateId) : '');
+    ShowMatchingHiringManagers();
     SelectHiringManager(request);
     if (!request) {
       document.getElementById('targetStartDate').min = new Date().toISOString().slice(0, 10);
@@ -999,6 +1343,12 @@
     ClearFormErrors(RequestFormFields, 'form-error');
     const payload = {};
     RequestFormFields.forEach((name) => { payload[name] = document.getElementById(name).value; });
+    // I send only the sizes of pickers on screen, so a phase from a previously chosen template is left behind.
+    payload.panelSizes = {};
+    const chosenTemplate = (interviewTemplates || []).find((template) => String(template.id) === payload.templateId);
+    (chosenTemplate ? chosenTemplate.phases : []).forEach((phase) => {
+      if (formPanelSizes[phase.position]) payload.panelSizes[phase.position] = formPanelSizes[phase.position];
+    });
 
     const button = document.getElementById('form-submit');
     button.disabled = true;
@@ -1101,6 +1451,7 @@
   document.getElementById('draft-advert').addEventListener('click', DraftAdvert);
   document.getElementById('save-advert').addEventListener('click', SaveAdvert);
   document.getElementById('save-rubric').addEventListener('click', SaveRubric);
+  document.getElementById('add-missing-criteria').addEventListener('click', AddMissingCriteria);
   document.getElementById('preview-advert').addEventListener('click', ToggleAdvertPreview);
   document.getElementById('close-candidate-preview').addEventListener('click', () => { document.getElementById('candidate-advert-preview').close(); advertPreviewOpen = false; UpdateAdvertPreview(); });
   document.getElementById('candidate-advert-preview').addEventListener('close', () => { advertPreviewOpen = false; UpdateAdvertPreview(); });
@@ -1109,15 +1460,18 @@
       Surge.ShowText(document.getElementById('vacancy-error'), 'Could not reach the server. Please try again.');
     });
   });
-  document.getElementById('advert-text').addEventListener('input', () => { CancelAdvertReveal(); advertRevealPending = false; advertDraftDirty = true; if (document.getElementById('candidate-advert-preview').open) RenderCandidatePreview(); UpdateAdvertPreview(); });
+  document.getElementById('advert-text').addEventListener('input', () => { CancelAdvertReveal(); advertRevealPending = false; advertDraftDirty = true; document.getElementById('advert-save-status').textContent = ''; UpdateAdvertCounter(); if (document.getElementById('candidate-advert-preview').open) RenderCandidatePreview(); UpdateAdvertPreview(); });
   document.getElementById('publish-vacancy').addEventListener('click', PublishVacancy);
   document.getElementById('edit-request').addEventListener('click', () => { window.location.hash = '#edit-' + openRequest.request.id; });
   document.getElementById('form-cancel').addEventListener('click', () => { window.location.hash = editingId ? '#' + editingId : ''; });
   document.getElementById('withdraw-confirm').addEventListener('change', (event) => {
     document.getElementById('withdraw-submit').disabled = !event.target.checked;
   });
-  document.getElementById('templateId').addEventListener('change', ShowTemplatePreview);
-  document.getElementById('jobRoleId').addEventListener('change', () => ShowMatchingTemplates());
+  document.getElementById('templateId').addEventListener('change', () => {
+    formPanelSizes = {};
+    ShowTemplatePreview();
+  });
+  document.getElementById('jobRoleId').addEventListener('change', () => { ShowMatchingTemplates(); ShowMatchingHiringManagers(); });
   document.getElementById('seniority').addEventListener('change', () => ShowMatchingTemplates());
   document.getElementById('signout').addEventListener('click', SignOut);
   Surge.SetUpEnterToAdvance(requestForm);

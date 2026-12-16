@@ -3,10 +3,10 @@
 // This is a command-line tool for managing accounts without the website. The Accounts page does most of the
 // same jobs, but the tool also works when nobody can sign in. Run it through npm, for example:
 //   npm run users
-//   npm run set-role -- hr.recruiter INTERVIEWER
+//   npm run set-role -- hr.recruiter EMPLOYEE
 //   npm run create-user -- HR_RECRUITER Jane Doe
 //   npm run reset-password -- jane.doe
-//   npm run set-profile -- interviewer.01 "Software Engineering" SENIOR
+//   npm run set-profile -- nimal.perera "Software Engineering" SENIOR
 const { CreateStaffAccountService, GenerateTemporaryPassword } = require('../src/accounts/StaffAccountService');
 const { LoadEnvironment } = require('../src/config/AppSettings');
 const { OpenDatabase } = require('../src/database/Database');

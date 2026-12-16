@@ -8,10 +8,13 @@ function CanBookInterviews(role) {
   return role === Roles.HR_RECRUITER;
 }
 
+// These roles can be matched as interviewers. A booking still has to name the person.
+const InterviewingRoles = Object.freeze([Roles.EMPLOYEE, Roles.PROJECT_LEADER]);
+
 // I say whether a role can be asked to accept or decline an interview. The service also checks that the
 // booking belongs to the signed-in person.
 function CanRespondToInterviews(role) {
-  return role === Roles.INTERVIEWER;
+  return InterviewingRoles.includes(role);
 }
 
 // I say whether a role may open the interviews page at all.
@@ -26,7 +29,7 @@ function CanViewOwnInterviews(role) {
 
 // I say whether a role may score interviews. The service also checks that the booking is the person's own.
 function CanScoreInterviews(role) {
-  return role === Roles.INTERVIEWER;
+  return InterviewingRoles.includes(role);
 }
 
 // I say whether a role may read the scores interviewers saved. HR reads them; nobody else does yet.
@@ -34,4 +37,10 @@ function CanViewInterviewScores(role) {
   return role === Roles.HR_RECRUITER;
 }
 
-module.exports = { CanBookInterviews, CanRespondToInterviews, CanOpenInterviewsPage, CanViewOwnInterviews, CanScoreInterviews, CanViewInterviewScores };
+// I say whether a role may mark an unscored interview phase completed: HR for the HR chat, the Project Lead for the
+// final conversation. The service also checks which phase and, for the Project Lead, that they are the hiring manager.
+function CanCompleteInterviewPhases(role) {
+  return role === Roles.HR_RECRUITER || role === Roles.PROJECT_LEADER;
+}
+
+module.exports = { InterviewingRoles, CanCompleteInterviewPhases, CanBookInterviews, CanRespondToInterviews, CanOpenInterviewsPage, CanViewOwnInterviews, CanScoreInterviews, CanViewInterviewScores };

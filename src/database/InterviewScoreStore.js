@@ -32,7 +32,7 @@ function CreateInterviewScoreStore(db) {
   const contextColumns = 'b.id AS bookingId, b.application_id AS applicationId, b.phase_position AS phasePosition,' +
     ' b.interviewer_id AS interviewerId, u.display_name AS interviewerName, b.interview_date AS interviewDate,' +
     ' b.start_time AS startTime, b.status AS bookingStatus, a.status AS applicationStatus, r.id AS requestId,' +
-    ' r.status AS requestStatus, r.seniority AS seniority, r.job_title AS jobTitle, p.name AS phaseName,' +
+    ' r.status AS requestStatus, r.template_id AS templateId, r.seniority AS seniority, r.job_title AS jobTitle, p.name AS phaseName,' +
     ' p.interviewer_kind AS interviewerKind';
   const contextJoins = ' FROM interview_bookings b JOIN vacancy_applications a ON a.id = b.application_id' +
     ' JOIN hiring_requests r ON r.id = a.request_id JOIN users u ON u.id = b.interviewer_id' +
@@ -50,6 +50,10 @@ function CreateInterviewScoreStore(db) {
       'INSERT INTO interview_scores (booking_id, criterion_id, score, note) VALUES (?, ?, ?, ?)' +
       " ON CONFLICT (booking_id, criterion_id) DO UPDATE SET score = excluded.score, note = excluded.note, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
     ),
+    listPhaseSets: db.prepare(
+      'SELECT s.set_code AS code, s.criterion_names AS criterionNames FROM interview_template_phases p' +
+      ' JOIN interview_template_phase_sets s ON s.phase_id = p.id WHERE p.template_id = ? AND p.position = ? ORDER BY s.id'
+    ),
     findScore: db.prepare('SELECT criterion_id AS criterionId, score, note, updated_at AS updatedAt FROM interview_scores WHERE booking_id = ? AND criterion_id = ?'),
   };
 
@@ -62,6 +66,13 @@ function CreateInterviewScoreStore(db) {
     // I list one interviewer's accepted bookings up to a date, newest first, with how many criteria are scored.
     ListAcceptedBookingsUpTo(interviewerId, lastDate) {
       return statements.listAccepted.all(interviewerId, BookingStatuses.ACCEPTED, lastDate, ScoreLimits.LIST_MAX_ROWS).map(ConvertRowToObject);
+    },
+
+    // I list the criteria sets stored on one template phase, each with the criterion names it is limited to (an
+    // empty list means the whole set). A phase that was never given a set, or a template that no longer has
+    // that position, returns an empty list, and the caller treats that as "criteria not set".
+    ListPhaseSets(templateId, phasePosition) {
+      return statements.listPhaseSets.all(templateId, phasePosition).map((set) => ({ code: set.code, criterionNames: JSON.parse(set.criterionNames) }));
     },
 
     // I list the scores saved for one booking.

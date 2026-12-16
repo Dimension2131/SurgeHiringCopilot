@@ -23,6 +23,11 @@
     <div class="page-heading"><h1 id="outcomes-title">Outcome messages</h1></div>
     <p class="lead">The candidate is told nothing until you send. Read the draft, edit it if you want, then send it. The candidate's name is added automatically where the name marker appears.</p>
     <p id="outcomes-status" class="hint" role="status">Loading…</p>
+    <div id="outcomes-bulk" hidden>
+      <label class="check"><input type="checkbox" id="outcomes-all"> Select all drafts</label>
+      <div class="button-row"><button type="button" id="outcomes-send-selected" class="primary inline" disabled>Send selected</button></div>
+    </div>
+    <p id="outcomes-result" class="hint" role="status"></p>
     <div id="outcomes-list"></div>
   </main>
 </body>

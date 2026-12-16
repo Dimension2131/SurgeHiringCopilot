@@ -3,9 +3,10 @@
 const { RedactCvText } = require('../applications/ApplicationRedaction');
 const { ValidateApplicationAssessment } = require('../applications/ApplicationAssessment');
 const { CalculateApplicationScore, IsCvAssessableCriterion } = require('../applications/ApplicationScoring');
+const { SummaryFailureMessages } = require('../config/SummaryRules');
 
-// I create one worker for the existing AI queues, the durable application-assessment queue and the outcome draft queue.
-function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationStore, outcomeStore, geminiClient, logger, retryDelays }) {
+// I create one worker for the existing AI queues, the durable application-assessment queue, the outcome draft queue, the question pack queue and the interview summary queue.
+function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationStore, outcomeStore, questionPackStore, summaryStore, summaryService, geminiClient, logger, retryDelays }) {
   const Delays = retryDelays || [1000, 2000, 4000];
   let IsRunning = false;
   let IsStopped = false;
@@ -154,6 +155,80 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     }
   }
 
+  // I write the questions of one pack for the gaps the code froze when HR clicked. The AI sees no identity. A failed
+  // draft changes nothing else: the pack stays FAILED so HR can try again, and booking is never held up.
+  async function ProcessQuestionPackJob(job) {
+    try {
+      const questions = await geminiClient.DraftQuestionPack({ jobTitle: job.jobTitle, level: job.seniority, gaps: job.gaps });
+      questionPackStore.SaveDraft(job.id, questions);
+      logger.LogInfo('AI question pack ' + job.id + ' completed for application ' + job.applicationId + '.');
+    } catch (error) {
+      const message = error && error.message ? error.message.slice(0, 300) : 'Question pack generation failed.';
+      if (IsStopped) { questionPackStore.RetryDraft(job.id, message); return; }
+      if (IsRetryable(error) && job.attempts <= Delays.length) {
+        questionPackStore.RetryDraft(job.id, message);
+        logger.LogWarn('AI question pack ' + job.id + ' will retry after a temporary provider error.');
+        await Wait(Delays[job.attempts - 1] || Delays[Delays.length - 1]);
+      } else {
+        questionPackStore.FailDraft(job.id, message);
+        logger.LogError('AI question pack ' + job.id + ' failed: ' + message);
+      }
+    }
+  }
+
+  // I write one interview summary. I take the AI input and its fingerprint from the scores as they are now, so a score
+  // changed while the AI writes shows as out of date. The AI's suggested next step must fit the phases that are left,
+  // or the draft counts as failed. A failed draft changes nothing else: HR can try again, and no booking, suggestion
+  // or decision waits for it.
+  async function ProcessInterviewSummaryJob(job) {
+    try {
+      const prepared = summaryService.PrepareDraft(job.applicationId, job.phasePosition);
+      if (!prepared.ok) { summaryStore.FailDraft(job.id, SummaryFailureMessages.PHASE_NOT_READY); return; }
+      const draft = await geminiClient.DraftInterviewSummary(prepared.input, prepared.possibleBranches);
+      if (!summaryService.CheckSuggestedBranchIsPossible(job.applicationId, job.phasePosition, draft.suggestedBranch)) {
+        summaryStore.FailDraft(job.id, SummaryFailureMessages.BRANCH_NOT_POSSIBLE);
+        logger.LogWarn('AI interview summary ' + job.id + ' suggested a next step that does not fit the phases that are left.');
+        return;
+      }
+      summaryStore.SaveDraft(job.id, Object.assign({}, draft, { inputFingerprint: prepared.inputFingerprint }));
+      logger.LogInfo('AI interview summary ' + job.id + ' completed for application ' + job.applicationId + '.');
+    } catch (error) {
+      const message = error && error.message ? error.message.slice(0, 300) : 'Interview summary generation failed.';
+      if (IsStopped) { summaryStore.RetryDraft(job.id, message); return; }
+      if (IsRetryable(error) && job.attempts <= Delays.length) {
+        summaryStore.RetryDraft(job.id, message);
+        logger.LogWarn('AI interview summary ' + job.id + ' will retry after a temporary provider error.');
+        await Wait(Delays[job.attempts - 1] || Delays[Delays.length - 1]);
+      } else {
+        summaryStore.FailDraft(job.id, message);
+        logger.LogError('AI interview summary ' + job.id + ' failed: ' + message);
+      }
+    }
+  }
+
+  // I draft descriptions for one requisition's queued rubric rows. On any failure the rows keep the text they have.
+  async function ProcessRubricJob(job) {
+    try {
+      const request = requestStore.FindById(job.requestId);
+      const drafts = await geminiClient.DraftRubricDescriptions({ jobTitle: request.jobTitle, level: request.seniority, rows: job.rows });
+      drafts.forEach((draft) => {
+        if (draft.descriptions) vacancyStore.SaveRubricDraft(draft.id, job.rows.find((row) => row.id === draft.id).name, draft.descriptions);
+        else vacancyStore.FailRubricDraft(draft.id);
+      });
+      logger.LogInfo('AI rubric draft finished for requisition ' + job.requestId + '.');
+    } catch (error) {
+      if (IsStopped) { job.rows.forEach((row) => vacancyStore.RetryRubricDraft(row.id)); return; }
+      if (IsRetryable(error) && job.attempts <= Delays.length) {
+        job.rows.forEach((row) => vacancyStore.RetryRubricDraft(row.id));
+        logger.LogWarn('AI rubric draft for requisition ' + job.requestId + ' will retry after a temporary provider error.');
+        await Wait(Delays[job.attempts - 1] || Delays[Delays.length - 1]);
+      } else {
+        job.rows.forEach((row) => vacancyStore.FailRubricDraft(row.id));
+        logger.LogError('AI rubric draft for requisition ' + job.requestId + ' failed: ' + String(error && error.message).slice(0, 300));
+      }
+    }
+  }
+
   // I drain the durable queues in order and make sure only one worker loop runs in this process.
   async function RunWorker() {
     if (IsRunning || IsStopped) return;
@@ -164,10 +239,16 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
         if (job) { await ProcessJob(job); continue; }
         const advertJob = vacancyStore && vacancyStore.ClaimAdvertJob();
         if (advertJob) { await ProcessAdvertJob(advertJob); continue; }
+        const rubricJob = vacancyStore && vacancyStore.ClaimRubricDrafts && vacancyStore.ClaimRubricDrafts();
+        if (rubricJob) { await ProcessRubricJob(rubricJob); continue; }
         const applicationJob = applicationStore && applicationStore.ClaimNextAssessment();
         if (applicationJob) { await ProcessApplicationJob(applicationJob); continue; }
         const outcomeJob = outcomeStore && outcomeStore.ClaimNextDraft();
         if (outcomeJob) { await ProcessOutcomeJob(outcomeJob); continue; }
+        const questionPackJob = questionPackStore && questionPackStore.ClaimNextDraft();
+        if (questionPackJob) { await ProcessQuestionPackJob(questionPackJob); continue; }
+        const summaryJob = summaryStore && summaryStore.ClaimNextDraft();
+        if (summaryJob) { await ProcessInterviewSummaryJob(summaryJob); continue; }
         break;
       }
     } finally { IsRunning = false; }

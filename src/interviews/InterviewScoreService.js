@@ -3,7 +3,8 @@
 // I run interview scoring: the booked interviewer scores each criterion of their phase from 1 to 5 with a note,
 // and HR can read what was saved. I decide who may score and when, which criteria a phase shows, and I refuse
 // any score outside 1 to 5. I keep only the latest value for each criterion.
-const { ScoreLimits, ScoringStates, ScoringStateMessages, ScoringMessages, FindRubricScopeForPhase } = require('../config/InterviewScoringRules');
+const { ScoreLimits, ScoringStates, ScoringStateMessages, ScoringMessages } = require('../config/InterviewScoringRules');
+const { FindCriteriaForPhase } = require('../config/InterviewCriteriaSets');
 const { BookingStatuses } = require('../config/InterviewBookingRules');
 const { CanScoreInterviews, CanViewInterviewScores } = require('../config/InterviewPermissions');
 const { ApplicationStatuses } = require('../config/ApplicationWorkflow');
@@ -34,15 +35,14 @@ function CreateInterviewScoreService({ scoreStore, vacancyStore, logger, getCurr
     return isStillGoing ? ScoringStates.OPEN : ScoringStates.CLOSED;
   }
 
-  // I find the criteria this booking's phase scores. A phase that is not run by an interviewer, or has no
-  // mapping yet, cannot be scored, and I say why.
+  // I find the criteria this booking's phase scores from the criteria sets stored on the template phase. A phase
+  // that is not run by an interviewer cannot be scored. A phase with no stored set, or whose sets are not in this
+  // vacancy's rubric, is refused with "criteria not set".
   function FindPhaseCriteria(context) {
     if (context.interviewerKind !== InterviewerKinds.SAME_JOB_ROLE_NEXT_LEVEL) return Refuse(409, ScoringMessages.NOT_INTERVIEWER_RUN);
-    const rubricScope = FindRubricScopeForPhase(context.seniority, context.phaseName);
-    if (!rubricScope) return Refuse(409, ScoringMessages.CRITERIA_NOT_SET);
-    const criteria = vacancyStore.ListRubric(context.requestId).filter((row) => row.assessmentScope === rubricScope);
-    if (criteria.length === 0) return Refuse(409, ScoringMessages.CRITERIA_NOT_SET);
-    return { ok: true, criteria };
+    const found = FindCriteriaForPhase(vacancyStore.ListRubric(context.requestId), scoreStore.ListPhaseSets(context.templateId, context.phasePosition));
+    if (!found.ok || found.criteria.length === 0) return Refuse(409, ScoringMessages.CRITERIA_NOT_SET);
+    return { ok: true, criteria: found.criteria };
   }
 
   // I put each saved score next to its criterion, so the page gets one list with the five score descriptions.

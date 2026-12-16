@@ -1,7 +1,8 @@
 'use strict';
 
 // I show the assigned hiring manager each shortlisted candidate with an accepted interview. Opening one loads the
-// interview scores and notes by phase, with the weighted total the server calculated, and offers hire or no hire.
+// interview scores and notes by phase, one block per phase with each panel member by name and the panel's averages,
+// with the weighted total the server calculated, and offers hire or no hire.
 // A decision HR has not sent yet is listed too, with a button to withdraw it.
 // Everything from the server goes onto the page as text.
 (function InitialiseFinalDecisionsPage() {
@@ -19,15 +20,42 @@
     return element;
   }
 
-  // I draw one phase: who interviewed, each criterion with its score and note, and the calculated total.
+  // I draw one criterion line: its weight, the score and the note if there is one.
+  function AddCriterionLine(parent, criterion) {
+    const scoreText = criterion.score === null ? 'not scored' : criterion.score + ' / 5';
+    AddText(parent, 'p', criterion.name + ' (weight ' + criterion.weight + '): ' + scoreText + (criterion.note ? ' — ' + criterion.note : ''));
+  }
+
+  // I draw one panel member under their name, with every score and note they gave. A member whose scores are still
+  // hidden shows only whether they have finished.
+  function AddMember(parent, member, isRevealed) {
+    AddText(parent, 'h4', member.interviewerName);
+    if (!isRevealed) {
+      AddText(parent, 'p', member.isFullyScored ? 'Has scored' : 'Has not scored yet', 'hint');
+      return;
+    }
+    member.criteria.forEach((criterion) => AddCriterionLine(parent, criterion));
+  }
+
+  // I draw the panel's average for each criterion, which the server calculated.
+  function AddPanelAverages(parent, phase) {
+    phase.criteria.forEach((criterion) => {
+      const averageText = criterion.averageScore === null ? 'not scored' : criterion.averageScore + ' / 5';
+      AddText(parent, 'p', criterion.name + ' (weight ' + criterion.weight + '), panel average: ' + averageText);
+    });
+  }
+
+  // I draw one phase. A phase with one interviewer reads as it always did. A panel shows the averages first and then
+  // each member by name, or only a waiting note while the panel is still being scored.
   function AddPhase(parent, phase) {
     const block = document.createElement('div');
-    AddText(block, 'h3', phase.phaseName + ' · ' + phase.interviewerName);
+    const isPanel = phase.panelSize > 1;
+    AddText(block, 'h3', isPanel ? phase.phaseName + ' · panel of ' + phase.panelSize : phase.phaseName + ' · ' + phase.members[0].interviewerName);
     if (phase.criteriaNote) AddText(block, 'p', phase.criteriaNote, 'hint');
-    phase.criteria.forEach((criterion) => {
-      const scoreText = criterion.score === null ? 'not scored' : criterion.score + ' / 5';
-      AddText(block, 'p', criterion.name + ' (weight ' + criterion.weight + '): ' + scoreText + (criterion.note ? ' — ' + criterion.note : ''));
-    });
+    if (phase.panelNote) AddText(block, 'p', phase.panelNote, 'hint');
+    if (isPanel && phase.isRevealed) AddPanelAverages(block, phase);
+    if (isPanel) phase.members.forEach((member) => AddMember(block, member, phase.isRevealed));
+    else phase.members[0].criteria.forEach((criterion) => AddCriterionLine(block, criterion));
     const totalText = phase.weightedAverage === null ? 'Not fully scored yet' : 'Weighted average ' + phase.weightedAverage + ' / 5 (calculated)';
     AddText(block, 'p', totalText, 'hint');
     parent.appendChild(block);

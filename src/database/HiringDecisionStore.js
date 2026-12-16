@@ -39,7 +39,7 @@ function CreateHiringDecisionStore(db) {
   const statements = {
     findContext: db.prepare(
       'SELECT a.id AS applicationId, a.status AS applicationStatus, r.id AS requestId, r.status AS requestStatus,' +
-      ' r.seniority AS seniority, r.job_title AS jobTitle, r.positions AS positions, r.hiring_manager_id AS hiringManagerId,' +
+      ' r.seniority AS seniority, r.template_id AS templateId, r.job_title AS jobTitle, r.positions AS positions, r.hiring_manager_id AS hiringManagerId,' +
       ' m.is_active AS hiringManagerIsActive' +
       ' FROM vacancy_applications a JOIN hiring_requests r ON r.id = a.request_id' +
       ' LEFT JOIN users m ON m.id = r.hiring_manager_id WHERE a.id = ?'
@@ -52,7 +52,7 @@ function CreateHiringDecisionStore(db) {
     ),
     listAcceptedBookings: db.prepare(
       'SELECT b.id AS bookingId, b.phase_position AS phasePosition, b.interview_date AS interviewDate,' +
-      ' u.display_name AS interviewerName, p.name AS phaseName, p.interviewer_kind AS interviewerKind' +
+      ' b.panel_size AS panelSize, u.display_name AS interviewerName, p.name AS phaseName, p.interviewer_kind AS interviewerKind' +
       ' FROM interview_bookings b JOIN vacancy_applications a ON a.id = b.application_id' +
       ' JOIN hiring_requests r ON r.id = a.request_id JOIN users u ON u.id = b.interviewer_id' +
       ' LEFT JOIN interview_template_phases p ON p.template_id = r.template_id AND p.position = b.phase_position' +

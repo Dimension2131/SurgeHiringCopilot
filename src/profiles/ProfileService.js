@@ -5,6 +5,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { InterviewingRoles } = require('../config/InterviewPermissions');
 const { Roles, RoleLabels } = require('../config/Roles');
 const {
   MaximumBioLength, LeaveWindowDays, PhonePattern, MinimumPhoneDigits, PhotoTypes, PhotoHeaderBytes, CanEditStaffProfile,
@@ -92,7 +93,7 @@ function CreateProfileService({ profileStore, leaveStore, photoDirectory, logger
       profile.bio = saved ? saved.bio : '';
       profile.hasPhoto = Boolean(saved && saved.photoPath);
     }
-    if (account.role === Roles.INTERVIEWER) {
+    if (InterviewingRoles.includes(account.role)) {
       profile.interviewer = {
         jobRole: account.jobRole || '',
         seniority: account.seniority || '',

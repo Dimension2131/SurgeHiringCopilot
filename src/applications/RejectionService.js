@@ -2,12 +2,10 @@
 
 const { Roles } = require('../config/Roles');
 const { ApplicationStatuses } = require('../config/ApplicationWorkflow');
-const { OutcomeKinds } = require('../config/OutcomeMessageRules');
 
 // These roles can be named as a requisition's hiring manager. The role alone decides nothing: the person must also
 // be the one assigned to that requisition.
-const DeciderRoles = Object.freeze([Roles.PROJECT_LEADER, Roles.HIRING_MANAGER]);
-const ReasonMinimumCharacters = 5;
+const DeciderRoles = Object.freeze([Roles.PROJECT_LEADER]);
 const ReasonMaximumCharacters = 300;
 const NoteMaximumCharacters = 300;
 const MaximumBatchSize = 100;
@@ -19,7 +17,7 @@ function CanDecideRejections(role) {
 }
 
 // I handle rejection as two people's job: HR recommends, and only the assigned hiring manager decides.
-function CreateRejectionService({ applicationStore, screeningService, outcomeStore, onOutcomeQueued = () => {} }) {
+function CreateRejectionService({ applicationStore, screeningService, sendRejection = () => {}, releaseInterviews = () => {} }) {
   // I use one response shape for the expected failures.
   function Refuse(status, error) {
     return { ok: false, status, error };
@@ -35,8 +33,8 @@ function CreateRejectionService({ applicationStore, screeningService, outcomeSto
   // I record HR's recommendation. Sending it again changes nothing.
   function RecommendRejection(applicationId, actorId, reason) {
     const trimmedReason = String(reason || '').trim();
-    if (trimmedReason.length < ReasonMinimumCharacters || trimmedReason.length > ReasonMaximumCharacters) {
-      return Refuse(400, 'Give a reason of 5 to 300 characters.');
+    if (trimmedReason.length > ReasonMaximumCharacters) {
+      return Refuse(400, 'Keep the reason to 300 characters.');
     }
     const context = FindOpenContext(applicationId);
     if (!context) return Refuse(404, 'That application was not found on an open vacancy.');
@@ -63,14 +61,14 @@ function CreateRejectionService({ applicationStore, screeningService, outcomeSto
       if (!screening.ok) continue;
       for (const row of screening.rankedApplications) {
         if (row.stage !== ApplicationStatuses.REJECTION_RECOMMENDED) continue;
-        applications.push(Object.assign({ jobTitle: screening.vacancy.jobTitle }, row));
+        applications.push(Object.assign({ vacancyId, jobTitle: screening.vacancy.jobTitle }, row));
       }
     }
     return { ok: true, status: 200, applications };
   }
 
   // I check every id before I save any of them.
-  function DecideBatch(applicationIds, userId, isConfirmed, note) {
+  function DecideBatch(applicationIds, userId, { isConfirmed, isHold = false, note = '' }) {
     const ids = Array.isArray(applicationIds) ? [...new Set(applicationIds)] : [];
     if (!ids.length || ids.length > MaximumBatchSize || !ids.every((id) => Number.isSafeInteger(id) && id > 0)) {
       return Refuse(400, 'Choose between 1 and 100 applications.');
@@ -83,21 +81,19 @@ function CreateRejectionService({ applicationStore, screeningService, outcomeSto
         return Refuse(409, ChangedMessage);
       }
     }
-    // A confirmed rejection gets an outcome draft for HR in the same unit; the candidate keeps reading "Under review" until HR sends it.
-    const queueOutcome = outcomeStore ? (applicationId) => outcomeStore.EnqueueDraft(applicationId, OutcomeKinds.REJECTED) : undefined;
-    if (!applicationStore.DecideRejections(ids, userId, isConfirmed, trimmedNote || null, queueOutcome).ok) return Refuse(409, ChangedMessage);
-    if (isConfirmed && outcomeStore) onOutcomeQueued();
+    const decision = { isConfirmed, isHold, note: trimmedNote || null, onRejected: sendRejection, onConfirmed: releaseInterviews };
+    if (!applicationStore.DecideRejections(ids, userId, decision).ok) return Refuse(409, ChangedMessage);
     return { ok: true, status: 200 };
   }
 
-  // I turn the recommendations into final rejections.
-  function ConfirmRejections(applicationIds, userId) {
-    return DecideBatch(applicationIds, userId, true, '');
+  // I reject at once, which also releases a held one, or with isHold keep them until the vacancy closes.
+  function ConfirmRejections(applicationIds, userId, isHold) {
+    return DecideBatch(applicationIds, userId, { isConfirmed: true, isHold: isHold === true });
   }
 
   // I send the applications back to the stage they came from.
   function OverrideRejections(applicationIds, userId, note) {
-    return DecideBatch(applicationIds, userId, false, note);
+    return DecideBatch(applicationIds, userId, { isConfirmed: false, note });
   }
 
   return { RecommendRejection, WithdrawRecommendation, ListPendingRejectionsForHiringManager, ConfirmRejections, OverrideRejections };

@@ -40,6 +40,12 @@ const CandidateNamePlaceholder = '{{CANDIDATE_NAME}}';
 // I give the sender's sign-off. The draft job adds the greeting and this line around the AI's paragraph.
 const OutcomeSignOff = 'Kind regards,\nThe Surge Hiring team';
 
+// I give the one wording of a rejection at screening. It gives no reason, and HR cannot edit it.
+const FixedRejectionMessage = Object.freeze({
+  SUBJECT: 'Your application for ',
+  BODY: 'Dear ' + CandidateNamePlaceholder + ',\n\nThank you for applying. We have decided not to take your application further.\n\n' + OutcomeSignOff,
+});
+
 // I say what the candidate reads once an outcome is sent. HIRED is deliberately not "Offer stage": a hire decision
 // does not mean an offer exists yet, and Phase 13c still checks the number of positions.
 const HiredCandidateLabel = 'Decision made, HR will contact you';
@@ -89,4 +95,4 @@ function ComposeOutcomeMessage(paragraph) {
 }
 
 module.exports = { OutcomeKinds, OutcomeStatuses, OutcomeLimits, CandidateNamePlaceholder, OutcomeSignOff,
-  HiredCandidateLabel, OutcomeKindLabels, ClosureOutcomeLabels, OutcomeMessages, OutcomeInstructions, ComposeOutcomeMessage };
+  FixedRejectionMessage, HiredCandidateLabel, OutcomeKindLabels, ClosureOutcomeLabels, OutcomeMessages, OutcomeInstructions, ComposeOutcomeMessage };

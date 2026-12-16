@@ -44,7 +44,7 @@ function CreateStaffAccountService(database) {
     if (!IsValidRole(body.role) || body.role === Roles.CANDIDATE) fields.role = 'Pick a staff role.';
     if (jobRoleId && !database.jobRoles.ListAll().some((role) => role.id === jobRoleId)) fields.jobRoleId = 'Pick a job role from the list.';
     if (seniority && !Object.hasOwn(SeniorityLabels, seniority)) fields.seniority = 'Pick a seniority from the list.';
-    if (body.role === Roles.INTERVIEWER && (!jobRoleId || !seniority)) fields.jobRoleId = 'Interviewers need a job role and a seniority.';
+    if (body.role === Roles.EMPLOYEE && (!jobRoleId || !seniority)) fields.jobRoleId = 'Employees need a job role and a seniority.';
     if (Object.keys(fields).length) return Refuse(400, 'Please check the details.', fields);
     return { ok: true, values: { firstName, lastName, role: body.role, jobRoleId, seniority } };
   }

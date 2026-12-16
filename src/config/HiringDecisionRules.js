@@ -35,6 +35,12 @@ const DecisionMessages = Object.freeze({
   ALREADY_SENT: 'HR has already sent the outcome to the candidate, so this decision can no longer be withdrawn.',
   MISSING_PREFIX: 'These interviews are not fully scored yet: ',
   VACANCY_FULL: 'All positions on this vacancy are already taken by recorded hire decisions, so another hire cannot be recorded.',
+  PANEL_HIDDEN_PREFIX: 'Panel scores stay hidden until every member has scored. ',
+});
+
+// I name the panel size at or below which a phase has one interviewer only, so nothing is hidden from anyone.
+const PanelScoreLimits = Object.freeze({
+  SINGLE_INTERVIEWER_SIZE: 1,
 });
 
 // I name the history entry and its wording for the moment the last position is filled and the vacancy closes.
@@ -43,4 +49,4 @@ const VacancyClosure = Object.freeze({
   COMMENT: 'All positions were filled, so the vacancy closed.',
 });
 
-module.exports = { FinalDecisions, StageAfterDecision, DecisionLimits, DecisionMessages, VacancyClosure };
+module.exports = { FinalDecisions, StageAfterDecision, DecisionLimits, DecisionMessages, PanelScoreLimits, VacancyClosure };

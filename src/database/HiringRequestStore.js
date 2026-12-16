@@ -17,7 +17,7 @@ const RequestColumns =
   ' r.hiring_manager_id AS hiringManagerId, hm.display_name AS hiringManagerName,' +
   ' r.job_title AS jobTitle, r.positions, r.reason, r.seniority, r.location,' +
   ' r.work_arrangement AS workArrangement, r.job_role_id AS jobRoleId, jr.name AS jobRoleName,' +
-  ' r.target_start_date AS targetStartDate, r.template_id AS templateId, t.name AS templateName,' +
+  ' r.target_start_date AS targetStartDate, r.template_id AS templateId, t.name AS templateName, r.panel_sizes AS panelSizes,' +
   ' r.original_description AS originalDescription,' +
   ' r.job_description AS jobDescription, r.status, r.created_at AS createdAt, r.updated_at AS updatedAt, r.closed_at AS closedAt' +
   ' FROM hiring_requests r JOIN users u ON u.id = r.requested_by' +
@@ -129,6 +129,8 @@ function CreateHiringRequestTables(db) {
   db.exec("UPDATE hiring_requests SET closed_at = updated_at WHERE status IN ('FILLED', 'WITHDRAWN') AND closed_at IS NULL;");
   db.exec('CREATE INDEX IF NOT EXISTS idx_hiring_requests_hiring_manager ON hiring_requests(hiring_manager_id);');
   const removed = UpgradeStatusRule(db);
+  // Panel sizes come after the rebuild above, so that rebuild cannot drop them.
+  AddColumnIfMissing(db, 'hiring_requests', 'panel_sizes', "TEXT NOT NULL DEFAULT '{}'");
   // I stamp every closed vacancy, including status changes made by a later phase through a direct store update.
   db.exec("CREATE TRIGGER IF NOT EXISTS trg_hiring_requests_closed_at AFTER UPDATE OF status ON hiring_requests WHEN NEW.status IN ('FILLED', 'WITHDRAWN') AND NEW.closed_at IS NULL BEGIN UPDATE hiring_requests SET closed_at = datetime('now') WHERE id = NEW.id; END;");
   return removed;
@@ -148,8 +150,8 @@ function CreateHiringRequestStore(db) {
   const statements = {
     insertRequest: db.prepare(
       'INSERT INTO hiring_requests (requested_by, hiring_manager_id, job_title, positions, reason, seniority, location,' +
-      ' work_arrangement, job_role_id, target_start_date, template_id, original_description, job_description, status)' +
-      ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      ' work_arrangement, job_role_id, target_start_date, template_id, original_description, job_description, status, panel_sizes)' +
+      ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     ),
     insertEvent: db.prepare(
       'INSERT INTO hiring_request_events (request_id, actor_id, event_type, from_status, to_status, comment) VALUES (?, ?, ?, ?, ?, ?)'
@@ -157,7 +159,7 @@ function CreateHiringRequestStore(db) {
     findById: db.prepare(RequestColumns + ' WHERE r.id = ?'),
     listAll: db.prepare(RequestColumns + ' ORDER BY r.updated_at DESC, r.id DESC'),
     listByOwner: db.prepare(RequestColumns + ' WHERE r.requested_by = ? ORDER BY r.updated_at DESC, r.id DESC'),
-    listByHiringManager: db.prepare(RequestColumns + ' WHERE r.hiring_manager_id = ? ORDER BY r.updated_at DESC, r.id DESC'),
+    listByOwnerOrHiringManager: db.prepare(RequestColumns + ' WHERE r.requested_by = ? OR r.hiring_manager_id = ? ORDER BY r.updated_at DESC, r.id DESC'),
     listEvents: db.prepare(
       'SELECT e.id, e.event_type AS eventType, e.from_status AS fromStatus, e.to_status AS toStatus, e.comment,' +
       ' e.created_at AS createdAt, u.display_name AS actorName, u.role AS actorRole' +
@@ -167,7 +169,7 @@ function CreateHiringRequestStore(db) {
       "UPDATE hiring_requests SET job_title = ?, positions = ?, reason = ?, seniority = ?, location = ?," +
       " work_arrangement = ?, job_role_id = ?, target_start_date = ?, template_id = ?, hiring_manager_id = ?, job_description = ?," +
       " original_description = ?," +
-      " status = ?, updated_at = datetime('now')" +
+      " status = ?, panel_sizes = ?, updated_at = datetime('now')" +
       " WHERE id = ? AND status = ?"
     ),
     updateStatus: db.prepare(
@@ -189,7 +191,7 @@ function CreateHiringRequestStore(db) {
         const info = statements.insertRequest.run(
           requestedBy, values.hiringManagerId, values.jobTitle, values.positions, values.reason, values.seniority,
           values.location, values.workArrangement, values.jobRoleId, values.targetStartDate, values.templateId,
-          values.jobDescription, values.jobDescription, RequestStatuses.SUBMITTED
+          values.jobDescription, values.jobDescription, RequestStatuses.SUBMITTED, values.panelSizes || '{}'
         );
         const id = Number(info.lastInsertRowid);
         statements.insertEvent.run(id, requestedBy, 'SUBMITTED', null, RequestStatuses.SUBMITTED, null);
@@ -214,21 +216,21 @@ function CreateHiringRequestStore(db) {
 
     // I list the requisitions that name one person as their hiring manager. Hiring managers use this, and they
     // only ever see these.
-    ListByHiringManager(userId) {
-      return statements.listByHiringManager.all(userId).map(ConvertRowToObject);
+    ListByOwnerOrHiringManager(userId) {
+      return statements.listByOwnerOrHiringManager.all(userId, userId).map(ConvertRowToObject);
     },
 
     // I list open requisitions whose hiring manager can no longer decide: deactivated, or moved to another role.
     ListOpenWithUnavailableManager() {
-      return db.prepare('SELECT r.id AS vacancyId, r.job_title AS jobTitle, r.requested_by AS requestedBy, m.display_name AS managerName' +
+      return db.prepare('SELECT r.id AS vacancyId, r.job_title AS jobTitle, r.requested_by AS requestedBy, r.job_role_id AS jobRoleId, m.display_name AS managerName' +
         ' FROM hiring_requests r JOIN users m ON m.id = r.hiring_manager_id' +
-        " WHERE r.status = 'VACANCY_OPEN' AND (m.is_active = 0 OR m.role NOT IN ('PROJECT_LEADER', 'HIRING_MANAGER'))").all();
+        " WHERE r.status = 'VACANCY_OPEN' AND (m.is_active = 0 OR m.role <> 'PROJECT_LEADER')").all();
     },
 
-    // I list who may take over: active hiring managers and the requisition's own Project Leader.
-    ListReplacementManagers(requestedBy) {
+    // I list who may take over: active Project Leaders of the job role, and the requisition's own Project Leader.
+    ListReplacementManagers(requestedBy, jobRoleId) {
       return db.prepare('SELECT id, display_name AS displayName FROM users WHERE is_active = 1' +
-        " AND (role = 'HIRING_MANAGER' OR (id = ? AND role = 'PROJECT_LEADER')) ORDER BY display_name").all(requestedBy);
+        " AND role = 'PROJECT_LEADER' AND (job_role_id = ? OR id = ?) ORDER BY display_name").all(jobRoleId, requestedBy);
     },
 
     // I change the hiring manager and write it into the history in the same transaction.
@@ -255,7 +257,7 @@ function CreateHiringRequestStore(db) {
         const info = statements.updateByOwner.run(
           values.jobTitle, values.positions, values.reason, values.seniority, values.location,
           values.workArrangement, values.jobRoleId, values.targetStartDate, values.templateId, values.hiringManagerId,
-          values.jobDescription, values.jobDescription, newStatus, id, expectedStatus
+          values.jobDescription, values.jobDescription, newStatus, values.panelSizes || '{}', id, expectedStatus
         );
         if (Number(info.changes) === 0) {
           return { ok: false, reason: 'changed' };

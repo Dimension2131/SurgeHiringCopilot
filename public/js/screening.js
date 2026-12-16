@@ -31,7 +31,7 @@
     { key: 'DECIDED', label: 'Decided', stages: [ApplicationStages.NOT_SELECTED, ApplicationStages.HIRED] },
   ]);
   const RejectionActions = Object.freeze({ RECOMMEND: 'recommend', WITHDRAW: 'withdraw' });
-  const PanelNames = Object.freeze({ REVEAL: 'reveal', REJECT: 'reject' });
+  const PanelNames = Object.freeze({ REVEAL: 'reveal', REJECT: 'reject', QUESTIONS: 'questions' });
   const PercentRoundingFactor = 10; // I round to one decimal place.
   const OtherReasonMaximumCharacters = 300; // The server enforces the same limit.
   const PercentMaximum = 100;
@@ -297,7 +297,7 @@
     return { ok: true };
   }
 
-  // I build the reason box for "Recommend reject". The reason is required by the server, so I ask for it right here.
+  // I build the reason box for "Recommend reject". The reason is optional and never shown to the candidate.
   function BuildRejectionPanel(application, closePanel) {
     const form = document.createElement('div');
     form.className = 'panel-fields';
@@ -305,7 +305,7 @@
     reasonInput.type = 'text';
     reasonInput.maxLength = OtherReasonMaximumCharacters;
     reasonInput.id = 'rejection-reason-' + application.applicationId;
-    const label = MakeTextElement('label', '', 'Reason for recommending rejection (5 to 300 characters)');
+    const label = MakeTextElement('label', '', 'Reason (optional, up to 300 characters). Only HR and the Project Lead see it.');
     label.htmlFor = reasonInput.id;
     const message = document.createElement('p');
     const confirmButton = MakeButton('Confirm recommendation', 'primary small', () => Surge.RunWithButtonDisabled(confirmButton, async () => {
@@ -388,7 +388,8 @@
     body.append(title, scores, BuildSkillSummary(application.judgements));
     if (application.stage === ApplicationStages.REJECTION_RECOMMENDED || application.stage === ApplicationStages.NOT_SELECTED) {
       const prefix = application.stage === ApplicationStages.REJECTION_RECOMMENDED ? 'Rejection recommended: ' : 'Not selected: ';
-      body.appendChild(MakeTextElement('p', 'app-card-note', prefix + application.rejectionReason));
+      const heading = application.isRejectionHeld ? 'Rejection held until the vacancy closes: ' : prefix;
+      body.appendChild(MakeTextElement('p', 'app-card-note', heading + (application.rejectionReason || 'no reason given')));
     }
 
     const actions = document.createElement('div');
@@ -452,8 +453,9 @@
       AddPanelTrigger('Recommend reject', 'ghost small danger', PanelNames.REJECT, () => BuildRejectionPanel(application, ClosePanel));
     } else if (application.stage === ApplicationStages.SHORTLISTED) {
       AddPanelTrigger('View contact', 'ghost small', PanelNames.REVEAL, () => BuildRevealPanel(application));
+      AddPanelTrigger('Question pack', 'ghost small', PanelNames.QUESTIONS, () => Surge.QuestionPacks.BuildHrPanel(application));
       AddPanelTrigger('Recommend reject', 'ghost small danger', PanelNames.REJECT, () => BuildRejectionPanel(application, ClosePanel));
-    } else if (application.stage === ApplicationStages.REJECTION_RECOMMENDED) {
+    } else if (application.stage === ApplicationStages.REJECTION_RECOMMENDED && !application.isRejectionHeld) {
       const withdrawButton = MakeButton('Withdraw recommendation', 'ghost small', () => Surge.RunWithButtonDisabled(withdrawButton, async () => {
         const outcome = await SendRejectionAction(application, RejectionActions.WITHDRAW, '');
         if (!outcome.ok) ShowRowMessage(message, outcome.error, true);

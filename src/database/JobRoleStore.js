@@ -23,14 +23,13 @@ function ConvertRowToObject(row) {
   return row ? Object.assign({}, row) : undefined;
 }
 
-// I create the table, add the starter job roles on the very first start (only when there are none), and
-// return the operations the app needs. After that the list belongs to the people using the app: adding a
-// job role never touches the starter list in the code.
+// I create the table, add any starter job role that is missing, and return the operations the app needs. I look
+// each starter up by name on every start, so an older database gains the newer starters, and one HR hid or
+// added by hand under the same name is never duplicated or shown again.
 function CreateJobRoleStore(db) {
   CreateJobRoleTable(db);
 
   const statements = {
-    count: db.prepare('SELECT COUNT(*) AS total FROM job_roles'),
     insert: db.prepare('INSERT INTO job_roles (name, sort_order) VALUES (?, ?)'),
     nextSortOrder: db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM job_roles'),
     listActive: db.prepare('SELECT id, name, is_active AS isActive FROM job_roles WHERE is_active = 1 ORDER BY sort_order, id'),
@@ -40,9 +39,11 @@ function CreateJobRoleStore(db) {
     setActive: db.prepare('UPDATE job_roles SET is_active = ? WHERE id = ?'),
   };
 
-  if (Number(statements.count.get().total) === 0) {
-    DefaultJobRoles.forEach((name, index) => statements.insert.run(name, index + 1));
-  }
+  DefaultJobRoles.forEach((name) => {
+    if (!statements.findByName.get(name)) {
+      statements.insert.run(name, Number(statements.nextSortOrder.get().next));
+    }
+  });
 
   return {
     // I list the job roles people can choose from (the ones that are not hidden), in the order they were added.

@@ -65,6 +65,16 @@ function CreateVacancyRouter({ vacancyService, applicationService, uploadCv }) {
     if (id === null) return;
     return SendServiceResult(res, vacancyService.SaveRubric(req.currentUser, id, req.body || {}));
   });
+  router.post('/manage/:id/add-missing-criteria', (req, res) => {
+    const id = ReadManagedVacancyId(req, res);
+    if (id === null) return;
+    return SendServiceResult(res, vacancyService.AddMissingCriteria(req.currentUser, id));
+  });
+  router.post('/manage/:id/rubric/:rowId/redraft', (req, res) => {
+    const id = ReadManagedVacancyId(req, res);
+    if (id === null) return;
+    return SendServiceResult(res, vacancyService.RedraftRubricRow(req.currentUser, id, Number(req.params.rowId), req.body || {}));
+  });
   router.post('/manage/:id/publish', (req, res) => {
     const id = ReadManagedVacancyId(req, res);
     if (id === null) return;

@@ -67,7 +67,7 @@ const WorkArrangementLabels = Object.freeze({
 const InterviewerKinds = Object.freeze({
   HR_RECRUITER: 'HR_RECRUITER',
   SAME_JOB_ROLE_NEXT_LEVEL: 'SAME_JOB_ROLE_NEXT_LEVEL',
-  HIRING_MANAGER: 'HIRING_MANAGER',
+  PROJECT_LEAD: 'PROJECT_LEAD',
 });
 
 // These are the named review steps HR can take, each with the status it starts from and the status it leads

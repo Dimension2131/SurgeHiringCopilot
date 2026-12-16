@@ -9,8 +9,7 @@
     IT_ADMIN: 'You manage staff accounts and access.',
     PROJECT_LEADER: 'You raise job requisitions for your team and follow each one until the role is filled.',
     HR_RECRUITER: 'You review job requisitions, open vacancies, shortlist candidates and run the hiring process.',
-    INTERVIEWER: 'You use the question pack and score candidates against the rubric.',
-    HIRING_MANAGER: 'You make the final hiring decision, and you can read the job requisitions that name you as hiring manager.',
+    EMPLOYEE: 'You interview candidates when you are matched, and score them against the rubric.',
     CANDIDATE: 'You apply for roles, track your status and receive the outcomes.',
     MANAGEMENT_VIEWER: 'You see time-to-hire and pipeline reports.',
   };
@@ -42,6 +41,7 @@
       document.getElementById('candidate-actions').hidden = false;
     } else if (data.user.abilities.viewRequests) {
       await ShowOverview();
+      if (data.user.role === 'HR_RECRUITER') await ShowWaitingDraftCount();
     } else if (data.user.abilities.manageAccounts) {
       await ShowAccountCounts();
     } else {
@@ -70,6 +70,17 @@
       item.append(CreateElement('strong', '', String(total)), CreateElement('span', '', label));
       document.getElementById('account-counts').appendChild(item);
     });
+  }
+
+  // I show HR how many outcome drafts are ready to send, linked to the page that sends them.
+  async function ShowWaitingDraftCount() {
+    const result = await Surge.GetJson('/api/outcome-messages');
+    if (result.status !== 200) return;
+    const link = CreateElement('a', '', 'Outcome drafts waiting to send');
+    link.href = '/outcomes';
+    const item = CreateElement('li', '', '');
+    item.append(CreateElement('strong', '', String(result.data.messages.filter((message) => message.canSend).length)), link);
+    document.getElementById('account-counts').appendChild(item);
   }
 
   // I fill the home page with a count for each status in use and the five most recently updated requisitions.

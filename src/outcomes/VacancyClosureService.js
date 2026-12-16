@@ -7,7 +7,8 @@
 const { VacancyClosure } = require('../config/HiringDecisionRules');
 const { OutcomeKinds } = require('../config/OutcomeMessageRules');
 
-function CreateVacancyClosureService({ decisionStore, requestStore, bookingStore, outcomeStore, logger, onOutcomeQueued = () => {} }) {
+function CreateVacancyClosureService({ decisionStore, requestStore, bookingStore, outcomeStore, logger, onOutcomeQueued = () => {}, rejectionSender = { SendHeldRejections() {} },
+  calendarService = { AnnounceVacancyClosure() {} } }) {
   // I close the vacancy if the sent hires now equal its positions. I must be called inside the unit that sends the hire
   // message, so the send, the closing, the cancelled bookings and the queued messages are saved together or not at all.
   // I tell the caller how many messages I queued, so it can wake the draft worker once the unit has committed.
@@ -16,7 +17,10 @@ function CreateVacancyClosureService({ decisionStore, requestStore, bookingStore
     const closed = requestStore.MarkFilledInsideUnit({ id: requestId, actorId, comment: VacancyClosure.COMMENT, eventType: VacancyClosure.EVENT_TYPE });
     if (!closed.ok) return { ok: true, status: 200, isClosed: false, queuedMessages: 0 };
     // Live interviews on a closed vacancy would keep interviewers' time held and keep dates in front of candidates.
+    calendarService.AnnounceVacancyClosure(requestId);
     const cancelledBookings = bookingStore.CancelActiveBookingsForRequest(requestId);
+    // Held rejections go first, with the rejection wording; the closing message is for everyone else.
+    rejectionSender.SendHeldRejections(requestId);
     const queuedMessages = outcomeStore.QueueClosureMessages(requestId, OutcomeKinds.NOT_SELECTED_FILLED);
     logger.LogInfo('Vacancy ' + requestId + ' is filled and closed; ' + cancelledBookings + ' booking(s) cancelled, ' + queuedMessages + ' message(s) queued.');
     return { ok: true, status: 200, isClosed: true, cancelledBookings, queuedMessages };
@@ -28,7 +32,9 @@ function CreateVacancyClosureService({ decisionStore, requestStore, bookingStore
   function HandleWithdrawnVacancy(requestId) {
     try {
       const result = outcomeStore.RunAsOneUnit(() => {
+        calendarService.AnnounceVacancyClosure(requestId);
         const cancelledBookings = bookingStore.CancelActiveBookingsForRequest(requestId);
+        rejectionSender.SendHeldRejections(requestId);
         const queuedMessages = outcomeStore.QueueClosureMessages(requestId, OutcomeKinds.VACANCY_WITHDRAWN);
         return { ok: true, cancelledBookings, queuedMessages };
       });

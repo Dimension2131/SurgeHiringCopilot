@@ -26,10 +26,21 @@
     <p class="lead">Nobody is rejected until you confirm it. Override to keep an application in the process.</p>
     <p id="rejections-status" class="hint" role="status">Loading…</p>
     <div id="rejections-controls" hidden>
+    <div class="account-filters">
+      <div class="field"><label for="rejections-search">Search</label><input id="rejections-search" type="search" autocomplete="off" placeholder="Candidate, job title or reason"></div>
+      <div class="field"><label for="rejections-vacancy">Vacancy</label><select id="rejections-vacancy"><option value="">All vacancies</option></select></div>
+      <div class="field"><label for="rejections-state">Status</label><select id="rejections-state"><option value="">All statuses</option><option value="waiting">Waiting</option><option value="held">Held</option></select></div>
+    </div>
     <label class="check"><input type="checkbox" id="rejections-all"> Select all</label>
-    <div id="rejections-list"></div>
+    <p id="rejections-selection" class="hint" role="status"></p>
+    <div id="rejections-list" class="account-grid"></div>
     <label for="rejections-note">Note when overriding (optional)</label>
     <input type="text" id="rejections-note" maxlength="300">
+    <fieldset id="rejections-mode" class="reject-mode">
+      <legend>When confirming</legend>
+      <label class="check"><input type="radio" name="rejection-mode" id="rejections-now" checked> Reject at once</label>
+      <label class="check"><input type="radio" name="rejection-mode" id="rejections-hold"> Hold until the vacancy closes</label>
+    </fieldset>
     <div class="button-row"><button type="button" id="rejections-confirm" class="primary inline">Confirm rejection</button>
     <button type="button" id="rejections-override" class="ghost">Override</button></div>
     </div>

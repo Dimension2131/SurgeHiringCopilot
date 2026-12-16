@@ -7,9 +7,6 @@ const { Roles } = require('./Roles');
 const RolesThatCanCreate = Object.freeze([Roles.PROJECT_LEADER]);
 const RolesThatCanSeeAll = Object.freeze([Roles.HR_RECRUITER, Roles.MANAGEMENT_VIEWER]);
 const RolesThatCanReview = Object.freeze([Roles.HR_RECRUITER]);
-// Hiring managers read the requisitions they are assigned to (the service checks which ones).
-const RolesThatCanReadAssigned = Object.freeze([Roles.HIRING_MANAGER]);
-
 // Project Leaders write requisitions, and they can see their own.
 function CanCreateRequests(role) {
   return RolesThatCanCreate.includes(role);
@@ -26,25 +23,18 @@ function CanReviewRequests(role) {
   return RolesThatCanReview.includes(role);
 }
 
-// I say whether a role may read the requisitions that name them as hiring manager. They only ever see
-// their own, and they cannot change anything.
-function CanReadAssignedRequests(role) {
-  return RolesThatCanReadAssigned.includes(role);
-}
-
 // I decide whether a role may use the choices the requisition form needs (the job role and interview
-// template lists). Hiring managers never fill in the form, so they are not on this list.
+// template lists).
 function CanUseRequestsPage(role) {
   return CanCreateRequests(role) || CanSeeAllRequests(role);
 }
 
 // I decide whether a role gets the job requisitions page at all: the people who use the form or see every
-// requisition, plus hiring managers, who only see the ones assigned to them. Interviewers and candidates
-// have no reason to see it, so they are turned away.
+// requisition. Employees, interviewers and candidates have no reason to see it.
 function CanOpenRequestsPage(role) {
-  return CanUseRequestsPage(role) || CanReadAssignedRequests(role);
+  return CanUseRequestsPage(role);
 }
 
 module.exports = {
-  CanCreateRequests, CanSeeAllRequests, CanReviewRequests, CanReadAssignedRequests, CanUseRequestsPage, CanOpenRequestsPage,
+  CanCreateRequests, CanSeeAllRequests, CanReviewRequests, CanUseRequestsPage, CanOpenRequestsPage,
 };

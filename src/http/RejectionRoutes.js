@@ -34,7 +34,7 @@ function CreateRejectionRouter({ rejectionService }) {
 
   // I confirm a batch.
   router.post('/confirm', RequireRole(CanDecideRejections), (req, res) =>
-    SendResult(res, rejectionService.ConfirmRejections((req.body || {}).applicationIds, req.currentUser.id)));
+    SendResult(res, rejectionService.ConfirmRejections((req.body || {}).applicationIds, req.currentUser.id, (req.body || {}).isHold)));
 
   // I override a batch.
   router.post('/override', RequireRole(CanDecideRejections), (req, res) =>
