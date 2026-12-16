@@ -5,18 +5,52 @@ const { ValidateApplicationAssessment } = require('../applications/ApplicationAs
 const { CalculateApplicationScore, IsCvAssessableCriterion } = require('../applications/ApplicationScoring');
 const { SummaryFailureMessages } = require('../config/SummaryRules');
 
-// I create one worker for the existing AI queues, the durable application-assessment queue, the outcome draft queue, the question pack queue and the interview summary queue.
+// One worker drains every existing AI queue. All tasks share the same retry policy so provider
+// outages cannot make one feature behave very differently from another.
 function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationStore, outcomeStore, questionPackStore, summaryStore, summaryService, geminiClient, logger, retryDelays }) {
-  const Delays = retryDelays || [1000, 2000, 4000];
+  // The prior 1/2/4-second retry sequence caused rapid repeat calls during provider incidents.
+  // Tests can still inject short delays; production defaults use a slower bounded exponential schedule.
+  const Delays = Array.isArray(retryDelays) && retryDelays.length ? retryDelays : [5000, 15000, 45000, 90000];
   let IsRunning = false;
   let IsStopped = false;
+  let PendingWait = null;
 
-  // I pause between attempts without blocking the rest of the application.
-  function Wait(milliseconds) { return new Promise((resolve) => setTimeout(resolve, milliseconds)); }
+  function Wait(milliseconds) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (PendingWait && PendingWait.timer === timer) PendingWait = null;
+        resolve();
+      }, Math.max(0, milliseconds));
+      if (typeof timer.unref === 'function') timer.unref();
+      PendingWait = { timer, resolve };
+    });
+  }
 
-  // I treat rate limits and temporary server failures as retryable, but not malformed requests or bad keys.
   function IsRetryable(error) {
-    return error && (error.status === 429 || (error.status >= 500 && error.status <= 599) || error.name === 'TimeoutError' || error.name === 'TypeError');
+    if (!error || error.retryable === false) return false;
+    return error.status === 408 || error.status === 429 ||
+      (error.status >= 500 && error.status <= 599) ||
+      error.name === 'TimeoutError' || error.name === 'TypeError';
+  }
+
+  function GetRetryDelayMs(error, attempt) {
+    const baseDelay = Delays[Math.max(0, Math.min(Delays.length - 1, attempt - 1))];
+    const providerDelay = error && Number.isFinite(error.retryAfterMs) ? Math.max(0, error.retryAfterMs) : 0;
+    const delay = Math.max(baseDelay, providerDelay);
+    // Positive jitter avoids multiple workers/processes retrying at exactly the same moment.
+    return Math.round(delay + (delay * 0.15 * Math.random()));
+  }
+
+  async function WaitForRetry(error, attempt, label) {
+    const delay = GetRetryDelayMs(error, attempt);
+    const status = error && error.status ? 'HTTP ' + error.status : (error && error.name) || 'temporary provider error';
+    const reason = error && error.providerMessage ? ': ' + String(error.providerMessage).slice(0, 180) : '';
+    logger.LogWarn(label + ' will retry after ' + Math.ceil(delay / 1000) + 's (' + status + reason + ').');
+    await Wait(delay);
+  }
+
+  function ErrorMessage(error, fallback) {
+    return error && error.message ? String(error.message).slice(0, 300) : fallback;
   }
 
   // I process one claimed skill job; the queue row records each attempt before the provider is called.
@@ -28,16 +62,11 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
       aiStore.SaveGeneratedSkills(job, skills);
       logger.LogInfo('AI skill job ' + job.id + ' completed for requisition ' + job.requestId + '.');
     } catch (error) {
-      const message = error && error.message ? error.message.slice(0, 300) : 'AI skill generation failed.';
-      if (IsStopped) {
+      const message = ErrorMessage(error, 'AI skill generation failed.');
+      if (IsStopped) { aiStore.RetryJob(job.id, message); return; }
+      if (IsRetryable(error) && job.attempts <= Delays.length) {
         aiStore.RetryJob(job.id, message);
-        return;
-      }
-      const hasRetry = IsRetryable(error) && job.attempts <= Delays.length;
-      if (hasRetry) {
-        aiStore.RetryJob(job.id, message);
-        logger.LogWarn('AI skill job ' + job.id + ' will retry after a temporary provider error.');
-        await Wait(Delays[job.attempts - 1] || Delays[Delays.length - 1]);
+        await WaitForRetry(error, job.attempts, 'AI skill job ' + job.id);
       } else {
         aiStore.FailJob(job.id, message);
         logger.LogError('AI skill job ' + job.id + ' failed: ' + message);
@@ -45,7 +74,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     }
   }
 
-  // I generate a vacancy advert in the same durable worker, using the same retry policy as skill generation.
+  // Vacancy advert generation shares provider recovery with every other task.
   async function ProcessAdvertJob(job) {
     const request = requestStore.FindById(job.requestId);
     if (!request) { vacancyStore.FailAdvertJob(job.id, 'The job requisition no longer exists.'); return; }
@@ -65,12 +94,11 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
       vacancyStore.FinishAdvertJob(job.id);
       logger.LogInfo('AI advert job ' + job.id + ' completed for requisition ' + job.requestId + '.');
     } catch (error) {
-      const message = error && error.message ? error.message.slice(0, 300) : 'AI advert generation failed.';
+      const message = ErrorMessage(error, 'AI advert generation failed.');
       if (IsStopped) { vacancyStore.RetryAdvertJob(job.id, message); return; }
       if (IsRetryable(error) && job.attempts <= Delays.length) {
         vacancyStore.RetryAdvertJob(job.id, message);
-        logger.LogWarn('AI advert job ' + job.id + ' will retry after a temporary provider error.');
-        await Wait(Delays[job.attempts - 1] || Delays[Delays.length - 1]);
+        await WaitForRetry(error, job.attempts, 'AI advert job ' + job.id);
       } else {
         vacancyStore.FailAdvertJob(job.id, message);
         logger.LogError('AI advert job ' + job.id + ' failed: ' + message);
@@ -113,11 +141,8 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
       applicationStore.SaveAssessment(job, assessment.profile, scores.judgements, scores);
       logger.LogInfo('Anonymous CV assessment completed for application ' + job.applicationId + '.');
     } catch (error) {
-      const message = error && error.message ? error.message.slice(0, 300) : 'Application assessment failed.';
-      if (IsStopped) {
-        applicationStore.RetryAssessment(job, message);
-        return;
-      }
+      const message = ErrorMessage(error, 'Application assessment failed.');
+      if (IsStopped) { applicationStore.RetryAssessment(job, message); return; }
       if (error.unusableResponse) {
         applicationStore.SetManualReview(job, 'The AI could not return verifiable CV evidence; manual review is required.');
         logger.LogWarn('Application ' + job.applicationId + ' was sent for manual review because AI evidence could not be verified.');
@@ -125,8 +150,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
       }
       if (IsRetryable(error) && job.attempts <= Delays.length) {
         applicationStore.RetryAssessment(job, message);
-        logger.LogWarn('Application assessment ' + job.id + ' will retry after a temporary provider error.');
-        await Wait(Delays[job.attempts - 1] || Delays[Delays.length - 1]);
+        await WaitForRetry(error, job.attempts, 'Application assessment ' + job.id);
       } else {
         applicationStore.FailAssessment(job, message);
         logger.LogError('Application assessment ' + job.id + ' failed: ' + message);
@@ -134,20 +158,17 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     }
   }
 
-  // I write one outcome draft. The AI sees only the outcome kind and the job title. A failed draft never sends
-  // anything: it stays in the table for HR to retry, and nothing reaches the candidate.
   async function ProcessOutcomeJob(job) {
     try {
       const draft = await geminiClient.DraftOutcomeMessage({ outcome: job.outcome, jobTitle: job.jobTitle });
       outcomeStore.SaveDraft(job.id, draft.subject, draft.body);
       logger.LogInfo('AI outcome draft ' + job.id + ' completed for application ' + job.applicationId + '.');
     } catch (error) {
-      const message = error && error.message ? error.message.slice(0, 300) : 'Outcome draft generation failed.';
+      const message = ErrorMessage(error, 'Outcome draft generation failed.');
       if (IsStopped) { outcomeStore.RetryDraft(job.id, message); return; }
       if (IsRetryable(error) && job.attempts <= Delays.length) {
         outcomeStore.RetryDraft(job.id, message);
-        logger.LogWarn('AI outcome draft ' + job.id + ' will retry after a temporary provider error.');
-        await Wait(Delays[job.attempts - 1] || Delays[Delays.length - 1]);
+        await WaitForRetry(error, job.attempts, 'AI outcome draft ' + job.id);
       } else {
         outcomeStore.FailDraft(job.id, message);
         logger.LogError('AI outcome draft ' + job.id + ' failed: ' + message);
@@ -155,20 +176,17 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     }
   }
 
-  // I write the questions of one pack for the gaps the code froze when HR clicked. The AI sees no identity. A failed
-  // draft changes nothing else: the pack stays FAILED so HR can try again, and booking is never held up.
   async function ProcessQuestionPackJob(job) {
     try {
       const questions = await geminiClient.DraftQuestionPack({ jobTitle: job.jobTitle, level: job.seniority, gaps: job.gaps });
       questionPackStore.SaveDraft(job.id, questions);
       logger.LogInfo('AI question pack ' + job.id + ' completed for application ' + job.applicationId + '.');
     } catch (error) {
-      const message = error && error.message ? error.message.slice(0, 300) : 'Question pack generation failed.';
+      const message = ErrorMessage(error, 'Question pack generation failed.');
       if (IsStopped) { questionPackStore.RetryDraft(job.id, message); return; }
       if (IsRetryable(error) && job.attempts <= Delays.length) {
         questionPackStore.RetryDraft(job.id, message);
-        logger.LogWarn('AI question pack ' + job.id + ' will retry after a temporary provider error.');
-        await Wait(Delays[job.attempts - 1] || Delays[Delays.length - 1]);
+        await WaitForRetry(error, job.attempts, 'AI question pack ' + job.id);
       } else {
         questionPackStore.FailDraft(job.id, message);
         logger.LogError('AI question pack ' + job.id + ' failed: ' + message);
@@ -176,10 +194,6 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     }
   }
 
-  // I write one interview summary. I take the AI input and its fingerprint from the scores as they are now, so a score
-  // changed while the AI writes shows as out of date. The AI's suggested next step must fit the phases that are left,
-  // or the draft counts as failed. A failed draft changes nothing else: HR can try again, and no booking, suggestion
-  // or decision waits for it.
   async function ProcessInterviewSummaryJob(job) {
     try {
       const prepared = summaryService.PrepareDraft(job.applicationId, job.phasePosition);
@@ -193,12 +207,11 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
       summaryStore.SaveDraft(job.id, Object.assign({}, draft, { inputFingerprint: prepared.inputFingerprint }));
       logger.LogInfo('AI interview summary ' + job.id + ' completed for application ' + job.applicationId + '.');
     } catch (error) {
-      const message = error && error.message ? error.message.slice(0, 300) : 'Interview summary generation failed.';
+      const message = ErrorMessage(error, 'Interview summary generation failed.');
       if (IsStopped) { summaryStore.RetryDraft(job.id, message); return; }
       if (IsRetryable(error) && job.attempts <= Delays.length) {
         summaryStore.RetryDraft(job.id, message);
-        logger.LogWarn('AI interview summary ' + job.id + ' will retry after a temporary provider error.');
-        await Wait(Delays[job.attempts - 1] || Delays[Delays.length - 1]);
+        await WaitForRetry(error, job.attempts, 'AI interview summary ' + job.id);
       } else {
         summaryStore.FailDraft(job.id, message);
         logger.LogError('AI interview summary ' + job.id + ' failed: ' + message);
@@ -206,10 +219,10 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     }
   }
 
-  // I draft descriptions for one requisition's queued rubric rows. On any failure the rows keep the text they have.
   async function ProcessRubricJob(job) {
     try {
       const request = requestStore.FindById(job.requestId);
+      if (!request) throw new Error('The job requisition no longer exists.');
       const drafts = await geminiClient.DraftRubricDescriptions({ jobTitle: request.jobTitle, level: request.seniority, rows: job.rows });
       drafts.forEach((draft) => {
         if (draft.descriptions) vacancyStore.SaveRubricDraft(draft.id, job.rows.find((row) => row.id === draft.id).name, draft.descriptions);
@@ -220,16 +233,14 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
       if (IsStopped) { job.rows.forEach((row) => vacancyStore.RetryRubricDraft(row.id)); return; }
       if (IsRetryable(error) && job.attempts <= Delays.length) {
         job.rows.forEach((row) => vacancyStore.RetryRubricDraft(row.id));
-        logger.LogWarn('AI rubric draft for requisition ' + job.requestId + ' will retry after a temporary provider error.');
-        await Wait(Delays[job.attempts - 1] || Delays[Delays.length - 1]);
+        await WaitForRetry(error, job.attempts, 'AI rubric draft for requisition ' + job.requestId);
       } else {
         job.rows.forEach((row) => vacancyStore.FailRubricDraft(row.id));
-        logger.LogError('AI rubric draft for requisition ' + job.requestId + ' failed: ' + String(error && error.message).slice(0, 300));
+        logger.LogError('AI rubric draft for requisition ' + job.requestId + ' failed: ' + ErrorMessage(error, 'Rubric drafting failed.'));
       }
     }
   }
 
-  // I drain the durable queues in order and make sure only one worker loop runs in this process.
   async function RunWorker() {
     if (IsRunning || IsStopped) return;
     IsRunning = true;
@@ -254,23 +265,27 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     } finally { IsRunning = false; }
   }
 
-  // I wake the worker after a new application or another AI task has been saved.
-  function Wake() { setImmediate(() => RunWorker().catch((error) => logger.LogError('AI worker stopped unexpectedly: ' + error.message))); }
+  function Wake() {
+    setImmediate(() => RunWorker().catch((error) => logger.LogError('AI worker stopped unexpectedly: ' + ErrorMessage(error, 'Unknown worker error.'))));
+  }
 
-  // I enqueue a requisition job and start the worker on the next event-loop turn.
   function Enqueue(requestId, requestedBy, jobType) {
     const jobId = jobType === 'DRAFT_ADVERT' ? vacancyStore.EnqueueAdvert(requestId, requestedBy) : aiStore.Enqueue(requestId, requestedBy, jobType);
     Wake();
     return jobId;
   }
 
-  // I resume every durable queue when the application starts.
   function Start() { Wake(); }
 
-  // I prevent new work from starting while the server is shutting down.
   async function Stop() {
     IsStopped = true;
-    while (IsRunning) await Wait(50);
+    if (PendingWait) {
+      clearTimeout(PendingWait.timer);
+      const resolve = PendingWait.resolve;
+      PendingWait = null;
+      resolve();
+    }
+    while (IsRunning) await new Promise((resolve) => setTimeout(resolve, 25));
   }
 
   return { Enqueue, Wake, Start, Stop, RunWorker };
