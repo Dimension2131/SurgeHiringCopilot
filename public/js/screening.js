@@ -48,6 +48,9 @@
   const manualSection = document.getElementById('screening-manual');
   const manualList = document.getElementById('screening-manual-list');
   const manualHeading = document.getElementById('screening-manual-title');
+  const assessmentQueueButton = document.getElementById('screening-retry-failed');
+  const assessmentQueueStatus = document.getElementById('screening-queue-status');
+  const assessmentQueueAction = document.getElementById('screening-queue-action');
   let latestRequestNumber = 0;
   let revealReasons = [];
   let canSendTestEmail = false;
@@ -57,6 +60,8 @@
   let showTiedOnly = false;
   let searchText = '';
   let listElement = null;
+  let currentQueueStats = null;
+  let queueRetryInProgress = false;
   const cardElements = new Map();
   const stageChipButtons = new Map();
   let tiedChipButton = null;
@@ -205,6 +210,82 @@
     }));
     wrapper.append(button, message);
     return wrapper;
+  }
+
+  // I display aggregate queue health and enable retries only for failed assessments with retained CV text.
+  async function LoadAssessmentQueueStatus() {
+    const result = await Surge.GetJson('/api/screening/assessment-queue');
+    if (result.status !== 200 || !result.data || !result.data.queue) {
+      assessmentQueueStatus.textContent = (result.data && result.data.error) || 'Could not read the assessment queue status.';
+      if (!queueRetryInProgress) {
+        assessmentQueueButton.disabled = true;
+        assessmentQueueButton.textContent = 'Retry failed assessments';
+      }
+      return false;
+    }
+
+    currentQueueStats = result.data.queue;
+    const queued = Number(currentQueueStats.queued) || 0;
+    const running = Number(currentQueueStats.running) || 0;
+    const failed = Number(currentQueueStats.failed) || 0;
+    const retryable = Number(currentQueueStats.retryableFailed) || 0;
+    const blocked = Number(currentQueueStats.blockedFailed) || 0;
+    assessmentQueueStatus.textContent = queued + ' queued · ' + running + ' running · ' + failed + ' failed';
+    if (blocked > 0) {
+      assessmentQueueStatus.textContent += ' · ' + blocked + ' failed ' + (blocked === 1 ? 'record is' : 'records are') + ' not retryable because the saved CV text is unavailable or expired';
+    }
+    if (!queueRetryInProgress) {
+      assessmentQueueButton.textContent = retryable > 0
+        ? 'Retry failed assessments (' + retryable + ')'
+        : 'No failed assessments to retry';
+      assessmentQueueButton.disabled = retryable === 0;
+    }
+    return true;
+  }
+
+  // I confirm against fresh queue counts, then let the server atomically requeue eligible failures and wake the worker.
+  async function RetryFailedAssessments() {
+    if (queueRetryInProgress) return;
+    let didRequeue = false;
+    queueRetryInProgress = true;
+    assessmentQueueButton.disabled = true;
+    assessmentQueueButton.textContent = 'Checking failed assessments…';
+    try {
+      const refreshed = await LoadAssessmentQueueStatus();
+      if (!refreshed) throw new Error('The current assessment queue status could not be loaded.');
+
+      const retryable = currentQueueStats ? Number(currentQueueStats.retryableFailed) || 0 : 0;
+      if (retryable < 1) {
+        assessmentQueueAction.className = 'hint';
+        assessmentQueueAction.textContent = 'There are no failed assessments with retained CV text available to retry.';
+        return;
+      }
+
+      const confirmation = 'Retry ' + retryable + (retryable === 1 ? ' failed assessment?' : ' failed assessments?') +
+        '\n\nThe application will reuse the saved CV text and run the assessments through the AI queue again.';
+      if (!window.confirm(confirmation)) return;
+
+      assessmentQueueButton.textContent = 'Re-queuing assessments…';
+      const result = await Surge.PostJson('/api/screening/assessment-queue/retry-failed', {});
+      if (result.status !== 200 || !result.data) {
+        throw new Error((result.data && result.data.error) || 'The failed assessments could not be requeued. Please try again.');
+      }
+      const requeued = Number(result.data.requeued) || 0;
+      didRequeue = requeued > 0;
+      assessmentQueueAction.className = requeued > 0 ? 'hint' : 'error';
+      assessmentQueueAction.textContent = requeued > 0
+        ? 'Requeued ' + requeued + (requeued === 1 ? ' assessment. The AI queue will process it after any current retry delay.' : ' assessments. The AI queue will process them after any current retry delay.')
+        : 'There were no eligible failed assessments left to retry.';
+    } catch (error) {
+      assessmentQueueAction.className = 'error';
+      assessmentQueueAction.textContent = error && error.message
+        ? error.message
+        : 'The failed assessments could not be requeued. Please try again.';
+    } finally {
+      queueRetryInProgress = false;
+      await LoadAssessmentQueueStatus().catch(() => {});
+      if (didRequeue && picker.value) await LoadApplications(picker.value, true).catch(() => {});
+    }
   }
 
   // I warn HR about vacancies whose hiring manager cannot act, and offer a replacement. The warning sits above the filter bar.
@@ -652,6 +733,20 @@
 
   BuildFilterChips();
   UpdateFilterBar(0);
+  assessmentQueueButton.addEventListener('click', () => {
+    RetryFailedAssessments().catch(() => {
+      queueRetryInProgress = false;
+      assessmentQueueAction.className = 'error';
+      assessmentQueueAction.textContent = 'The failed assessments could not be requeued because the server could not be reached.';
+      LoadAssessmentQueueStatus().catch(() => {});
+    });
+  });
+  LoadAssessmentQueueStatus().catch(() => {
+    assessmentQueueStatus.textContent = 'Could not reach the assessment queue.';
+    assessmentQueueButton.disabled = true;
+  });
+  // I refresh aggregate counts while HR leaves the screening page open, so a long-running retry stays visible.
+  window.setInterval(() => LoadAssessmentQueueStatus().catch(() => {}), 15000);
   searchBox.addEventListener('input', () => {
     searchText = searchBox.value.trim().toLowerCase();
     DrawApplicationList();

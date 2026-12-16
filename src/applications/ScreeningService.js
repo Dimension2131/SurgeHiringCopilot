@@ -21,9 +21,28 @@ const ScoredStatus = 'ASSESSED';
 // I build the screening list for HR from stored, already-anonymised assessments. Candidate identity stays out of
 // every list; it leaves only through RevealCandidateContact, which writes an audit row first. I leave scoring and
 // ranking to RankApplications so there is only one place that decides order.
-function CreateScreeningService({ applicationStore, vacancyStore, emailService, emailMode }) {
+function CreateScreeningService({ applicationStore, vacancyStore, emailService, emailMode, onAssessmentQueueWake }) {
   // A test send is offered only in Ethereal mode, which captures mail and never delivers it.
   const canSendTestEmail = Boolean(emailService) && emailMode === 'ethereal';
+
+  // I expose aggregate queue information only; no candidate identity, CV text or provider payload leaves the store.
+  function GetAssessmentQueueStatus() {
+    if (!applicationStore || typeof applicationStore.GetAssessmentQueueStats !== 'function') {
+      return Refuse(503, 'Assessment queue status is unavailable.');
+    }
+    return { ok: true, status: 200, queue: applicationStore.GetAssessmentQueueStats() };
+  }
+
+  // I retry only jobs that the store has verified still have retained CV text. The normal worker then handles them.
+  function RetryFailedAssessments() {
+    if (!applicationStore || typeof applicationStore.RetryFailedAssessments !== 'function') {
+      return Refuse(503, 'Failed assessment recovery is unavailable.');
+    }
+    const result = applicationStore.RetryFailedAssessments();
+    const requeued = Number(result && result.requeued) || 0;
+    if (requeued > 0 && typeof onAssessmentQueueWake === 'function') onAssessmentQueueWake();
+    return { ok: true, status: 200, requeued, queue: applicationStore.GetAssessmentQueueStats() };
+  }
 
   // I use one response shape for the expected failures.
   function Refuse(status, error) {
@@ -172,7 +191,7 @@ function CreateScreeningService({ applicationStore, vacancyStore, emailService, 
     }
   }
 
-  return { ListOpenVacanciesForScreening, ListRankedApplicationsForVacancy, ShortlistApplication, RevealCandidateContact, SendTestEmail };
+  return { GetAssessmentQueueStatus, RetryFailedAssessments, ListOpenVacanciesForScreening, ListRankedApplicationsForVacancy, ShortlistApplication, RevealCandidateContact, SendTestEmail };
 }
 
 module.exports = { CreateScreeningService, AnonymousLabelPrefix };

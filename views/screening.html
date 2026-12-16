@@ -23,6 +23,11 @@
   <main class="workspace wide" aria-labelledby="screening-title">
     <div class="page-heading"><h1 id="screening-title">Screening</h1></div>
     <p class="lead">Applications are ranked from their CV evidence. Names stay hidden until a candidate is shortlisted. After that you can view their contact details by giving a reason, and every view is recorded.</p>
+    <div class="screening-queue-tools" aria-label="AI assessment queue controls">
+      <button type="button" id="screening-retry-failed" class="primary inline" disabled>Checking assessment queue…</button>
+      <p id="screening-queue-status" class="hint" role="status" aria-live="polite">Checking assessment queue…</p>
+    </div>
+    <p id="screening-queue-action" class="hint" role="status" aria-live="polite"></p>
     <div class="filter-bar" id="screening-filters">
       <div class="filter-field">
         <label for="screening-vacancy">Open vacancy</label>

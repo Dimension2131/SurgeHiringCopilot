@@ -982,3 +982,7 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .question-pack-read summary { cursor: pointer; font-weight: 600; }
 .question-pack-read li { margin: 0.75rem 0; }
 .question-pack-question { margin: 0.25rem 0 0; }
+/* Screening page: retry eligible failed AI assessments without leaving the HR workspace. */
+.screening-queue-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem 1rem; margin: 1rem 0 0.25rem; }
+.screening-queue-tools .hint { margin: 0; }
+#screening-queue-action { min-height: 1.25rem; margin: 0 0 0.75rem; }

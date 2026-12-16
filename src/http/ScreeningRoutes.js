@@ -29,6 +29,20 @@ function CreateScreeningRouter({ screeningService, managerCoverService }) {
     return res.status(200).json({ vacancies: result.vacancies });
   });
 
+  // I return aggregate queue counts so HR can see whether failed assessments can be retried.
+  router.get('/assessment-queue', (req, res) => {
+    const result = screeningService.GetAssessmentQueueStatus();
+    if (!result.ok) return res.status(result.status).json({ error: result.error });
+    return res.status(200).json({ queue: result.queue });
+  });
+
+  // I requeue only eligible failed assessments and wake the persistent worker immediately.
+  router.post('/assessment-queue/retry-failed', (req, res) => {
+    const result = screeningService.RetryFailedAssessments();
+    if (!result.ok) return res.status(result.status).json({ error: result.error });
+    return res.status(200).json({ requeued: result.requeued, queue: result.queue });
+  });
+
   // I return one vacancy's ranked, anonymised applications.
   router.get('/vacancies/:id/applications', (req, res) => {
     const vacancyId = Number(req.params.id);

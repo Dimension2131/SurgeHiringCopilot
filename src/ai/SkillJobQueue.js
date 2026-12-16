@@ -14,6 +14,68 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
   let IsRunning = false;
   let IsStopped = false;
   let PendingWait = null;
+  let CurrentJobLabel = null;
+  let HasLoggedIdle = false;
+  const ProgressIntervalMs = 15000;
+
+  function LogInfo(message) {
+    if (logger && typeof logger.LogInfo === 'function') logger.LogInfo(message);
+  }
+
+  function LogWarn(message) {
+    if (logger && typeof logger.LogWarn === 'function') logger.LogWarn(message);
+  }
+
+  function FormatAssessmentQueueStats() {
+    if (!applicationStore || typeof applicationStore.GetAssessmentQueueStats !== 'function') return null;
+    const stats = applicationStore.GetAssessmentQueueStats();
+    return 'Application assessments: ' + stats.queued + ' queued, ' + stats.running + ' running, ' +
+      stats.completed + ' completed, ' + stats.failed + ' failed; application states: ' +
+      stats.pendingApplications + ' pending, ' + stats.runningApplications + ' running, ' +
+      stats.assessedApplications + ' assessed, ' + stats.manualReviewApplications + ' manual review.';
+  }
+
+  function LogAssessmentQueueStats(prefix) {
+    try {
+      const summary = FormatAssessmentQueueStats();
+      if (summary) LogInfo(prefix + summary);
+    } catch (error) {
+      LogWarn('Could not read the application assessment queue status: ' + ErrorMessage(error, 'database status query failed.'));
+    }
+  }
+
+  // Gemini does not stream a meaningful percentage for these calls, so report honest elapsed-time heartbeats.
+  // This makes a slow provider request visible without pretending that a percentage is available.
+  async function RunWithProgress(label, operation) {
+    const startedAt = Date.now();
+    CurrentJobLabel = label;
+    LogInfo(label + ' started; waiting for the AI provider response.');
+    const heartbeat = setInterval(() => {
+      const elapsedSeconds = Math.max(1, Math.floor((Date.now() - startedAt) / 1000));
+      LogInfo(label + ' is still processing (' + elapsedSeconds + 's elapsed).');
+    }, ProgressIntervalMs);
+    if (heartbeat && typeof heartbeat.unref === 'function') heartbeat.unref();
+    try {
+      const result = await operation();
+      const elapsedSeconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+      LogInfo(label + ' received a response after ' + elapsedSeconds + 's.');
+      return result;
+    } catch (error) {
+      const elapsedSeconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+      LogWarn(label + ' stopped after ' + elapsedSeconds + 's: ' + ErrorMessage(error, 'AI provider request failed.'));
+      throw error;
+    } finally {
+      clearInterval(heartbeat);
+      CurrentJobLabel = null;
+    }
+  }
+
+  function LogQueueIdle() {
+    if (HasLoggedIdle) return;
+    HasLoggedIdle = true;
+    LogInfo('AI worker is idle; no queued AI jobs were found.');
+    LogAssessmentQueueStats('Queue status — ');
+  }
 
   function Wait(milliseconds) {
     return new Promise((resolve) => {
@@ -58,7 +120,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     const request = requestStore.FindById(job.requestId);
     if (!request) { aiStore.FailJob(job.id, 'The job requisition no longer exists.'); return; }
     try {
-      const skills = await geminiClient.GenerateSkills(request.jobDescription, request.jobTitle);
+      const skills = await RunWithProgress('AI skill job ' + job.id + ' (attempt ' + job.attempts + ')', () => geminiClient.GenerateSkills(request.jobDescription, request.jobTitle));
       aiStore.SaveGeneratedSkills(job, skills);
       logger.LogInfo('AI skill job ' + job.id + ' completed for requisition ' + job.requestId + '.');
     } catch (error) {
@@ -79,11 +141,11 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     const request = requestStore.FindById(job.requestId);
     if (!request) { vacancyStore.FailAdvertJob(job.id, 'The job requisition no longer exists.'); return; }
     try {
-      const advert = await geminiClient.GenerateAdvert({
+      const advert = await RunWithProgress('AI advert job ' + job.id + ' (attempt ' + job.attempts + ')', () => geminiClient.GenerateAdvert({
         jobTitle: request.jobTitle, seniority: request.seniority, location: request.location,
         workArrangement: request.workArrangement, positions: request.positions,
         jobDescription: request.jobDescription, skills: aiStore.ListSkills(job.requestId),
-      }, (progressText, progressMode) => vacancyStore.UpdateAdvertProgress(job.id, progressText, progressMode));
+      }, (progressText, progressMode) => vacancyStore.UpdateAdvertProgress(job.id, progressText, progressMode)));
       if (typeof advert !== 'string' || advert.trim().length < 100 || advert.trim().length > 12000) {
         throw new Error('Advert generation returned empty or incomplete text. No draft was saved.');
       }
@@ -108,6 +170,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
 
   // I assess one application only after local redaction has removed identity and organisation details.
   async function ProcessApplicationJob(job) {
+    LogInfo('Application assessment ' + job.id + ' claimed for application ' + job.applicationId + ' (attempt ' + job.attempts + '). Preparing CV and assessment criteria.');
     const application = applicationStore.FindAssessmentInput(job.applicationId);
     if (!application || application.cvRetentionDeletedAt || !application.cvText) {
       applicationStore.SetManualReview(job, 'The CV text is unavailable; manual review is required.');
@@ -134,8 +197,9 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
       return;
     }
 
+    LogInfo('Application assessment ' + job.id + ' prepared: ' + assessmentRubric.length + ' criteria will be evaluated. CV text remains redacted locally.');
     try {
-      const response = await geminiClient.AssessApplication(redaction.text, assessmentRubric);
+      const response = await RunWithProgress('Application assessment ' + job.id + ' for application ' + job.applicationId + ' (attempt ' + job.attempts + ')', () => geminiClient.AssessApplication(redaction.text, assessmentRubric));
       const assessment = ValidateApplicationAssessment(response, redaction.text, assessmentRubric);
       const scores = CalculateApplicationScore(assessmentRubric, assessment.judgements);
       applicationStore.SaveAssessment(job, assessment.profile, scores.judgements, scores);
@@ -160,7 +224,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
 
   async function ProcessOutcomeJob(job) {
     try {
-      const draft = await geminiClient.DraftOutcomeMessage({ outcome: job.outcome, jobTitle: job.jobTitle });
+      const draft = await RunWithProgress('AI outcome draft ' + job.id + ' (attempt ' + job.attempts + ')', () => geminiClient.DraftOutcomeMessage({ outcome: job.outcome, jobTitle: job.jobTitle }));
       outcomeStore.SaveDraft(job.id, draft.subject, draft.body);
       logger.LogInfo('AI outcome draft ' + job.id + ' completed for application ' + job.applicationId + '.');
     } catch (error) {
@@ -178,7 +242,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
 
   async function ProcessQuestionPackJob(job) {
     try {
-      const questions = await geminiClient.DraftQuestionPack({ jobTitle: job.jobTitle, level: job.seniority, gaps: job.gaps });
+      const questions = await RunWithProgress('AI question pack ' + job.id + ' (attempt ' + job.attempts + ')', () => geminiClient.DraftQuestionPack({ jobTitle: job.jobTitle, level: job.seniority, gaps: job.gaps }));
       questionPackStore.SaveDraft(job.id, questions);
       logger.LogInfo('AI question pack ' + job.id + ' completed for application ' + job.applicationId + '.');
     } catch (error) {
@@ -198,7 +262,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     try {
       const prepared = summaryService.PrepareDraft(job.applicationId, job.phasePosition);
       if (!prepared.ok) { summaryStore.FailDraft(job.id, SummaryFailureMessages.PHASE_NOT_READY); return; }
-      const draft = await geminiClient.DraftInterviewSummary(prepared.input, prepared.possibleBranches);
+      const draft = await RunWithProgress('AI interview summary ' + job.id + ' (attempt ' + job.attempts + ')', () => geminiClient.DraftInterviewSummary(prepared.input, prepared.possibleBranches));
       if (!summaryService.CheckSuggestedBranchIsPossible(job.applicationId, job.phasePosition, draft.suggestedBranch)) {
         summaryStore.FailDraft(job.id, SummaryFailureMessages.BRANCH_NOT_POSSIBLE);
         logger.LogWarn('AI interview summary ' + job.id + ' suggested a next step that does not fit the phases that are left.');
@@ -223,7 +287,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     try {
       const request = requestStore.FindById(job.requestId);
       if (!request) throw new Error('The job requisition no longer exists.');
-      const drafts = await geminiClient.DraftRubricDescriptions({ jobTitle: request.jobTitle, level: request.seniority, rows: job.rows });
+      const drafts = await RunWithProgress('AI rubric draft for requisition ' + job.requestId + ' (attempt ' + job.attempts + ')', () => geminiClient.DraftRubricDescriptions({ jobTitle: request.jobTitle, level: request.seniority, rows: job.rows }));
       drafts.forEach((draft) => {
         if (draft.descriptions) vacancyStore.SaveRubricDraft(draft.id, job.rows.find((row) => row.id === draft.id).name, draft.descriptions);
         else vacancyStore.FailRubricDraft(draft.id);
@@ -244,22 +308,25 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
   async function RunWorker() {
     if (IsRunning || IsStopped) return;
     IsRunning = true;
+    LogInfo('AI worker is active; checking persistent AI queues.');
+    LogAssessmentQueueStats('Current queue status — ');
     try {
       while (!IsStopped) {
         const job = aiStore.ClaimNext();
-        if (job) { await ProcessJob(job); continue; }
+        if (job) { HasLoggedIdle = false; await ProcessJob(job); continue; }
         const advertJob = vacancyStore && vacancyStore.ClaimAdvertJob();
-        if (advertJob) { await ProcessAdvertJob(advertJob); continue; }
+        if (advertJob) { HasLoggedIdle = false; await ProcessAdvertJob(advertJob); continue; }
         const rubricJob = vacancyStore && vacancyStore.ClaimRubricDrafts && vacancyStore.ClaimRubricDrafts();
-        if (rubricJob) { await ProcessRubricJob(rubricJob); continue; }
+        if (rubricJob) { HasLoggedIdle = false; await ProcessRubricJob(rubricJob); continue; }
         const applicationJob = applicationStore && applicationStore.ClaimNextAssessment();
-        if (applicationJob) { await ProcessApplicationJob(applicationJob); continue; }
+        if (applicationJob) { HasLoggedIdle = false; await ProcessApplicationJob(applicationJob); continue; }
         const outcomeJob = outcomeStore && outcomeStore.ClaimNextDraft();
-        if (outcomeJob) { await ProcessOutcomeJob(outcomeJob); continue; }
+        if (outcomeJob) { HasLoggedIdle = false; await ProcessOutcomeJob(outcomeJob); continue; }
         const questionPackJob = questionPackStore && questionPackStore.ClaimNextDraft();
-        if (questionPackJob) { await ProcessQuestionPackJob(questionPackJob); continue; }
+        if (questionPackJob) { HasLoggedIdle = false; await ProcessQuestionPackJob(questionPackJob); continue; }
         const summaryJob = summaryStore && summaryStore.ClaimNextDraft();
-        if (summaryJob) { await ProcessInterviewSummaryJob(summaryJob); continue; }
+        if (summaryJob) { HasLoggedIdle = false; await ProcessInterviewSummaryJob(summaryJob); continue; }
+        LogQueueIdle();
         break;
       }
     } finally { IsRunning = false; }
@@ -275,7 +342,15 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     return jobId;
   }
 
-  function Start() { Wake(); }
+  function Start() {
+    LogInfo('Starting persistent AI background worker.');
+    LogAssessmentQueueStats('Recovered queue status — ');
+    Wake();
+  }
+
+  function GetStatus() {
+    return { isRunning: IsRunning, isStopped: IsStopped, currentJob: CurrentJobLabel };
+  }
 
   async function Stop() {
     IsStopped = true;
@@ -288,7 +363,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     while (IsRunning) await new Promise((resolve) => setTimeout(resolve, 25));
   }
 
-  return { Enqueue, Wake, Start, Stop, RunWorker };
+  return { Enqueue, Wake, Start, Stop, RunWorker, GetStatus };
 }
 
 module.exports = { CreateSkillJobQueue };

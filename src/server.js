@@ -404,7 +404,7 @@ async function StartApplication() {
   const profilePhotoUpload = CreateProfilePhotoUpload(config);
   const profileService = CreateProfileService({ profileStore: database.staffProfiles, leaveStore: database.leave, photoDirectory: profilePhotoUpload.photoDirectory, logger: Logger });
   const candidateAccountService = CreateCandidateAccountService({ database, emailService, config, logger: Logger });
-  const screeningService = CreateScreeningService({ applicationStore: database.applications, vacancyStore: database.vacancies, emailService, emailMode: config.emailMode });
+  const screeningService = CreateScreeningService({ applicationStore: database.applications, vacancyStore: database.vacancies, emailService, emailMode: config.emailMode, onAssessmentQueueWake: () => skillQueue.Wake() });
   const managerCoverService = CreateManagerCoverService({ requestStore: database.hiringRequests });
   const holidayService = CreateHolidayService({ holidayStore: database.holidays, logger: Logger });
   // In demo mode I fill staff calendars with made-up busy time for the next 60 working days.

@@ -172,6 +172,37 @@ function CreateApplicationStore(db) {
     countUnassessed: db.prepare(
       "SELECT COUNT(*) AS total FROM vacancy_applications WHERE request_id = ? AND assessment_status IN ('PENDING', 'RUNNING', 'FAILED')"
     ),
+    assessmentQueueStats: db.prepare(
+      "SELECT COALESCE(SUM(CASE WHEN j.status = 'QUEUED' THEN 1 ELSE 0 END), 0) AS queued, " +
+      "COALESCE(SUM(CASE WHEN j.status = 'RUNNING' THEN 1 ELSE 0 END), 0) AS running, " +
+      "COALESCE(SUM(CASE WHEN j.status = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed, " +
+      "COALESCE(SUM(CASE WHEN j.status = 'FAILED' THEN 1 ELSE 0 END), 0) AS failed, " +
+      "COALESCE(SUM(CASE WHEN j.status = 'FAILED' AND a.assessment_status = 'FAILED' " +
+      "AND a.cv_retention_deleted_at IS NULL AND LENGTH(TRIM(a.cv_text)) > 0 THEN 1 ELSE 0 END), 0) AS retryableFailed, " +
+      "COALESCE(SUM(CASE WHEN j.status = 'FAILED' AND NOT (a.assessment_status = 'FAILED' " +
+      "AND a.cv_retention_deleted_at IS NULL AND LENGTH(TRIM(a.cv_text)) > 0) THEN 1 ELSE 0 END), 0) AS blockedFailed " +
+      "FROM application_ai_jobs j JOIN vacancy_applications a ON a.id = j.application_id"
+    ),
+    retryableFailedAssessments: db.prepare(
+      "SELECT j.id AS jobId, a.id AS applicationId FROM application_ai_jobs j " +
+      "JOIN vacancy_applications a ON a.id = j.application_id " +
+      "WHERE j.status = 'FAILED' AND a.assessment_status = 'FAILED' " +
+      "AND a.cv_retention_deleted_at IS NULL AND LENGTH(TRIM(a.cv_text)) > 0 ORDER BY j.id"
+    ),
+    resetFailedAssessment: db.prepare(
+      "UPDATE vacancy_applications SET assessment_status = 'PENDING', assessment_error = NULL " +
+      "WHERE id = ? AND assessment_status = 'FAILED' AND cv_retention_deleted_at IS NULL AND LENGTH(TRIM(cv_text)) > 0"
+    ),
+    requeueFailedAssessment: db.prepare(
+      "UPDATE application_ai_jobs SET status = 'QUEUED', attempts = 0, error_message = NULL, updated_at = datetime('now') " +
+      "WHERE id = ? AND status = 'FAILED'"
+    ),
+    applicationAssessmentStats: db.prepare(
+      "SELECT COALESCE(SUM(CASE WHEN assessment_status = 'PENDING' THEN 1 ELSE 0 END), 0) AS pendingApplications, " +
+      "COALESCE(SUM(CASE WHEN assessment_status = 'RUNNING' THEN 1 ELSE 0 END), 0) AS runningApplications, " +
+      "COALESCE(SUM(CASE WHEN assessment_status = 'ASSESSED' THEN 1 ELSE 0 END), 0) AS assessedApplications, " +
+      "COALESCE(SUM(CASE WHEN assessment_status = 'MANUAL_REVIEW' THEN 1 ELSE 0 END), 0) AS manualReviewApplications FROM vacancy_applications"
+    ),
     listExpired: db.prepare(
       'SELECT a.id, a.cv_storage_path AS storagePath FROM vacancy_applications a' +
       ' JOIN hiring_requests r ON r.id = a.request_id' +
@@ -268,6 +299,39 @@ function CreateApplicationStore(db) {
   return {
     CreateApplication,
     ClaimNextAssessment,
+    // I expose aggregate queue counts for console diagnostics without revealing candidate identities or CV data.
+    GetAssessmentQueueStats() {
+      const jobs = statements.assessmentQueueStats.get();
+      const applications = statements.applicationAssessmentStats.get();
+      return {
+        queued: Number(jobs.queued),
+        running: Number(jobs.running),
+        completed: Number(jobs.completed),
+        failed: Number(jobs.failed),
+        retryableFailed: Number(jobs.retryableFailed),
+        blockedFailed: Number(jobs.blockedFailed),
+        pendingApplications: Number(applications.pendingApplications),
+        runningApplications: Number(applications.runningApplications),
+        assessedApplications: Number(applications.assessedApplications),
+        manualReviewApplications: Number(applications.manualReviewApplications),
+      };
+    },
+    // I safely retry eligible failures from the HR screening page. A retry is allowed only while the original
+    // redacted source text is still retained; expired or empty CV records stay failed for manual resolution.
+    RetryFailedAssessments() {
+      return RunInTransaction(db, () => {
+        const jobs = statements.retryableFailedAssessments.all();
+        let requeued = 0;
+        jobs.forEach((job) => {
+          const applicationChanged = Number(statements.resetFailedAssessment.run(job.applicationId).changes);
+          if (applicationChanged === 0) return;
+          const jobChanged = Number(statements.requeueFailedAssessment.run(job.jobId).changes);
+          if (jobChanged !== 1) throw new Error('A failed assessment changed while it was being requeued.');
+          requeued += 1;
+        });
+        return { ok: true, requeued };
+      });
+    },
     FindAssessmentInput,
     SaveAssessment,
     SetManualReview,
