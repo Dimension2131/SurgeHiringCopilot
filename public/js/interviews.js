@@ -13,6 +13,7 @@
   const messagesList = document.getElementById('messages-list');
   const completeHeading = document.getElementById('complete-heading');
   const completeList = document.getElementById('complete-list');
+  let interviewFeedbackEnabled = false;
   Surge.SetUpBackButtonProtection({ signedInPage: true });
 
   // I repeat the panel size limits of src/config/PanelRules.js, because the browser cannot load that file.
@@ -357,7 +358,7 @@
     AddBookingStatusChip(meta, booking.status);
     info.appendChild(meta);
     if (booking.declineReason) AddText(info, 'p', 'Reason given: ' + booking.declineReason, 'hint');
-    if (booking.status === 'ACCEPTED') AddViewScoresButton(actions, extra, booking.bookingId);
+    if (interviewFeedbackEnabled && booking.status === 'ACCEPTED') AddViewScoresButton(actions, extra, booking.bookingId);
     if (booking.status === 'PENDING' || booking.status === 'ACCEPTED') {
       AddButton(actions, 'Cancel booking', async () => {
         const result = await Surge.PostJson('/api/interviews/cancel/' + booking.bookingId, {});
@@ -391,7 +392,7 @@
     memberActions.className = 'panel-member-actions';
     item.appendChild(memberActions);
     // The scores open underneath this member, so the actions are in place before the answer area is added.
-    if (member.status === BookingStatusNames.ACCEPTED) AddViewScoresButton(memberActions, item, member.bookingId);
+    if (interviewFeedbackEnabled && member.status === BookingStatusNames.ACCEPTED) AddViewScoresButton(memberActions, item, member.bookingId);
     if (canRemove) {
       AddButton(memberActions, 'Remove', () => ChangePanel('/api/interviews/shrink',
         { applicationId: member.applicationId, phasePosition: member.phasePosition, bookingId: member.bookingId }, 'Interviewer removed.'), 'ghost small danger');
@@ -735,6 +736,9 @@
     const result = await Surge.GetCurrentUser();
     if (result.status === 401 || !result.data) return Surge.GoToSignIn();
     const user = result.data.user;
+    interviewFeedbackEnabled = Boolean(user.abilities && user.abilities.interviewFeedbackEnabled);
+    const feedbackSection = document.getElementById('interview-feedback-section');
+    if (feedbackSection) feedbackSection.hidden = !interviewFeedbackEnabled;
     status.textContent = '';
     LoadMessages().catch(() => {});
     if (user.abilities.completeInterviewPhases) {
@@ -748,7 +752,7 @@
     } else if (user.abilities.respondToInterviews) {
       interviewerPanel.hidden = false;
       await LoadMine();
-      await LoadScoreList();
+      if (interviewFeedbackEnabled) await LoadScoreList();
     }
   }
 

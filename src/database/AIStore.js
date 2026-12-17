@@ -1,5 +1,7 @@
 'use strict';
 
+const { EnsureJobScheduleTable, NotDeferredCondition } = require('./JobSchedule');
+
 const { RunInTransaction } = require('./Transactions');
 
 // I create the persistent AI job and skill tables beside the existing requisition data.
@@ -34,11 +36,12 @@ function CreateAIStore(db) {
   // I recover jobs interrupted by a process restart. The worker claims them again from the durable queue.
   db.exec("UPDATE ai_jobs SET status = 'QUEUED', updated_at = datetime('now') WHERE status = 'RUNNING';");
 
+  EnsureJobScheduleTable(db);
   const statements = {
     enqueue: db.prepare("INSERT INTO ai_jobs (request_id, requested_by, job_type, status) VALUES (?, ?, ?, 'QUEUED')"),
     findJob: db.prepare('SELECT id, request_id AS requestId, requested_by AS requestedBy, job_type AS jobType, status, attempts, error_message AS errorMessage, created_at AS createdAt, updated_at AS updatedAt FROM ai_jobs WHERE id = ?'),
     latestJob: db.prepare('SELECT id, job_type AS jobType, status, attempts, error_message AS errorMessage, created_at AS createdAt, updated_at AS updatedAt FROM ai_jobs WHERE request_id = ? ORDER BY id DESC LIMIT 1'),
-    nextJob: db.prepare("SELECT id, request_id AS requestId, requested_by AS requestedBy, job_type AS jobType, attempts FROM ai_jobs WHERE status = 'QUEUED' ORDER BY id LIMIT 1"),
+    nextJob: db.prepare("SELECT id, request_id AS requestId, requested_by AS requestedBy, job_type AS jobType, attempts FROM ai_jobs WHERE status = 'QUEUED' AND " + NotDeferredCondition('AI_SKILLS', 'ai_jobs.id') + " ORDER BY id LIMIT 1"),
     claimJob: db.prepare("UPDATE ai_jobs SET status = 'RUNNING', attempts = attempts + 1, updated_at = datetime('now') WHERE id = ? AND status = 'QUEUED'"),
     finishJob: db.prepare("UPDATE ai_jobs SET status = 'COMPLETED', error_message = NULL, updated_at = datetime('now') WHERE id = ? AND status = 'RUNNING'"),
     retryJob: db.prepare("UPDATE ai_jobs SET status = 'QUEUED', error_message = ?, updated_at = datetime('now') WHERE id = ? AND status = 'RUNNING'"),

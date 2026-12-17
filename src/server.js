@@ -236,7 +236,7 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
 
   // I mount interview scoring only when a score service is passed in. The limit is larger than elsewhere, because
   // a note of 1000 characters can take up to four bytes per character.
-  if (options && options.scoreService) {
+  if (config.interviewFeedbackEnabled !== false && options && options.scoreService) {
     app.use('/api/interview-scores', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '8kb', strict: true }), CreateInterviewScoreRouter({ scoreService: options.scoreService }));
   }
 
@@ -246,7 +246,7 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
   }
 
   // I mount the hiring manager's final decision only when a decision service is passed in.
-  if (options && options.decisionService) {
+  if (config.interviewFeedbackEnabled !== false && options && options.decisionService) {
     app.use('/api/final-decisions', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '4kb', strict: true }), CreateHiringDecisionRouter({ decisionService: options.decisionService }));
   }
 
@@ -261,7 +261,7 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
   }
 
   // I mount HR's AI interview summaries only when a summary service is passed in.
-  if (options && options.summaryService) {
+  if (config.interviewFeedbackEnabled !== false && options && options.summaryService) {
     app.use('/api/interview-summaries', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '4kb', strict: true }), CreateInterviewSummaryRouter({ summaryService: options.summaryService }));
   }
 
@@ -354,6 +354,9 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
 // tunnel address) and shut down cleanly when I press Ctrl+C.
 async function StartApplication() {
   const config = LoadEnvironment();
+  if (!config.interviewFeedbackEnabled) {
+    Logger.LogInfo('Interview feedback is disabled (ENABLE_INTERVIEW_FEEDBACK=false). Interview scheduling and phase progression remain available.');
+  }
   const database = OpenDatabase(config.databasePath);
   if (database.hiringRequests.removedOnUpgrade > 0) {
     Logger.LogWarn('Database upgraded to the current workflow: removed ' + database.hiringRequests.removedOnUpgrade +
@@ -379,12 +382,18 @@ async function StartApplication() {
   }, 24 * 60 * 60 * 1000);
   retentionTimer.unref();
 
-  const geminiClient = CreateGeminiClient(config);
+  // The client persists model cooldowns and health in SQLite, and logs counts only (never prompts or CV text).
+  const geminiClient = CreateGeminiClient(config, undefined, { modelHealthStore: database.modelHealth, logger: Logger });
   // The summary service wakes the queue after a draft is queued, and the queue calls the service while drafting, so the
   // wake hook looks the queue up only when it runs. I build the progress service first because the summary service needs it.
-  const progressService = CreatePhaseProgressService({ progressStore: database.phaseCompletions, scoreStore: database.interviewScores, vacancyStore: database.vacancies, logger: Logger });
-  const summaryService = CreateInterviewSummaryService({ summaryStore: database.interviewSummaries, progressService, scoreStore: database.interviewScores, vacancyStore: database.vacancies, onDraftQueued: () => skillQueue.Wake() });
-  const skillQueue = CreateSkillJobQueue({ aiStore: database.ai, requestStore: database.hiringRequests, vacancyStore: database.vacancies, applicationStore: database.applications, outcomeStore: database.outcomeMessages, questionPackStore: database.questionPacks, summaryStore: database.interviewSummaries, summaryService, geminiClient, logger: Logger });
+  const progressService = CreatePhaseProgressService({ progressStore: database.phaseCompletions, scoreStore: database.interviewScores, vacancyStore: database.vacancies, logger: Logger, interviewFeedbackEnabled: config.interviewFeedbackEnabled });
+  const summaryService = config.interviewFeedbackEnabled
+    ? CreateInterviewSummaryService({ summaryStore: database.interviewSummaries, progressService, scoreStore: database.interviewScores, vacancyStore: database.vacancies, onDraftQueued: () => skillQueue.Wake() })
+    : null;
+  // When interview feedback is disabled, the summary queue is not claimed. Existing drafts remain stored and can be
+  // processed later by turning the feature flag back on.
+  const skillQueue = CreateSkillJobQueue({ aiStore: database.ai, requestStore: database.hiringRequests, vacancyStore: database.vacancies, applicationStore: database.applications, outcomeStore: database.outcomeMessages, questionPackStore: database.questionPacks, summaryStore: config.interviewFeedbackEnabled ? database.interviewSummaries : null, summaryService, geminiClient, logger: Logger,
+    jobSchedule: database.jobSchedule, retryPolicy: { maxAttempts: config.geminiMaxAttempts, baseMs: config.geminiRetryBaseMs, maxMs: config.geminiRetryMaxMs } });
   skillQueue.Start();
   const requestService = CreateHiringRequestService({
     requestStore: database.hiringRequests,
@@ -404,7 +413,7 @@ async function StartApplication() {
   const profilePhotoUpload = CreateProfilePhotoUpload(config);
   const profileService = CreateProfileService({ profileStore: database.staffProfiles, leaveStore: database.leave, photoDirectory: profilePhotoUpload.photoDirectory, logger: Logger });
   const candidateAccountService = CreateCandidateAccountService({ database, emailService, config, logger: Logger });
-  const screeningService = CreateScreeningService({ applicationStore: database.applications, vacancyStore: database.vacancies, emailService, emailMode: config.emailMode, onAssessmentQueueWake: () => skillQueue.Wake() });
+  const screeningService = CreateScreeningService({ applicationStore: database.applications, vacancyStore: database.vacancies, emailService, emailMode: config.emailMode, onAssessmentQueueWake: () => skillQueue.Wake(), getAiDiagnostics: () => skillQueue.GetDiagnostics() });
   const managerCoverService = CreateManagerCoverService({ requestStore: database.hiringRequests });
   const holidayService = CreateHolidayService({ holidayStore: database.holidays, logger: Logger });
   // In demo mode I fill staff calendars with made-up busy time for the next 60 working days.
@@ -427,9 +436,13 @@ async function StartApplication() {
   const bookingService = CreateInterviewBookingService({ bookingStore: database.interviewBookings, progressService, interviewerStore: database.interviewers, leaveStore: database.leave, busyStore: database.busyBlocks, holidayService, logger: Logger, messageService, calendarService,
     findHeldApplicationIds: (candidateId) => database.outcomeMessages.ListHeldOutcomeApplicationIds(candidateId) });
   const availabilityService = CreateAvailabilityService({ busyStore: database.busyBlocks, bookingStore: database.interviewBookings, staffStore: database.staffProfiles, holidayService });
-  const scoreService = CreateInterviewScoreService({ scoreStore: database.interviewScores, vacancyStore: database.vacancies, logger: Logger });
-  const decisionService = CreateHiringDecisionService({ decisionStore: database.hiringDecisions, progressService, scoreStore: database.interviewScores, vacancyStore: database.vacancies, logger: Logger,
-    outcomeStore: database.outcomeMessages, onOutcomeQueued: skillQueue.Wake });
+  const scoreService = config.interviewFeedbackEnabled
+    ? CreateInterviewScoreService({ scoreStore: database.interviewScores, vacancyStore: database.vacancies, logger: Logger })
+    : null;
+  const decisionService = config.interviewFeedbackEnabled
+    ? CreateHiringDecisionService({ decisionStore: database.hiringDecisions, progressService, scoreStore: database.interviewScores, vacancyStore: database.vacancies, logger: Logger,
+      outcomeStore: database.outcomeMessages, onOutcomeQueued: skillQueue.Wake })
+    : null;
   const vacancyClosure = CreateVacancyClosureService({ decisionStore: database.hiringDecisions, requestStore: database.hiringRequests, bookingStore: database.interviewBookings, outcomeStore: database.outcomeMessages, logger: Logger, onOutcomeQueued: skillQueue.Wake, rejectionSender, calendarService });
   const outcomeService = CreateOutcomeMessageService({ outcomeStore: database.outcomeMessages, messageService, logger: Logger, onOutcomeQueued: skillQueue.Wake, vacancyClosure });
   const packService = CreateQuestionPackService({ questionStore: database.questionPacks, logger: Logger, onDraftQueued: skillQueue.Wake });

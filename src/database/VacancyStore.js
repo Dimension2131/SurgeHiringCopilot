@@ -1,5 +1,7 @@
 'use strict';
 
+const { EnsureJobScheduleTable, NotDeferredCondition } = require('./JobSchedule');
+
 const { RunInTransaction } = require('./Transactions');
 const { AddColumnIfMissing, ColumnExists, ToSqlList } = require('./SchemaHelpers');
 const { DescriptionOrigins, DraftStatuses } = require('../config/RubricDescriptions');
@@ -60,6 +62,7 @@ function CreateVacancyStore(db) {
   // A draft that was running when the app stopped goes back into the queue.
   db.exec("UPDATE vacancy_rubric SET draft_status = 'QUEUED' WHERE draft_status = 'RUNNING'");
   db.exec("UPDATE vacancy_ai_jobs SET status = 'QUEUED', progress_text = '', progress_mode = 'STAGED', updated_at = datetime('now') WHERE status = 'RUNNING';");
+  EnsureJobScheduleTable(db);
   const statements = {
     advert: db.prepare('SELECT request_id AS requestId, advert_text AS advertText, status, published_at AS publishedAt, updated_at AS updatedAt FROM vacancy_adverts WHERE request_id = ?'),
     saveAdvert: db.prepare("INSERT INTO vacancy_adverts (request_id, advert_text, status) VALUES (?, ?, 'DRAFT') ON CONFLICT(request_id) DO UPDATE SET advert_text = excluded.advert_text, updated_at = datetime('now') WHERE vacancy_adverts.status = 'DRAFT'"),
@@ -72,14 +75,14 @@ function CreateVacancyStore(db) {
     insertRubric: db.prepare('INSERT INTO vacancy_rubric (id, request_id, name, category, weight, score_descriptions, position, assessment_scope, criteria_set, description_origin, draft_status, draft_attempts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
     queueStaticDrafts: db.prepare("UPDATE vacancy_rubric SET draft_status = 'QUEUED', draft_attempts = 0 WHERE request_id = ? AND description_origin = 'STATIC' AND draft_status <> 'RUNNING'"),
     queueRowDraft: db.prepare("UPDATE vacancy_rubric SET draft_status = 'QUEUED', draft_attempts = 0 WHERE id = ? AND request_id = ?"),
-    nextDraftRequest: db.prepare("SELECT v.request_id AS requestId FROM vacancy_rubric v JOIN hiring_requests r ON r.id = v.request_id WHERE v.draft_status = 'QUEUED' AND r.status = 'REQUIREMENTS_REVIEW' ORDER BY v.id LIMIT 1"),
+    nextDraftRequest: db.prepare("SELECT v.request_id AS requestId FROM vacancy_rubric v JOIN hiring_requests r ON r.id = v.request_id WHERE v.draft_status = 'QUEUED' AND r.status = 'REQUIREMENTS_REVIEW' AND " + NotDeferredCondition('RUBRIC', 'v.request_id') + " ORDER BY v.id LIMIT 1"),
     claimDrafts: db.prepare("UPDATE vacancy_rubric SET draft_status = 'RUNNING', draft_attempts = draft_attempts + 1 WHERE request_id = ? AND draft_status = 'QUEUED'"),
     saveDraft: db.prepare("UPDATE vacancy_rubric SET score_descriptions = ?, description_origin = 'AI_DRAFT', draft_status = 'NONE' WHERE id = ? AND name = ? AND draft_status = 'RUNNING'"),
     endDraft: db.prepare("UPDATE vacancy_rubric SET draft_status = ? WHERE id = ? AND draft_status = 'RUNNING'"),
     clearDrafts: db.prepare("UPDATE vacancy_rubric SET draft_status = 'NONE' WHERE request_id = ?"),
     nextRubricPosition: db.prepare('SELECT COALESCE(MAX(position) + 1, 0) AS position FROM vacancy_rubric WHERE request_id = ?'),
     enqueue: db.prepare("INSERT INTO vacancy_ai_jobs (request_id, requested_by, status) VALUES (?, ?, 'QUEUED')"),
-    nextJob: db.prepare("SELECT id, request_id AS requestId, requested_by AS requestedBy, attempts FROM vacancy_ai_jobs WHERE status = 'QUEUED' ORDER BY id LIMIT 1"),
+    nextJob: db.prepare("SELECT id, request_id AS requestId, requested_by AS requestedBy, attempts FROM vacancy_ai_jobs WHERE status = 'QUEUED' AND " + NotDeferredCondition('ADVERT', 'vacancy_ai_jobs.id') + " ORDER BY id LIMIT 1"),
     claim: db.prepare("UPDATE vacancy_ai_jobs SET status = 'RUNNING', attempts = attempts + 1, progress_text = '', progress_mode = 'STAGED', updated_at = datetime('now') WHERE id = ? AND status = 'QUEUED'"),
     finish: db.prepare("UPDATE vacancy_ai_jobs SET status = 'COMPLETED', error_message = NULL, progress_text = '', progress_mode = 'STAGED', updated_at = datetime('now') WHERE id = ? AND status = 'RUNNING'"),
     retry: db.prepare("UPDATE vacancy_ai_jobs SET status = 'QUEUED', error_message = ?, progress_text = '', progress_mode = 'STAGED', updated_at = datetime('now') WHERE id = ? AND status = 'RUNNING'"),

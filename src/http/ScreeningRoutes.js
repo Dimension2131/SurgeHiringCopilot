@@ -36,6 +36,13 @@ function CreateScreeningRouter({ screeningService, managerCoverService }) {
     return res.status(200).json({ queue: result.queue });
   });
 
+  // I return AI health (worker state, jobs waiting for retry, model counters) to HR recruiters only.
+  router.get('/ai-diagnostics', (req, res) => {
+    const result = screeningService.GetAiDiagnostics();
+    if (!result.ok) return res.status(result.status).json({ error: result.error });
+    return res.status(200).json({ diagnostics: result.diagnostics });
+  });
+
   // I requeue only eligible failed assessments and wake the persistent worker immediately.
   router.post('/assessment-queue/retry-failed', (req, res) => {
     const result = screeningService.RetryFailedAssessments();

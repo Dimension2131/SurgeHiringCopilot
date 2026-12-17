@@ -21,7 +21,7 @@ const ScoredStatus = 'ASSESSED';
 // I build the screening list for HR from stored, already-anonymised assessments. Candidate identity stays out of
 // every list; it leaves only through RevealCandidateContact, which writes an audit row first. I leave scoring and
 // ranking to RankApplications so there is only one place that decides order.
-function CreateScreeningService({ applicationStore, vacancyStore, emailService, emailMode, onAssessmentQueueWake }) {
+function CreateScreeningService({ applicationStore, vacancyStore, emailService, emailMode, onAssessmentQueueWake, getAiDiagnostics }) {
   // A test send is offered only in Ethereal mode, which captures mail and never delivers it.
   const canSendTestEmail = Boolean(emailService) && emailMode === 'ethereal';
 
@@ -31,6 +31,13 @@ function CreateScreeningService({ applicationStore, vacancyStore, emailService, 
       return Refuse(503, 'Assessment queue status is unavailable.');
     }
     return { ok: true, status: 200, queue: applicationStore.GetAssessmentQueueStats() };
+  }
+
+  // I return AI health for HR: queue worker state, jobs waiting for a retry, and per-model counters. It holds
+  // counts, codes and timings only, never CV text, candidate details, prompts or keys.
+  function GetAiDiagnostics() {
+    if (typeof getAiDiagnostics !== 'function') return Refuse(503, 'AI diagnostics are unavailable.');
+    return { ok: true, status: 200, diagnostics: getAiDiagnostics() };
   }
 
   // I retry only jobs that the store has verified still have retained CV text. The normal worker then handles them.
@@ -191,7 +198,7 @@ function CreateScreeningService({ applicationStore, vacancyStore, emailService, 
     }
   }
 
-  return { GetAssessmentQueueStatus, RetryFailedAssessments, ListOpenVacanciesForScreening, ListRankedApplicationsForVacancy, ShortlistApplication, RevealCandidateContact, SendTestEmail };
+  return { GetAssessmentQueueStatus, GetAiDiagnostics, RetryFailedAssessments, ListOpenVacanciesForScreening, ListRankedApplicationsForVacancy, ShortlistApplication, RevealCandidateContact, SendTestEmail };
 }
 
 module.exports = { CreateScreeningService, AnonymousLabelPrefix };

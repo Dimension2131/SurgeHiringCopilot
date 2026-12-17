@@ -1,5 +1,7 @@
 'use strict';
 
+const { EnsureJobScheduleTable, NotDeferredCondition } = require('./JobSchedule');
+
 // I keep the SQL for outcome messages here. One row belongs to one decided application: what kind of outcome it is,
 // the draft the AI wrote, what HR finally sent, who sent it and when. Every value goes in as a bound parameter.
 const { RunInTransaction } = require('./Transactions');
@@ -63,13 +65,14 @@ function CreateOutcomeMessageStore(db) {
   UpgradeOutcomeKindRule(db);
 
   const Now = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+  EnsureJobScheduleTable(db);
   const statements = {
     enqueue: db.prepare("INSERT INTO outcome_messages (application_id, outcome, status) VALUES (?, ?, 'QUEUED') ON CONFLICT(application_id) DO NOTHING"),
     recoverRunning: db.prepare("UPDATE outcome_messages SET status = 'QUEUED', updated_at = " + Now + " WHERE status = 'RUNNING'"),
     nextDraft: db.prepare(
       'SELECT o.id AS id, o.application_id AS applicationId, o.outcome AS outcome, o.attempts AS attempts, r.job_title AS jobTitle' +
       ' FROM outcome_messages o JOIN vacancy_applications a ON a.id = o.application_id JOIN hiring_requests r ON r.id = a.request_id' +
-      " WHERE o.status = 'QUEUED' ORDER BY o.id LIMIT 1"
+      " WHERE o.status = 'QUEUED' AND " + NotDeferredCondition('OUTCOME', 'o.id') + " ORDER BY o.id LIMIT 1"
     ),
     claimDraft: db.prepare("UPDATE outcome_messages SET status = 'RUNNING', attempts = attempts + 1, updated_at = " + Now + " WHERE id = ? AND status = 'QUEUED'"),
     saveDraft: db.prepare("UPDATE outcome_messages SET status = 'DRAFT', subject = ?, body = ?, error_message = NULL, updated_at = " + Now + " WHERE id = ? AND status = 'RUNNING'"),

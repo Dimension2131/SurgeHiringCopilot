@@ -14,6 +14,8 @@ const { ToSqlList, AddColumnIfMissing } = require('./SchemaHelpers');
 const { CreateJobRoleStore } = require('./JobRoleStore');
 const { CreateInterviewTemplateStore } = require('./InterviewTemplateStore');
 const { CreateHiringRequestStore } = require('./HiringRequestStore');
+const { CreateJobScheduleStore } = require('./JobSchedule');
+const { CreateModelHealthStore } = require('./ModelHealthStore');
 const { CreateAIStore } = require('./AIStore');
 const { CreateVacancyStore } = require('./VacancyStore');
 const { CreateApplicationStore } = require('./ApplicationStore');
@@ -163,6 +165,9 @@ function OpenDatabase(filePath) {
   // I create the templates before the job requisitions, because every requisition points at one.
   const interviewTemplates = CreateInterviewTemplateStore(db);
   const hiringRequests = CreateHiringRequestStore(db);
+  // The shared retry schedule and model-health tables must exist before any queue store prepares its claim query.
+  const jobSchedule = CreateJobScheduleStore(db);
+  const modelHealth = CreateModelHealthStore(db);
   const ai = CreateAIStore(db);
   const vacancies = CreateVacancyStore(db);
   const applications = CreateApplicationStore(db);
@@ -197,6 +202,8 @@ function OpenDatabase(filePath) {
     jobRoles,
     interviewTemplates,
     hiringRequests,
+    jobSchedule,
+    modelHealth,
     ai,
     vacancies,
     applications,

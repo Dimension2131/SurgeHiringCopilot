@@ -1,5 +1,7 @@
 'use strict';
 
+const { EnsureJobScheduleTable, NotDeferredCondition } = require('./JobSchedule');
+
 // I keep the SQL for question packs here. One row belongs to one application: the gaps the code found (frozen when HR
 // clicked), the questions, and who approved them and when. Every value goes in as a bound parameter.
 const { ToSqlList } = require('./SchemaHelpers');
@@ -46,6 +48,7 @@ function CreateQuestionPackStore(db) {
   );
 
   const Now = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+  EnsureJobScheduleTable(db);
   const statements = {
     findInput: db.prepare(
       'SELECT a.id AS applicationId, a.status AS applicationStatus, a.assessment_status AS assessmentStatus, r.id AS requestId, r.status AS requestStatus,' +
@@ -63,7 +66,7 @@ function CreateQuestionPackStore(db) {
     nextDraft: db.prepare(
       'SELECT q.id AS id, q.application_id AS applicationId, q.attempts AS attempts, q.gaps_json AS gapsJson, r.job_title AS jobTitle, r.seniority AS seniority' +
       ' FROM question_packs q JOIN vacancy_applications a ON a.id = q.application_id JOIN hiring_requests r ON r.id = a.request_id' +
-      " WHERE q.status = 'QUEUED' ORDER BY q.id LIMIT 1"
+      " WHERE q.status = 'QUEUED' AND " + NotDeferredCondition('QUESTION_PACK', 'q.id') + " ORDER BY q.id LIMIT 1"
     ),
     claimDraft: db.prepare("UPDATE question_packs SET status = 'RUNNING', attempts = attempts + 1, updated_at = " + Now + " WHERE id = ? AND status = 'QUEUED'"),
     saveDraft: db.prepare("UPDATE question_packs SET status = 'DRAFTED', questions_json = ?, error_message = NULL, updated_at = " + Now + " WHERE id = ? AND status = 'RUNNING'"),

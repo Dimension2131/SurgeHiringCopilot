@@ -1,9 +1,8 @@
 'use strict';
 
-// I keep the SQL for phase progress here. One row in interview_phase_completions says that someone marked one unscored
-// phase (the HR chat, or the Project Lead's final conversation) of one application as completed. I also read the
-// template phases and the live bookings, because progress is worked out from all three. Every value goes in as a
-// bound parameter.
+// I keep the SQL for phase progress here. One row in interview_phase_completions says that someone marked a phase
+// completed. In feedback-disabled Sprint 1 mode HR can also mark an accepted interviewer-run phase complete after its
+// booked date has passed. I read template phases and live bookings so progress can be checked consistently.
 const { ActiveBookingStatuses } = require('../config/InterviewBookingRules');
 const { ApplicationStatuses } = require('../config/ApplicationWorkflow');
 const { RequestStatuses } = require('../config/RequestWorkflow');
@@ -38,7 +37,7 @@ function CreatePhaseCompletionStore(db) {
     ),
     listPhases: db.prepare('SELECT position, name, interviewer_kind AS interviewerKind FROM interview_template_phases WHERE template_id = ? ORDER BY position'),
     listLiveBookings: db.prepare(
-      'SELECT id AS bookingId, phase_position AS phasePosition, status, panel_size AS panelSize FROM interview_bookings WHERE application_id = ? AND status IN (' +
+      'SELECT id AS bookingId, phase_position AS phasePosition, status, panel_size AS panelSize, interview_date AS interviewDate FROM interview_bookings WHERE application_id = ? AND status IN (' +
       ToSqlList(ActiveBookingStatuses) + ') ORDER BY phase_position, id'
     ),
     listCompletions: db.prepare('SELECT phase_position AS phasePosition, completed_by AS completedBy, completed_at AS completedAt FROM interview_phase_completions WHERE application_id = ?'),

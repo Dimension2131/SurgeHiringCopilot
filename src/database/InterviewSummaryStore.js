@@ -1,5 +1,7 @@
 'use strict';
 
+const { EnsureJobScheduleTable, NotDeferredCondition } = require('./JobSchedule');
+
 // I keep the SQL for interview summaries here. One row belongs to one application and one phase position. Every value
 // goes in as a bound parameter.
 const { ToSqlList, CheckTableIsCurrent } = require('./SchemaHelpers');
@@ -40,6 +42,7 @@ function CreateInterviewSummaryStore(db) {
   const columns = 'id, application_id AS applicationId, phase_position AS phasePosition, status, summary_text AS summaryText,' +
     ' suggested_branch AS suggestedBranch, reason, input_fingerprint AS inputFingerprint, attempts, error_message AS errorMessage,' +
     ' updated_at AS updatedAt';
+  EnsureJobScheduleTable(db);
   const statements = {
     // The candidate's name is read only so that the service can remove it from interviewers' notes.
     findContext: db.prepare(
@@ -61,7 +64,7 @@ function CreateInterviewSummaryStore(db) {
       " WHERE application_id = ? AND phase_position = ? AND status IN ('DRAFTED', 'FAILED')"
     ),
     recoverRunning: db.prepare("UPDATE interview_summaries SET status = 'QUEUED', updated_at = " + Now + " WHERE status = 'RUNNING'"),
-    findNext: db.prepare('SELECT ' + columns + " FROM interview_summaries WHERE status = 'QUEUED' ORDER BY id LIMIT 1"),
+    findNext: db.prepare('SELECT ' + columns + " FROM interview_summaries WHERE status = 'QUEUED' AND " + NotDeferredCondition('SUMMARY', 'interview_summaries.id') + " ORDER BY id LIMIT 1"),
     claim: db.prepare("UPDATE interview_summaries SET status = 'RUNNING', attempts = attempts + 1, updated_at = " + Now + " WHERE id = ? AND status = 'QUEUED'"),
     save: db.prepare(
       "UPDATE interview_summaries SET status = 'DRAFTED', summary_text = ?, suggested_branch = ?, reason = ?, input_fingerprint = ?," +

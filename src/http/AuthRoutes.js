@@ -54,7 +54,7 @@ function DestroySession(req) {
 // the friendly role label, and which parts of the app the person may use). Building it by hand means I can
 // never accidentally send a password hash. The "abilities" only decide which buttons and links the page
 // shows; the server checks the real permission again on every request.
-function ToPublicUserDetails(user) {
+function ToPublicUserDetails(user, config) {
   return {
     username: user.username,
     email: user.email,
@@ -74,6 +74,7 @@ function ToPublicUserDetails(user) {
       bookInterviews: CanBookInterviews(user.role),
       respondToInterviews: CanRespondToInterviews(user.role),
       completeInterviewPhases: CanCompleteInterviewPhases(user.role),
+      interviewFeedbackEnabled: !config || config.interviewFeedbackEnabled !== false,
     },
   };
 }
@@ -157,7 +158,7 @@ function CreateAuthRouter({ accounts, config, logger, emailService, profileServi
     await SaveSession(req);
 
     logger.LogInfo('Signed in "' + user.username + '" as ' + user.role + ' from ' + req.ip);
-    return res.json({ user: ToPublicUserDetails(user), redirect: '/app' });
+    return res.json({ user: ToPublicUserDetails(user, config), redirect: '/app' });
   });
 
   // I tell the browser who is signed in right now. The pages call this when they load so they can show the
@@ -165,7 +166,7 @@ function CreateAuthRouter({ accounts, config, logger, emailService, profileServi
   router.get('/me', RequireSignedInApi, (req, res) => {
     // I also say whether there is a photo, so the avatar knows whether to ask for it.
     const hasPhoto = Boolean(profileService && profileService.HasPhoto(req.currentUser));
-    res.json({ user: Object.assign(ToPublicUserDetails(req.currentUser), { hasPhoto }) });
+    res.json({ user: Object.assign(ToPublicUserDetails(req.currentUser, config), { hasPhoto }) });
   });
 
   // I sign the person out by destroying their session on the server and removing the cookie from the browser.

@@ -8,6 +8,7 @@
 (function InitialiseFinalDecisionsPage() {
   const list = document.getElementById('decisions-list');
   const status = document.getElementById('decisions-status');
+  const section = document.getElementById('decisions-section');
   const DecisionUrl = '/api/final-decisions/';
   const DecisionButtons = [{ decision: 'HIRE', label: 'Hire' }, { decision: 'NO_HIRE', label: 'No hire' }];
 
@@ -173,5 +174,17 @@
     status.textContent = hasAnything ? '' : 'No candidate is waiting for a final decision.';
   }
 
-  LoadList().catch(() => { status.textContent = 'I could not load the list. Please refresh.'; });
+  async function Start() {
+    const currentUser = await Surge.GetCurrentUser();
+    if (currentUser.status !== 200 || !currentUser.data || !currentUser.data.user) return;
+    const feedbackEnabled = Boolean(currentUser.data.user.abilities && currentUser.data.user.abilities.interviewFeedbackEnabled);
+    if (!feedbackEnabled) {
+      if (section) section.hidden = true;
+      return;
+    }
+    if (section) section.hidden = false;
+    await LoadList();
+  }
+
+  Start().catch(() => { status.textContent = 'I could not load the list. Please refresh.'; });
 })();

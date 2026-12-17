@@ -1,5 +1,7 @@
 'use strict';
 
+const { EnsureJobScheduleTable, NotDeferredCondition } = require('./JobSchedule');
+
 const { RunInTransaction } = require('./Transactions');
 const { AddColumnIfMissing, ToSqlList } = require('./SchemaHelpers');
 const { ApplicationStatuses } = require('../config/ApplicationWorkflow');
@@ -128,6 +130,7 @@ function CreateApplicationStore(db) {
     'AND NOT EXISTS (SELECT 1 FROM application_ai_jobs j WHERE j.application_id = a.id);'
   );
 
+  EnsureJobScheduleTable(db);
   const statements = {
     insert: db.prepare(
       'INSERT INTO vacancy_applications (request_id, candidate_id, cv_original_name, cv_storage_path, cv_mime_type, cv_text, assessment_status, assessment_error, submitted_name)' +
@@ -140,7 +143,7 @@ function CreateApplicationStore(db) {
       ' JOIN hiring_requests r ON r.id = a.request_id WHERE a.candidate_id = ? ORDER BY a.submitted_at DESC, a.id DESC'
     ),
     findForCandidate: db.prepare('SELECT id FROM vacancy_applications WHERE candidate_id = ? AND request_id = ?'),
-    nextAssessment: db.prepare("SELECT id, application_id AS applicationId, attempts FROM application_ai_jobs WHERE status = 'QUEUED' ORDER BY id LIMIT 1"),
+    nextAssessment: db.prepare("SELECT id, application_id AS applicationId, attempts FROM application_ai_jobs WHERE status = 'QUEUED' AND " + NotDeferredCondition('APPLICATION', 'application_ai_jobs.id') + " ORDER BY id LIMIT 1"),
     claimAssessment: db.prepare("UPDATE application_ai_jobs SET status = 'RUNNING', attempts = attempts + 1, updated_at = datetime('now') WHERE id = ? AND status = 'QUEUED'"),
     markRunning: db.prepare("UPDATE vacancy_applications SET assessment_status = 'RUNNING', assessment_error = NULL WHERE id = ? AND assessment_status = 'PENDING'"),
     assessmentInput: db.prepare(

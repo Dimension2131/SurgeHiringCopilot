@@ -26,6 +26,17 @@ function ReadWholeNumberSetting(value, fallback, name, min, max) {
   return parsed;
 }
 
+// I read an explicit on/off feature flag. Unlike optional settings, a typo is an error so a feature is never
+// accidentally exposed because someone wrote an unfamiliar value.
+function ReadBooleanSetting(value, fallback, name) {
+  if (value === undefined) return fallback;
+  const normalized = String(value).trim().toLowerCase();
+  if (normalized === '') return fallback;
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  throw new Error(name + ' must be true or false.');
+}
+
 // I read the word that the sign-in artwork spells out. Empty means the default, RASH. I make it upper case and
 // accept only a short run of letters, digits, spaces and a few simple marks, so it always fits the artwork
 // and can be placed in the page without any risk. A bad value stops start-up with a clear message.
@@ -90,6 +101,8 @@ function LoadEnvironment(source, overrides) {
   }
   const cookieSecure = secureSetting === 'auto' ? 'auto' : secureSetting === 'true';
 
+  const interviewFeedbackEnabled = ReadBooleanSetting(env.ENABLE_INTERVIEW_FEEDBACK, false, 'ENABLE_INTERVIEW_FEEDBACK');
+
   const demoMode = env.DEMO_MODE === 'true';
   const demoSharedPassword = env.DEMO_SHARED_PASSWORD || '';
   if (demoMode && demoSharedPassword.length < 4) {
@@ -122,6 +135,12 @@ function LoadEnvironment(source, overrides) {
   if (geminiModels.length > 10) throw new Error('GEMINI_MODELS can contain no more than 10 model IDs.');
   if (aiMode === 'live' && !env.GEMINI_API_KEY) throw new Error('AI_MODE=live needs GEMINI_API_KEY in .env.');
   const geminiTimeoutMs = ReadWholeNumberSetting(env.GEMINI_TIMEOUT_MS, 30000, 'GEMINI_TIMEOUT_MS', 1000, 120000);
+  // Retry and time-budget settings for the AI queue. Defaults are patient because a waiting job no longer blocks others.
+  const geminiMaxAttempts = ReadWholeNumberSetting(env.GEMINI_MAX_ATTEMPTS, 6, 'GEMINI_MAX_ATTEMPTS', 1, 12);
+  const geminiRetryBaseMs = ReadWholeNumberSetting(env.GEMINI_RETRY_BASE_MS, 15000, 'GEMINI_RETRY_BASE_MS', 1000, 600000);
+  const geminiRetryMaxMs = ReadWholeNumberSetting(env.GEMINI_RETRY_MAX_MS, 900000, 'GEMINI_RETRY_MAX_MS', 1000, 86400000);
+  if (geminiRetryMaxMs < geminiRetryBaseMs) throw new Error('GEMINI_RETRY_MAX_MS must not be smaller than GEMINI_RETRY_BASE_MS.');
+  const aiTaskTimeoutMs = ReadWholeNumberSetting(env.AI_TASK_TIMEOUT_MS, 180000, 'AI_TASK_TIMEOUT_MS', 10000, 900000);
   const emailMode = (env.EMAIL_MODE || 'ethereal').toLowerCase();
   if (!['ethereal', 'gmail_redirect', 'off'].includes(emailMode)) throw new Error('EMAIL_MODE must be ethereal, gmail_redirect or off.');
   if (emailMode === 'gmail_redirect' && (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD || !/^.+\+\{username\}@gmail\.com$/i.test(env.GMAIL_REDIRECT_BASE || ''))) {
@@ -146,10 +165,15 @@ function LoadEnvironment(source, overrides) {
       databasePath,
       emailMode,
       aiMode,
+      interviewFeedbackEnabled,
       geminiApiKey: env.GEMINI_API_KEY || '',
       geminiModels,
       geminiModel: geminiModels[0],
       geminiTimeoutMs,
+      geminiMaxAttempts,
+      geminiRetryBaseMs,
+      geminiRetryMaxMs,
+      aiTaskTimeoutMs,
       emailFrom: env.EMAIL_FROM || '',
       gmailUser: env.GMAIL_USER || '',
       gmailAppPassword: env.GMAIL_APP_PASSWORD || '',
