@@ -20,6 +20,7 @@ const { CreateAIStore } = require('./AIStore');
 const { CreateVacancyStore } = require('./VacancyStore');
 const { CreateApplicationStore } = require('./ApplicationStore');
 const { CreateCvExtractionStore } = require('./CvExtractionStore');
+const { CreateManualReviewStore } = require('./ManualReviewStore');
 const { CreateSessionStorage } = require('./SessionStorage');
 const { CreateHolidayStore } = require('./HolidayStore');
 const { CreateLeaveStore } = require('./LeaveStore');
@@ -174,6 +175,7 @@ function OpenDatabase(filePath) {
   const applications = CreateApplicationStore(db);
   // CV extraction state points at applications, so it is created straight after them.
   const cvExtractions = CreateCvExtractionStore(db);
+  const manualReviews = CreateManualReviewStore(db);
   const sessions = CreateSessionStorage(db);
   const holidays = CreateHolidayStore(db);
   const leave = CreateLeaveStore(db);
@@ -211,6 +213,7 @@ function OpenDatabase(filePath) {
     vacancies,
     applications,
     cvExtractions,
+    manualReviews,
     sessions,
     holidays,
     leave,

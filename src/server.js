@@ -41,6 +41,7 @@ const { CanManageJobRoles } = require('./config/JobRolePermissions');
 const { CanViewScreening } = require('./config/ScreeningPermissions');
 const { CreateScreeningRouter } = require('./http/ScreeningRoutes');
 const { CreateScreeningService } = require('./applications/ScreeningService');
+const { CreateManualReviewService } = require('./applications/ManualReviewService');
 const { CreateRejectedInterviewRelease } = require('./interviews/RejectedInterviewRelease');
 const { CreateRejectionService, CanDecideRejections } = require('./applications/RejectionService');
 const { CreateManagerCoverService } = require('./applications/ManagerCoverService');
@@ -221,7 +222,7 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
 
   // I mount the HR screening list and its shortlist and reveal actions only when a screening service is passed in.
   if (options && options.screeningService) {
-    app.use('/api/screening', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '16kb', strict: true }), CreateScreeningRouter({ screeningService: options.screeningService, managerCoverService: options.managerCoverService }));
+    app.use('/api/screening', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '16kb', strict: true }), CreateScreeningRouter({ screeningService: options.screeningService, managerCoverService: options.managerCoverService, manualReviewService: options.manualReviewService }));
   }
 
   if (options && options.rejectionService) {
@@ -428,6 +429,7 @@ async function StartApplication() {
   const candidateAccountService = CreateCandidateAccountService({ database, emailService, config, logger: Logger });
   const screeningService = CreateScreeningService({ applicationStore: database.applications, vacancyStore: database.vacancies, emailService, emailMode: config.emailMode, onAssessmentQueueWake: () => skillQueue.Wake(), getAiDiagnostics: () => skillQueue.GetDiagnostics() });
   const managerCoverService = CreateManagerCoverService({ requestStore: database.hiringRequests });
+  const manualReviewService = CreateManualReviewService({ store: database.manualReviews, vacancyStore: database.vacancies, extractionStore: database.cvExtractions, pdftoppmPath: config.pdftoppmPath, maxPages: config.maxCvPages });
   const holidayService = CreateHolidayService({ holidayStore: database.holidays, logger: Logger });
   // In demo mode I fill staff calendars with made-up busy time for the next 60 working days.
   if (config.demoMode) {
@@ -461,7 +463,7 @@ async function StartApplication() {
   const packService = CreateQuestionPackService({ questionStore: database.questionPacks, logger: Logger, onDraftQueued: skillQueue.Wake });
   const templateService = CreateInterviewTemplateService(database.interviewTemplates);
   const jobRoleService = CreateJobRoleService(database.jobRoles, Logger);
-  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService, vacancyService, applicationService, uploadCv, { sessionStore, screeningService, rejectionService, managerCoverService, holidayService, availabilityService, bookingService, messageService, scoreService, progressService, decisionService, outcomeService, packService, summaryService, profileService, receivePhoto: profilePhotoUpload.receivePhoto, candidateAccountService });
+  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService, vacancyService, applicationService, uploadCv, { sessionStore, screeningService, manualReviewService, rejectionService, managerCoverService, holidayService, availabilityService, bookingService, messageService, scoreService, progressService, decisionService, outcomeService, packService, summaryService, profileService, receivePhoto: profilePhotoUpload.receivePhoto, candidateAccountService });
   const server = app.listen(config.port, config.host);
   server.on('listening', () => {
     Logger.LogInfo('Surge Hiring Copilot is running at http://localhost:' + config.port);

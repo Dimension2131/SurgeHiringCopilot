@@ -462,6 +462,7 @@
     title.className = 'app-card-title';
     title.appendChild(MakeTextElement('h3', 'app-card-name screening-label', application.label));
     BuildStageChips(application).forEach((chip) => title.appendChild(chip));
+    if (application.scoredByPerson) title.appendChild(MakeTextElement('span', 'badge', 'Scored by a person'));
     const scores = document.createElement('div');
     scores.className = 'score-row';
     scores.appendChild(BuildScoreItem('Must-have', application.mustHaveCoverage, true));
@@ -678,6 +679,11 @@
       const item = document.createElement('li');
       item.appendChild(MakeTextElement('strong', '', application.label));
       item.appendChild(MakeTextElement('span', 'hint', application.reason));
+      const panel = document.createElement('div');
+      panel.className = 'manual-panel';
+      item.append(MakeButton('Review', 'ghost', () => {
+        window.SurgeManualReview.Open(application.applicationId, panel, () => LoadApplications(picker.value, true));
+      }), panel);
       manualList.appendChild(item);
     });
     const waiting = data.unassessedApplicationCount;

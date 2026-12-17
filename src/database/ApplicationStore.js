@@ -1,5 +1,10 @@
 'use strict';
 
+const { EnsureManualReviewTables } = require('./ManualReviewStore');
+
+// An application is scored when the AI assessed it, or a person completed a review of it.
+const ScoredByPerson = (id) => "EXISTS (SELECT 1 FROM application_manual_reviews m WHERE m.application_id = " + id + " AND m.status = 'COMPLETED')";
+
 const { EnsureJobScheduleTable, NotDeferredCondition } = require('./JobSchedule');
 
 const { RunInTransaction } = require('./Transactions');
@@ -136,6 +141,7 @@ function CreateApplicationStore(db) {
   );
 
   EnsureJobScheduleTable(db);
+  EnsureManualReviewTables(db);
   const statements = {
     insert: db.prepare(
       'INSERT INTO vacancy_applications (request_id, candidate_id, cv_original_name, cv_storage_path, cv_mime_type, cv_text, assessment_status, assessment_error, submitted_name)' +
@@ -172,12 +178,12 @@ function CreateApplicationStore(db) {
     markFailed: db.prepare("UPDATE vacancy_applications SET assessment_status = 'FAILED', assessment_error = ? WHERE id = ? AND assessment_status = 'RUNNING'"),
     listAssessments: db.prepare(
       'SELECT a.id AS applicationId, a.status AS status, a.rejection_reason AS rejectionReason, a.rejection_held_at AS rejectionHeldAt, p.profile_json AS profileJson, p.judgements_json AS judgementsJson,' +
-      ' p.must_have_coverage AS mustHaveCoverage, p.overall_score AS overallScore, p.assessed_at AS assessedAt' +
+      ' p.must_have_coverage AS mustHaveCoverage, p.overall_score AS overallScore, p.assessed_at AS assessedAt, ' + ScoredByPerson('a.id') + ' AS scoredByPerson' +
       ' FROM vacancy_applications a JOIN application_profiles p ON p.application_id = a.id' +
-      " WHERE a.request_id = ? AND a.assessment_status = 'ASSESSED' ORDER BY a.id"
+      " WHERE a.request_id = ? AND (a.assessment_status = 'ASSESSED' OR " + ScoredByPerson('a.id') + ') ORDER BY a.id'
     ),
     listManualReview: db.prepare(
-      "SELECT id AS applicationId, assessment_error AS reason FROM vacancy_applications WHERE request_id = ? AND assessment_status = 'MANUAL_REVIEW' ORDER BY id"
+      "SELECT id AS applicationId, assessment_error AS reason FROM vacancy_applications WHERE request_id = ? AND assessment_status = 'MANUAL_REVIEW' AND NOT " + ScoredByPerson('vacancy_applications.id') + ' ORDER BY id'
     ),
     countUnassessed: db.prepare(
       "SELECT COUNT(*) AS total FROM vacancy_applications WHERE request_id = ? AND assessment_status IN ('PENDING', 'RUNNING', 'FAILED')"
@@ -222,10 +228,10 @@ function CreateApplicationStore(db) {
     deleteProfile: db.prepare('DELETE FROM application_profiles WHERE application_id = ?'),
     clearCv: db.prepare("UPDATE vacancy_applications SET cv_original_name = '', cv_storage_path = '', cv_text = '', cv_retention_deleted_at = datetime('now'), assessment_status = 'EXPIRED', assessment_error = NULL WHERE id = ?"),
     expireJobs: db.prepare("UPDATE application_ai_jobs SET status = 'FAILED', error_message = 'CV retention period expired.', updated_at = datetime('now') WHERE application_id = ? AND status IN ('QUEUED', 'RUNNING')"),
-    findForScreening: db.prepare('SELECT id AS applicationId, request_id AS vacancyId, status, assessment_status AS assessmentStatus FROM vacancy_applications WHERE id = ?'),
+    findForScreening: db.prepare("SELECT id AS applicationId, request_id AS vacancyId, status, CASE WHEN " + ScoredByPerson('vacancy_applications.id') + " THEN 'ASSESSED' ELSE assessment_status END AS assessmentStatus FROM vacancy_applications WHERE id = ?"),
     markShortlisted: db.prepare(
       "UPDATE vacancy_applications SET status = ?, shortlisted_by = ?, shortlisted_at = datetime('now')" +
-      " WHERE id = ? AND status = ? AND assessment_status = 'ASSESSED' AND cv_retention_deleted_at IS NULL"
+      " WHERE id = ? AND status = ? AND (assessment_status = 'ASSESSED' OR " + ScoredByPerson('vacancy_applications.id') + ') AND cv_retention_deleted_at IS NULL'
     ),
     findContact: db.prepare('SELECT COALESCE(a.submitted_name, u.display_name) AS name, u.email AS email FROM vacancy_applications a JOIN users u ON u.id = a.candidate_id WHERE a.id = ?'),
     auditIdentity: db.prepare('INSERT INTO application_identity_access_audit (application_id, actor_id, access_reason) VALUES (?, ?, ?)'),
@@ -365,6 +371,7 @@ function CreateApplicationStore(db) {
         judgements: JSON.parse(row.judgementsJson),
         mustHaveCoverage: row.mustHaveCoverage,
         overallScore: row.overallScore,
+        scoredByPerson: Boolean(row.scoredByPerson),
         assessedAt: row.assessedAt,
       }));
     },
@@ -382,6 +389,8 @@ function CreateApplicationStore(db) {
     DeleteCvArtifacts(applicationId) {
       return RunInTransaction(db, () => {
         statements.deleteProfile.run(applicationId);
+        db.prepare('DELETE FROM application_manual_judgements WHERE application_id = ?').run(applicationId);
+        db.prepare('DELETE FROM application_manual_reviews WHERE application_id = ?').run(applicationId);
         statements.clearCv.run(applicationId);
         statements.expireJobs.run(applicationId);
         statements.expireExtraction.run(applicationId);
@@ -401,7 +410,7 @@ function CreateApplicationStore(db) {
       const result = db.prepare('UPDATE vacancy_applications SET rejection_previous_status = status, status = ?,' +
         ' rejection_recommended_by = ?, rejection_reason = ?, rejection_recommended_at = CURRENT_TIMESTAMP,' +
         ' rejection_decided_by = NULL, rejection_decided_at = NULL, rejection_decision_note = NULL, rejection_held_at = NULL' +
-        " WHERE id = ? AND status IN (?, ?) AND assessment_status = 'ASSESSED'")
+        " WHERE id = ? AND status IN (?, ?) AND (assessment_status = 'ASSESSED' OR " + ScoredByPerson('vacancy_applications.id') + ')')
         .run(ApplicationStatuses.REJECTION_RECOMMENDED, actorId, reason, applicationId,
           ApplicationStatuses.RECEIVED, ApplicationStatuses.SHORTLISTED);
       return Number(result.changes) === 1;

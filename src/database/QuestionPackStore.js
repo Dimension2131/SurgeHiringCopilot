@@ -51,7 +51,7 @@ function CreateQuestionPackStore(db) {
   EnsureJobScheduleTable(db);
   const statements = {
     findInput: db.prepare(
-      'SELECT a.id AS applicationId, a.status AS applicationStatus, a.assessment_status AS assessmentStatus, r.id AS requestId, r.status AS requestStatus,' +
+      'SELECT a.id AS applicationId, a.status AS applicationStatus, CASE WHEN EXISTS (SELECT 1 FROM application_manual_reviews m WHERE m.application_id = a.id AND m.status = \'COMPLETED\') THEN \'ASSESSED\' ELSE a.assessment_status END AS assessmentStatus, r.id AS requestId, r.status AS requestStatus,' +
       ' r.job_title AS jobTitle, r.seniority AS seniority, p.judgements_json AS judgementsJson' +
       ' FROM vacancy_applications a JOIN hiring_requests r ON r.id = a.request_id LEFT JOIN application_profiles p ON p.application_id = a.id WHERE a.id = ?'
     ),

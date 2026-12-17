@@ -19,7 +19,7 @@ function ParseApplicationId(text) {
 }
 
 // I expose the screening list and its two HR actions: shortlist, and reveal contact details with a reason.
-function CreateScreeningRouter({ screeningService, managerCoverService }) {
+function CreateScreeningRouter({ screeningService, managerCoverService, manualReviewService }) {
   const router = express.Router();
   router.use(RequireSignedInApi, RequireScreeningAccess);
 
@@ -89,6 +89,32 @@ function CreateScreeningRouter({ screeningService, managerCoverService }) {
     if (!result.ok) return res.status(result.status).json({ error: result.error });
     return res.status(200).json({ previewUrl: result.previewUrl });
   });
+
+  // Manual review: open it, look at the CV (recorded), and save or complete the judgements.
+  if (manualReviewService) {
+    const Id = (req) => ParseApplicationId(req.params.id);
+    const Send = (res, result) => {
+      if (!result.ok) return res.status(result.status).json({ error: result.error });
+      const payload = Object.assign({}, result);
+      delete payload.ok;
+      delete payload.status;
+      return res.status(200).json(payload);
+    };
+    router.get('/applications/:id/manual-review', (req, res) => Send(res, manualReviewService.GetReview(Id(req))));
+    router.post('/applications/:id/manual-review', (req, res) => Send(res, manualReviewService.SaveReview(Id(req), req.currentUser.id, req.body || {})));
+    router.post('/applications/:id/cv-view', async (req, res, next) => {
+      try { return Send(res, await manualReviewService.OpenCv(Id(req), req.currentUser.id, (req.body || {}).reasonCode)); } catch (error) { return next(error); }
+    });
+    router.get('/applications/:id/cv-page/:page', async (req, res, next) => {
+      // Another website must not be able to trigger a view in an HR user's name.
+      if (req.get('sec-fetch-site') === 'cross-site') return res.status(403).json({ error: 'That request was blocked.' });
+      try {
+        const result = await manualReviewService.GetPage(Id(req), req.currentUser.id, String(req.query.reason || ''), Number(req.params.page));
+        if (!result.ok) return res.status(result.status).json({ error: result.error });
+        return res.status(200).type('png').send(result.image);
+      } catch (error) { return next(error); }
+    });
+  }
 
   // I list the open vacancies that have nobody able to approve rejections.
   router.get('/unavailable-managers', (req, res) => {
