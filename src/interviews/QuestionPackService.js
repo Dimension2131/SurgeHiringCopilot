@@ -66,12 +66,15 @@ function FindQuestionProblems(item) {
 }
 
 // I build the question service. onDraftQueued wakes the AI worker after a draft has been queued.
-function CreateQuestionPackService({ questionStore, logger, onDraftQueued = () => {} }) {
+function CreateQuestionPackService({ questionStore, logger, onDraftQueued = () => {}, operationProgressService = null }) {
   // I describe a pack for HR: its state, the text HR sees for the two states with no questions, and the questions.
   function DescribePackForHr(pack) {
     if (!pack) return { status: null, questions: [], isApproved: false, canApprove: false, message: '' };
+    const failureDetail = pack.status === QuestionPackStatuses.FAILED && typeof pack.errorMessage === 'string'
+      ? pack.errorMessage.replace(/[\r\n\t]+/g, ' ').slice(0, 240) : '';
     const message = pack.status === QuestionPackStatuses.NO_GAPS ? QuestionPackMessages.NO_GAPS_TEXT
-      : pack.status === QuestionPackStatuses.FAILED ? QuestionPackMessages.FAILED_TEXT : '';
+      : pack.status === QuestionPackStatuses.FAILED
+        ? QuestionPackMessages.FAILED_TEXT + (failureDetail ? ' Details: ' + failureDetail : '') : '';
     const isApproved = pack.status === QuestionPackStatuses.DRAFTED && Boolean(pack.approvedAt);
     return {
       status: pack.status, message, isApproved, approvedAt: pack.approvedAt,
@@ -118,7 +121,12 @@ function CreateQuestionPackService({ questionStore, logger, onDraftQueued = () =
 
     const gaps = FindQuestionGaps(input.judgements);
     if (!questionStore.StartPack(applicationId, gaps, user.id)) return Refuse(409, QuestionPackMessages.ALREADY_DRAFTING);
-    if (gaps.length) onDraftQueued();
+    if (gaps.length) {
+      // The queued operation is visible immediately; the worker reuses it by its application subject.
+      try { if (operationProgressService) operationProgressService.Create({ operationType: 'QUESTION_PACK', subjectType: 'APPLICATION', subjectId: applicationId, ownerId: user.id }); }
+      catch (error) { if (logger && typeof logger.LogWarn === 'function') logger.LogWarn('Question-pack progress could not be created: ' + error.name); }
+      onDraftQueued();
+    }
     logger.LogInfo('Question pack for application ' + applicationId + (gaps.length ? ' was queued with ' + gaps.length + ' gap(s).' : ' has no gaps, so the AI was skipped.'));
     return { ok: true, status: 200, pack: DescribePackForHr(questionStore.FindPack(applicationId)), limits: DescribeLimits() };
   }

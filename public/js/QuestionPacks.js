@@ -128,6 +128,7 @@
         return false;
       }
       TakePack(result.data);
+      if (window.SurgeProgressUI) window.SurgeProgressUI.RefreshAll();
       if (successText) Surge.ShowSuccessNotice(successText);
       return true;
     }

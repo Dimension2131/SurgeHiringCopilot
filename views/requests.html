@@ -9,6 +9,7 @@
   <script src="/js/Common.js" defer></script>
   <script src="/js/SelectMenu.js" defer></script>
   <script src="/js/SideMenu.js" defer></script>
+  <script src="/js/ProgressUI.js" defer></script>
   <script src="/js/Requests.js" defer></script>
 </head>
 <body class="app-page">
@@ -26,6 +27,7 @@
       <button type="button" id="new-request" class="primary inline" hidden>New job requisition</button>
     </div>
     <p id="page-lead" class="lead"></p>
+    <section id="ai-progress" data-ai-progress data-progress-types="SKILLS,ADVERT,RUBRIC" aria-label="AI progress" hidden></section>
     <p id="page-error" class="error" role="alert" hidden></p>
 
     <section id="list-view" aria-label="Job requisitions">

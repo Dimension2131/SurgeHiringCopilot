@@ -67,7 +67,10 @@
     await Surge.RunWithButtonDisabled(button, async () => {
       const result = await Surge.PostJson(DecisionUrl + applicationId, { decision, note: note.value });
       await LoadList();
-      if (result.status === 200) Surge.ShowSuccessNotice('Decision recorded.');
+      if (result.status === 200) {
+        if (window.SurgeProgressUI) window.SurgeProgressUI.RefreshAll();
+        Surge.ShowSuccessNotice('Decision recorded.');
+      }
       else status.textContent = (result.data && result.data.error) || 'I could not save that. Please try again.';
     });
   }

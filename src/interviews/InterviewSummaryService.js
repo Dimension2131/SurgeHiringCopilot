@@ -33,7 +33,7 @@ function RemoveKnownNames(text, names) {
 }
 
 // I build the summary service. onDraftQueued wakes the AI worker after a draft has been queued.
-function CreateInterviewSummaryService({ summaryStore, progressService, scoreStore, vacancyStore, onDraftQueued = () => {} }) {
+function CreateInterviewSummaryService({ summaryStore, progressService, scoreStore, vacancyStore, onDraftQueued = () => {}, operationProgressService = null, logger = null }) {
   // I check the application only: it must exist, be shortlisted and belong to a vacancy that is still open. I do not
   // look at who is asking, because the worker uses me too.
   function CheckApplicationState(applicationId) {
@@ -111,6 +111,12 @@ function CreateInterviewSummaryService({ summaryStore, progressService, scoreSto
     if (existing && existing.status === SummaryStatuses.DRAFTED && options.replaceExisting !== true) return Refuse(409, SummaryMessages.CONFIRM_REPLACE);
     const fingerprint = CalculateInputFingerprint(ListMemberScores(allowed.context, phasePosition));
     if (!summaryStore.QueueDraft(applicationId, phasePosition, fingerprint, user.id)) return Refuse(409, SummaryMessages.ALREADY_DRAFTING);
+    const queuedSummary = summaryStore.FindSummary(applicationId, phasePosition);
+    try {
+      if (operationProgressService && queuedSummary) operationProgressService.Create({ operationType: 'INTERVIEW_SUMMARY', subjectType: 'SUMMARY_JOB', subjectId: queuedSummary.id, ownerId: user.id });
+    } catch (error) {
+      if (logger && typeof logger.LogWarn === 'function') logger.LogWarn('Interview-summary progress could not be created: ' + error.name);
+    }
     onDraftQueued();
     return { ok: true, status: 202 };
   }

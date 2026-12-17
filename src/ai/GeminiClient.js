@@ -93,6 +93,11 @@ function CreateGeminiClient(config, fetchFunction, options) {
     ? [...new Set(config.geminiModels)]
     : config.geminiModel ? [config.geminiModel] : [];
   const ModelLastRequestAt = new Map();
+  // Reserve per-model request slots in order. Without this lock, two worker tasks can observe the same
+  // last-request timestamp and accidentally send together, defeating the configured free-tier pacing.
+  const ModelSlotQueues = new Map();
+  const MaximumModelAttempts = Number.isInteger(config.geminiMaxModelAttempts)
+    ? Math.max(1, Math.min(8, config.geminiMaxModelAttempts)) : 3;
   const DefaultTimeoutMs = Number.isInteger(config.geminiTimeoutMs) && config.geminiTimeoutMs > 0
     ? config.geminiTimeoutMs : 60000;
   // The whole task (every model tried, every wait) must finish inside this budget. A task that runs out is
@@ -167,7 +172,9 @@ function CreateGeminiClient(config, fetchFunction, options) {
   // I order the candidate models for the current task from the one central policy table.
   function GetModelsToTry() {
     const context = TaskContext.getStore();
-    return Selector.OrderModels(context ? context.taskName : undefined);
+    // A task must not fan out across an unbounded configured model list. Three attempts are enough to
+    // cover the supported free-tier choices while keeping latency and quota consumption bounded.
+    return Selector.OrderModels(context ? context.taskName : undefined).slice(0, MaximumModelAttempts);
   }
 
   function MakeTaskBudgetError(model) {
@@ -189,13 +196,24 @@ function CreateGeminiClient(config, fetchFunction, options) {
   }
 
   async function WaitForModelSlot(model) {
-    const minimumIntervalMs = Selector.GetPacingMs(model, config.geminiPacingMs);
-    const lastRequestAt = ModelLastRequestAt.get(model) || 0;
-    const waitMs = Math.max(0, minimumIntervalMs - (Date.now() - lastRequestAt));
-    const context = TaskContext.getStore();
-    if (waitMs > 0 && context && context.deadline - Date.now() - waitMs < 1000) throw MakeTaskBudgetError(model);
-    if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
-    ModelLastRequestAt.set(model, Date.now());
+    const previousSlot = ModelSlotQueues.get(model) || Promise.resolve();
+    let releaseSlot;
+    const slotGate = new Promise((resolve) => { releaseSlot = resolve; });
+    const queuedSlot = previousSlot.catch(() => {}).then(() => slotGate);
+    ModelSlotQueues.set(model, queuedSlot);
+    await previousSlot.catch(() => {});
+    try {
+      const minimumIntervalMs = Selector.GetPacingMs(model, config.geminiPacingMs);
+      const lastRequestAt = ModelLastRequestAt.get(model) || 0;
+      const waitMs = Math.max(0, minimumIntervalMs - (Date.now() - lastRequestAt));
+      const context = TaskContext.getStore();
+      if (waitMs > 0 && context && context.deadline - Date.now() - waitMs < 1000) throw MakeTaskBudgetError(model);
+      if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+      ModelLastRequestAt.set(model, Date.now());
+    } finally {
+      releaseSlot();
+      if (ModelSlotQueues.get(model) === queuedSlot) ModelSlotQueues.delete(model);
+    }
   }
 
   function IsProviderRetryable(error) {
@@ -269,17 +287,23 @@ function CreateGeminiClient(config, fetchFunction, options) {
   }
 
   // I validate every returned skill before allowing it into the requisition database.
-  function ValidateSkills(value) {
+  function ValidateSkills(value, onStage = null) {
     if (!value || !Array.isArray(value.skills) || value.skills.length < 1 || value.skills.length > 40) throw new Error('Gemini returned an invalid skill list.');
-    const seen = new Set();
-    return value.skills.map((skill) => {
+    const normalized = value.skills.map((skill) => {
       if (!skill || typeof skill.name !== 'string' || !skill.name.trim() || skill.name.trim().length > 100 ||
         !['MUST_HAVE', 'NICE_TO_HAVE'].includes(skill.category) || !Number.isInteger(skill.weight) || skill.weight < 1 || skill.weight > 5) throw new Error('Gemini returned an invalid skill.');
-      const key = skill.category + ':' + skill.name.trim().toLowerCase();
-      if (seen.has(key)) throw new Error('Gemini returned a duplicate skill.');
-      seen.add(key);
       return { name: skill.name.trim(), category: skill.category, weight: skill.weight };
     });
+    // The model is instructed to deduplicate overlapping skills. This local pass independently rejects exact
+    // category/name duplicates; it never silently drops a returned skill or weakens the existing validation.
+    if (onStage) onStage('DEDUPLICATION');
+    const seen = new Set();
+    normalized.forEach((skill) => {
+      const key = skill.category + ':' + skill.name.toLowerCase();
+      if (seen.has(key)) throw new Error('Gemini returned a duplicate skill.');
+      seen.add(key);
+    });
+    return normalized;
   }
 
   // I send one structured request and return its text, keeping response parsing and fallback errors consistent.
@@ -318,13 +342,30 @@ function CreateGeminiClient(config, fetchFunction, options) {
     }
   }
 
+  function GetOutputTokenBudget(purpose) {
+    // Responses are deliberately capped to the shape each workflow needs. These ceilings reduce latency and
+    // accidental over-generation without truncating normal outputs for the application's current field limits.
+    const budgets = {
+      'skill list': 4096,
+      'application assessment': 12288,
+      'outcome message': 2048,
+      'rubric descriptions': 16384,
+      'interview questions': 4096,
+      'interview summary': 4096,
+      'advert generation': 6144,
+    };
+    return budgets[purpose] || 4096;
+  }
+
   async function RequestStructuredText(model, prompt, schema, purpose) {
     await WaitForModelSlot(model);
     const startedAt = Date.now();
     const context = TaskContext.getStore();
     if (context) context.promptCharacters += prompt.length;
     const response = await SendRequest(model, 'generateContent',
-      { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', responseSchema: schema } }, purpose);
+      { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: {
+        responseMimeType: 'application/json', responseSchema: schema, maxOutputTokens: GetOutputTokenBudget(purpose),
+      } }, purpose);
     if (!response.ok) throw await CreateProviderError(response, purpose, model);
     let data;
     try { data = await response.json(); } catch (error) {
@@ -333,10 +374,26 @@ function CreateGeminiClient(config, fetchFunction, options) {
       invalid.fallbackEligible = true;
       throw invalid;
     }
-    const text = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
-    if (typeof text !== 'string') {
-      const invalid = new Error('Gemini returned no ' + purpose + ' for model ' + model + '.');
+    const candidate = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
+    const parts = candidate && candidate.content && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
+    const text = parts.filter((part) => part && typeof part.text === 'string').map((part) => part.text).join('\n').trim();
+    if (typeof text !== 'string' || !text) {
+      const blockReason = data && data.promptFeedback && data.promptFeedback.blockReason;
+      const finishReason = candidate && candidate.finishReason;
+      const detail = blockReason ? ' (prompt blocked: ' + String(blockReason).slice(0, 80) + ')' :
+        finishReason ? ' (finish reason: ' + String(finishReason).slice(0, 80) + ')' : '';
+      const invalid = new Error('Gemini returned no usable ' + purpose + ' for model ' + model + detail + '.');
       invalid.fallbackEligible = true;
+      invalid.unusableResponse = true;
+      if (finishReason) invalid.finishReason = String(finishReason);
+      if (blockReason) invalid.blockReason = String(blockReason);
+      throw invalid;
+    }
+    if (candidate && ['MAX_TOKENS', 'RECITATION', 'OTHER'].includes(candidate.finishReason)) {
+      const invalid = new Error('Gemini returned an incomplete ' + purpose + ' for model ' + model + ' (finish reason: ' + candidate.finishReason + ').');
+      invalid.fallbackEligible = true;
+      invalid.unusableResponse = true;
+      invalid.finishReason = candidate.finishReason;
       throw invalid;
     }
     if (context && data.usageMetadata) {
@@ -362,10 +419,10 @@ function CreateGeminiClient(config, fetchFunction, options) {
     ].includes(classification.category);
   }
 
-  function ShouldStopFallback(error, failuresCount) {
-    const category = ClassifyFailure(error).category;
-    const isTransientProviderFailure = [ErrorCategories.PROVIDER_CAPACITY, ErrorCategories.PROVIDER_ERROR, ErrorCategories.TIMEOUT, ErrorCategories.NETWORK].includes(category);
-    return isTransientProviderFailure && failuresCount >= 2;
+  function ShouldStopFallback(error) {
+    // The configured model-attempt cap already bounds cost and latency. Do not stop after two temporary
+    // provider failures: a third configured model may still be healthy and is often the reason fallback exists.
+    return Boolean(error && error.stopFallback);
   }
 
   // I run one public task inside its own context: the task name picks the model order, and the task's
@@ -404,7 +461,7 @@ function CreateGeminiClient(config, fetchFunction, options) {
       context.failures.length + ' failed model attempt(s); prompt ' + context.promptCharacters + ' characters, ' + context.promptTokens + ' prompt tokens, ' + context.outputTokens + ' output tokens.');
   }
 
-  async function GenerateSkillsWithModel(model, prompt) {
+  async function GenerateSkillsWithModel(model, prompt, onStage = null) {
     const text = await RequestStructuredText(model, prompt, SkillResponseSchema, 'skill list');
     let parsed;
     try { parsed = JSON.parse(text); } catch (error) {
@@ -412,7 +469,11 @@ function CreateGeminiClient(config, fetchFunction, options) {
       invalidResponse.fallbackEligible = true;
       throw invalidResponse;
     }
-    try { return ValidateSkills(parsed); } catch (error) {
+    try {
+      if (onStage) onStage('CATEGORISATION');
+      if (onStage) onStage('VALIDATION');
+      return ValidateSkills(parsed, onStage);
+    } catch (error) {
       error.fallbackEligible = true;
       throw error;
     }
@@ -420,19 +481,38 @@ function CreateGeminiClient(config, fetchFunction, options) {
 
   // I read named bullet sections so mock mode reflects the supplied job description instead of inventing generic skills.
   function ReadBulletSection(description, headings) {
+    const normalize = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     const lines = String(description || '').split(/\r?\n/);
-    const wanted = new Set(headings.map((heading) => heading.toLowerCase()));
+    const wanted = new Set(headings.map(normalize));
     let active = false;
     const items = [];
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      const heading = line.replace(/[:：]$/, '').toLowerCase();
-      if (wanted.has(heading)) { active = true; continue; }
-      if (/^[A-Za-z][A-Za-z /&-]{1,45}:?$/.test(line) && !/^[-*•]/.test(line)) { active = false; }
-      if (active && /^[-*•]/.test(line)) {
-        const item = line.replace(/^[-*•]\s*/, '').replace(/[.;]+$/, '').trim();
-        if (item) items.push(item);
+    function AddItems(value) {
+      const content = String(value || '').replace(/^[-*•\d.)\s]+/, '').trim();
+      if (!content) return;
+      const parts = content.includes(';') ? content.split(';')
+        : /[•]/.test(content) ? content.split('•') : [content];
+      for (const part of parts) {
+        const item = part.replace(/[.;]+$/, '').trim();
+        if (item && item.length <= 140) items.push(item);
       }
+    }
+    for (const rawLine of lines) {
+      const line = rawLine.trim().replace(/^#{1,6}\s*/, '');
+      if (!line) continue;
+      const bulletLine = /^[-*•]|^\d+[.)]\s/.test(line);
+      const colonIndex = line.search(/[:：]/);
+      const headingText = colonIndex >= 0 ? line.slice(0, colonIndex).trim() : line;
+      const normalizedHeading = normalize(headingText);
+      if (wanted.has(normalizedHeading)) {
+        active = true;
+        if (colonIndex >= 0) AddItems(line.slice(colonIndex + 1));
+        continue;
+      }
+      if (!bulletLine && /^[A-Za-z][A-Za-z0-9 /&()'’.-]{1,65}[:：]?$/.test(line)) {
+        active = false;
+        continue;
+      }
+      if (active) AddItems(line);
     }
     return [...new Set(items)];
   }
@@ -453,24 +533,62 @@ function CreateGeminiClient(config, fetchFunction, options) {
     return content.join(' ').trim();
   }
 
-  // I derive demo skills from the same labelled sections HR supplied, rather than showing unrelated canned values.
-  function ExtractSkillsFromDescription(description) {
-    const essential = ReadBulletSection(description, ['essential skills', 'required skills', 'must-have skills', 'must have skills']);
-    const desirable = ReadBulletSection(description, ['nice-to-have skills', 'nice to have skills', 'desirable skills', 'preferred skills']);
+  // I derive mock skills from common real-world job-description headings. Mock mode is used by QA to
+  // exercise workflows without a provider, so it must tolerate normal heading variations and prose layouts.
+  function ExtractSkillsFromDescription(description, onStage = null) {
+    const essentialHeadings = [
+      'essential skills', 'required skills', 'must-have skills', 'must have skills', 'key skills', 'technical skills',
+      'key requirements', 'requirements', 'what you bring', 'what you will bring', "what you'll bring",
+      'what we are looking for', "what we're looking for", 'qualifications', 'required qualifications',
+      'experience and skills', 'core competencies', 'competencies', 'skills', 'experience',
+    ];
+    const desirableHeadings = [
+      'nice-to-have skills', 'nice to have skills', 'desirable skills', 'preferred skills',
+      'preferred qualifications', 'bonus skills', 'additional skills', 'good to have', 'nice to have', 'optional skills',
+    ];
+    const essential = ReadBulletSection(description, essentialHeadings);
+    const desirable = ReadBulletSection(description, desirableHeadings);
     const skills = [
       ...essential.map((name) => ({ name, category: 'MUST_HAVE', weight: 5 })),
       ...desirable.map((name) => ({ name, category: 'NICE_TO_HAVE', weight: 2 })),
     ];
     if (!skills.length) {
-      const responsibilities = ReadBulletSection(description, ['responsibilities', 'what you will do', 'what you will be doing']);
-      responsibilities.slice(0, 8).forEach((item) => skills.push({ name: item.replace(/^(assist with|help with|participate in|work with)\s+/i, ''), category: 'MUST_HAVE', weight: 3 }));
+      const responsibilities = ReadBulletSection(description, [
+        'responsibilities', 'what you will do', 'what you will be doing', 'what you will work on', 'day to day',
+        'key responsibilities', 'your responsibilities',
+      ]);
+      responsibilities.slice(0, 8).forEach((item) => {
+        const cleaned = item.replace(/^(assist with|help with|participate in|work with|manage|develop|design|build|maintain|support)\s+/i, '').trim();
+        if (cleaned) skills.push({ name: cleaned, category: 'MUST_HAVE', weight: 3 });
+      });
     }
-    return ValidateSkills({ skills: skills.slice(0, 40) });
+    if (!skills.length) {
+      // A final deterministic fallback recognises explicit capability phrases in ordinary prose. It does not
+      // manufacture generic skills or return a fabricated success for an empty/irrelevant description.
+      const text = String(description || '');
+      const patterns = [
+        /(?:experience|proficiency|proficient|skilled)\s+(?:in|with)\s+([^.;\n]{2,70})/gi,
+        /(?:knowledge|understanding)\s+of\s+([^.;\n]{2,70})/gi,
+        /(?:ability|able)\s+to\s+([^.;\n]{2,70})/gi,
+      ];
+      for (const pattern of patterns) {
+        for (const match of text.matchAll(pattern)) {
+          const item = String(match[1] || '').replace(/\s+/g, ' ').trim().replace(/[,;:]$/, '');
+          if (item && item.length <= 100) skills.push({ name: item, category: 'MUST_HAVE', weight: 3 });
+          if (skills.length >= 8) break;
+        }
+        if (skills.length >= 8) break;
+      }
+    }
+    if (onStage) onStage('CATEGORISATION');
+    if (onStage) onStage('VALIDATION');
+    return ValidateSkills({ skills: skills.slice(0, 40) }, onStage);
   }
 
   // I keep mock mode deterministic while still deriving useful, role-specific skills from the supplied description.
-  async function GenerateSkills(jobDescription, jobTitle) {
-    if (config.aiMode === 'mock') return ExtractSkillsFromDescription(jobDescription);
+  async function GenerateSkills(jobDescription, jobTitle, onStage = null) {
+    if (onStage) onStage('SKILL_IDENTIFICATION');
+    if (config.aiMode === 'mock') return ExtractSkillsFromDescription(jobDescription, onStage);
     if (!config.geminiApiKey || !GeminiModels.length) throw new Error('Live AI mode needs GEMINI_API_KEY and GEMINI_MODELS in .env.');
     const safeDescription = RemoveSensitiveText(jobDescription);
     const safeTitle = RemoveSensitiveText(jobTitle);
@@ -479,7 +597,7 @@ function CreateGeminiClient(config, fetchFunction, options) {
     let retryableFailure = null;
     for (const model of GetModelsToTry()) {
       try {
-        return await GenerateSkillsWithModel(model, prompt);
+        return await GenerateSkillsWithModel(model, prompt, onStage);
       } catch (error) {
         failures.push({ model, message: error.message });
         if (IsProviderRetryable(error)) retryableFailure = PreferRetryFailure(retryableFailure, error);
@@ -563,7 +681,7 @@ ${safeText}
   }
 
   // I read Gemini's server-sent events and pass each complete text update to the durable job queue.
-  async function ReadGeminiStream(response, onProgress) {
+  async function ReadGeminiStream(response, onProgress, model) {
     if (!response.body || typeof response.body.getReader !== 'function') {
       const error = new Error('Gemini did not provide a readable advert stream.');
       error.fallbackEligible = true;
@@ -574,6 +692,8 @@ ${safeText}
     let pending = '';
     let output = '';
     let eventData = [];
+    let finishReason = null;
+    let blockReason = null;
 
     // I process one server-sent event and ignore events that contain no candidate text.
     function ProcessEvent() {
@@ -587,7 +707,10 @@ ${safeText}
         invalid.fallbackEligible = true;
         throw invalid;
       }
-      const parts = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts;
+      const candidate = data && data.candidates && data.candidates[0];
+      if (candidate && candidate.finishReason) finishReason = String(candidate.finishReason);
+      if (data && data.promptFeedback && data.promptFeedback.blockReason) blockReason = String(data.promptFeedback.blockReason);
+      const parts = candidate && candidate.content && candidate.content.parts;
       if (!Array.isArray(parts)) return;
       const text = parts.map((part) => part && typeof part.text === 'string' ? part.text : '').join('');
       if (!text) return;
@@ -603,7 +726,12 @@ ${safeText}
     }
 
     while (true) {
-      const chunk = await reader.read();
+      let chunk;
+      try {
+        chunk = await reader.read();
+      } catch (error) {
+        throw WrapTransportError(error, model, 'advert generation');
+      }
       pending += decoder.decode(chunk.value || new Uint8Array(), { stream: !chunk.done });
       const lines = pending.split(/\r?\n/);
       pending = lines.pop();
@@ -612,22 +740,39 @@ ${safeText}
     }
     if (pending) ProcessLine(pending);
     ProcessEvent();
+    if (finishReason && !['STOP', 'FINISH_REASON_UNSPECIFIED'].includes(finishReason)) {
+      const invalid = new Error('Gemini advert generation ended with finish reason ' + finishReason + ' for model ' + model + '.');
+      invalid.fallbackEligible = true;
+      invalid.unusableResponse = true;
+      invalid.finishReason = finishReason;
+      if (blockReason) invalid.blockReason = blockReason;
+      throw invalid;
+    }
     if (!output.trim()) {
-      const error = new Error('Gemini returned an empty advert stream.');
+      const detail = blockReason ? ' (prompt blocked: ' + blockReason.slice(0, 80) + ')' :
+        finishReason ? ' (finish reason: ' + finishReason.slice(0, 80) + ')' : '';
+      const error = new Error('Gemini returned an empty advert stream for model ' + model + detail + '.');
       error.fallbackEligible = true;
+      error.unusableResponse = true;
+      if (finishReason) error.finishReason = finishReason;
+      if (blockReason) error.blockReason = blockReason;
       throw error;
     }
     return output;
   }
 
   // I validate advert text before it can be saved as a draft.
-  function ValidateAdvert(value) {
-    if (!value || typeof value.advert !== 'string' || value.advert.trim().length < 100 || value.advert.trim().length > 12000) {
+  function ValidateAdvert(value, onStage = null) {
+    if (onStage) onStage('FORMATTING');
+    const isText = Boolean(value && typeof value.advert === 'string');
+    const advert = isText ? value.advert.trim() : '';
+    if (onStage) onStage('VALIDATING');
+    if (!isText || advert.length < 100 || advert.length > 12000) {
       const error = new Error('Gemini returned an invalid job advert.');
       error.fallbackEligible = true;
       throw error;
     }
-    return value.advert.trim();
+    return advert;
   }
 
   // I build a structured demo advert from the supplied sections without copying the original description wholesale.
@@ -651,11 +796,11 @@ ${safeText}
   }
 
   // I draft a vacancy advert with source-grounded sections and keep the ordered model fallback.
-  async function GenerateAdvert(details, onProgress) {
+  async function GenerateAdvert(details, onProgress, onStage = null) {
     if (config.aiMode === 'mock') {
       const advert = BuildMockAdvert(details);
       if (onProgress) onProgress(advert, 'STAGED');
-      return advert;
+      return ValidateAdvert({ advert }, onStage);
     }
     if (!config.geminiApiKey || !GeminiModels.length) throw new Error('Live AI mode needs GEMINI_API_KEY and GEMINI_MODELS in .env.');
     const safe = {
@@ -674,11 +819,11 @@ ${safeText}
         const advertStartedAt = Date.now();
         const advertContext = TaskContext.getStore();
         if (advertContext) advertContext.promptCharacters += prompt.length;
-        const response = await SendRequest(model, 'streamGenerateContent?alt=sse', { contents: [{ role: 'user', parts: [{ text: prompt }] }] }, 'advert generation');
+        const response = await SendRequest(model, 'streamGenerateContent?alt=sse', { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: GetOutputTokenBudget('advert generation') } }, 'advert generation');
         if (!response.ok) throw await CreateProviderError(response, 'advert generation', model);
-        const text = await ReadGeminiStream(response, onProgress);
+        const text = await ReadGeminiStream(response, onProgress, model);
         Selector.RecordSuccess(model, Date.now() - advertStartedAt);
-        return ValidateAdvert({ advert: text });
+        return ValidateAdvert({ advert: text }, onStage);
       } catch (error) {
         failures.push({ model, message: error.message });
         if (IsProviderRetryable(error)) retryableFailure = PreferRetryFailure(retryableFailure, error);
@@ -728,11 +873,13 @@ ${safeText}
 
   // I draft the message HR will review for one outcome. The AI sees only the kind of outcome and the job title: no
   // name, no score, no note, no interviewer. My code adds the greeting (with a name marker) and the sign-off.
-  async function DraftOutcomeMessage({ outcome, jobTitle }) {
+  async function DraftOutcomeMessage({ outcome, jobTitle }, onStage = null) {
     const safeTitle = RemoveSensitiveText(jobTitle);
     if (config.aiMode === 'mock') {
       const mock = BuildMockOutcome(outcome, safeTitle);
-      return { subject: mock.subject, body: ComposeOutcomeMessage(mock.paragraph) };
+      if (onStage) onStage('VALIDATING');
+      const checked = ValidateOutcome(mock);
+      return { subject: checked.subject, body: ComposeOutcomeMessage(checked.paragraph) };
     }
     if (!config.geminiApiKey || !GeminiModels.length) throw new Error('Live AI mode needs GEMINI_API_KEY and GEMINI_MODELS in .env.');
     const prompt = 'Write a short, kind, professional email to a job candidate about the role \"' + safeTitle + '\". ' + OutcomeInstructions[outcome] +
@@ -744,6 +891,7 @@ ${safeText}
         const text = await RequestStructuredText(model, prompt, OutcomeResponseSchema, 'outcome message');
         let parsed;
         try { parsed = JSON.parse(text); } catch (error) { error.fallbackEligible = true; throw error; }
+        if (onStage) onStage('VALIDATING');
         const checked = ValidateOutcome(parsed);
         return { subject: checked.subject, body: ComposeOutcomeMessage(checked.paragraph) };
       } catch (error) {
@@ -773,11 +921,12 @@ ${safeText}
 
   // I draft five score descriptions for each row. The AI sees only criterion names, categories, the level and,
   // for skills, the job title. No candidate data is involved.
-  async function DraftRubricDescriptions({ jobTitle, level, rows }) {
+  async function DraftRubricDescriptions({ jobTitle, level, rows }, onStage = null) {
     const safeRows = rows.map((row) => Object.assign({ id: row.id, name: RemoveSensitiveText(row.name), category: row.category },
       row.criteriaSet === 'SKILLS' ? { jobTitle: RemoveSensitiveText(jobTitle) } : {}));
     if (config.aiMode === 'mock') {
       const drafted = safeRows.map((row) => ({ id: row.id, descriptions: [1, 2, 3, 4, 5].map((score) => 'Mock AI draft, score ' + score + ': ' + level + ' expectation for ' + row.name + '.') }));
+      if (onStage) onStage('DESCRIPTION_VALIDATION');
       return ValidateRubricDrafts({ rows: drafted }, rows);
     }
     if (!config.geminiApiKey || !GeminiModels.length) throw new Error('Live AI mode needs GEMINI_API_KEY and GEMINI_MODELS in .env.');
@@ -791,6 +940,7 @@ ${safeText}
         const text = await RequestStructuredText(model, prompt, RubricResponseSchema, 'rubric descriptions');
         let parsed;
         try { parsed = JSON.parse(text); } catch (error) { error.fallbackEligible = true; throw error; }
+        if (onStage) onStage('DESCRIPTION_VALIDATION');
         const checked = ValidateRubricDrafts(parsed, rows);
         if (checked.every((row) => !row.descriptions)) {
           const invalid = new Error('Gemini returned unusable rubric descriptions.');
@@ -836,13 +986,15 @@ ${safeText}
   // I draft one question and one "good answer shows" line for each gap. The AI sees only the job title, the level and
   // each gap's skill name, category, judgement and (for a partly met skill) the redacted CV quote. It never sees a
   // name, a contact detail or a score. The result is in the same order as the gaps.
-  async function DraftQuestionPack({ jobTitle, level, gaps }) {
+  async function DraftQuestionPack({ jobTitle, level, gaps }, onStage = null) {
     const safeGaps = gaps.map((gap) => ({ gapId: gap.id, skill: RemoveSensitiveText(gap.skillName), category: gap.category, judgement: gap.judgement,
       cvQuote: RemoveSensitiveText(gap.evidenceQuote) }));
     if (config.aiMode === 'mock') {
-      return ValidateQuestionPack({ questions: safeGaps.map((gap) => ({ gapId: gap.gapId,
+      const mock = { questions: safeGaps.map((gap) => ({ gapId: gap.gapId,
         question: 'Mock AI question: tell me about a time you used ' + gap.skill + ' and what you would do differently now.',
-        goodAnswer: 'Mock AI note: a clear, recent example of ' + gap.skill + ' with the candidate\'s own part in it.' })) }, gaps);
+        goodAnswer: 'Mock AI note: a clear, recent example of ' + gap.skill + ' with the candidate\'s own part in it.' })) };
+      if (onStage) onStage('VALIDATING');
+      return ValidateQuestionPack(mock, gaps);
     }
     if (!config.geminiApiKey || !GeminiModels.length) throw new Error('Live AI mode needs GEMINI_API_KEY and GEMINI_MODELS in .env.');
     const prompt = 'Write interview questions for a ' + level + ' level candidate for the role \"' + RemoveSensitiveText(jobTitle) + '\". For each gap below return its gapId, ' +
@@ -856,6 +1008,7 @@ ${safeText}
         const text = await RequestStructuredText(model, prompt, QuestionPackResponseSchema, 'interview questions');
         let parsed;
         try { parsed = JSON.parse(text); } catch (error) { error.fallbackEligible = true; throw error; }
+        if (onStage) onStage('VALIDATING');
         return ValidateQuestionPack(parsed, gaps);
       } catch (error) {
         failures.push(model + ' (' + error.message + ')');
@@ -911,10 +1064,14 @@ ${safeText}
   // I draft one summary of one interview phase and suggest one next step from the steps that fit. The AI sees only what
   // the input holds: the phase name and numbered members with their scores and notes. It never sees a name or a contact
   // detail. My caller still checks the step against the phases that are left.
-  async function DraftInterviewSummary(input, possibleBranches = Object.values(SummaryBranches)) {
+  async function DraftInterviewSummary(input, possibleBranches = Object.values(SummaryBranches), onStage = null) {
     const safeInput = { phaseName: RemoveSensitiveText(input.phaseName), members: input.members.map((member) => ({ label: member.label,
       criteria: member.criteria.map((criterion) => ({ name: RemoveSensitiveText(criterion.name), score: criterion.score, note: RemoveSensitiveText(criterion.note) })) })) };
-    if (config.aiMode === 'mock') return ValidateInterviewSummary(BuildMockInterviewSummary(safeInput, possibleBranches), possibleBranches);
+    if (config.aiMode === 'mock') {
+      const mock = BuildMockInterviewSummary(safeInput, possibleBranches);
+      if (onStage) onStage('VALIDATING');
+      return ValidateInterviewSummary(mock, possibleBranches);
+    }
     if (!config.geminiApiKey || !GeminiModels.length) throw new Error('Live AI mode needs GEMINI_API_KEY and GEMINI_MODELS in .env.');
     const prompt = 'Summarise one interview phase for the HR team. Several interviewers scored the same candidate on the same criteria, from ' + ScoreLimits.MIN_SCORE +
       ' (weakest) to ' + ScoreLimits.MAX_SCORE + ' (strongest), and some left notes. Write a summary of at most ' + SummaryLimits.SUMMARY_MAX_CHARACTERS +
@@ -929,6 +1086,7 @@ ${safeText}
         const text = await RequestStructuredText(model, prompt, SummaryResponseSchema, 'interview summary');
         let parsed;
         try { parsed = JSON.parse(text); } catch (error) { error.fallbackEligible = true; throw error; }
+        if (onStage) onStage('VALIDATING');
         return ValidateInterviewSummary(parsed, possibleBranches);
       } catch (error) {
         failures.push(model + ' (' + error.message + ')');

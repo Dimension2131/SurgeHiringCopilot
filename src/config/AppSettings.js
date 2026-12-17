@@ -6,10 +6,9 @@ const ProjectRoot = path.resolve(__dirname, '..', '..');
 
 // I keep the supported Gemini choices in priority order, so live mode works safely with one API key.
 const DefaultGeminiModels = Object.freeze([
-  'gemini-4-hydrogen',
-  'gemini-4-neon',
-  'gemini-3.8-flash',
   'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-4-hydrogen',
 ]);
 
 // I read a setting that should be a whole number, like PORT. If it is missing I use the fallback. If it
@@ -135,12 +134,14 @@ function LoadEnvironment(source, overrides) {
   if (geminiModels.length > 10) throw new Error('GEMINI_MODELS can contain no more than 10 model IDs.');
   if (aiMode === 'live' && !env.GEMINI_API_KEY) throw new Error('AI_MODE=live needs GEMINI_API_KEY in .env.');
   const geminiTimeoutMs = ReadWholeNumberSetting(env.GEMINI_TIMEOUT_MS, 30000, 'GEMINI_TIMEOUT_MS', 1000, 120000);
-  // Retry and time-budget settings for the AI queue. Defaults are patient because a waiting job no longer blocks others.
-  const geminiMaxAttempts = ReadWholeNumberSetting(env.GEMINI_MAX_ATTEMPTS, 6, 'GEMINI_MAX_ATTEMPTS', 1, 12);
-  const geminiRetryBaseMs = ReadWholeNumberSetting(env.GEMINI_RETRY_BASE_MS, 15000, 'GEMINI_RETRY_BASE_MS', 1000, 600000);
-  const geminiRetryMaxMs = ReadWholeNumberSetting(env.GEMINI_RETRY_MAX_MS, 900000, 'GEMINI_RETRY_MAX_MS', 1000, 86400000);
+  const geminiMaxModelAttempts = ReadWholeNumberSetting(env.GEMINI_MAX_MODEL_ATTEMPTS, 3, 'GEMINI_MAX_MODEL_ATTEMPTS', 1, 8);
+  // Waiting retries are durable and do not occupy a worker, so keep a bounded retry schedule rather than long sleeps.
+  const geminiMaxAttempts = ReadWholeNumberSetting(env.GEMINI_MAX_ATTEMPTS, 4, 'GEMINI_MAX_ATTEMPTS', 1, 12);
+  const geminiRetryBaseMs = ReadWholeNumberSetting(env.GEMINI_RETRY_BASE_MS, 5000, 'GEMINI_RETRY_BASE_MS', 1000, 600000);
+  const geminiRetryMaxMs = ReadWholeNumberSetting(env.GEMINI_RETRY_MAX_MS, 300000, 'GEMINI_RETRY_MAX_MS', 1000, 86400000);
   if (geminiRetryMaxMs < geminiRetryBaseMs) throw new Error('GEMINI_RETRY_MAX_MS must not be smaller than GEMINI_RETRY_BASE_MS.');
-  const aiTaskTimeoutMs = ReadWholeNumberSetting(env.AI_TASK_TIMEOUT_MS, 180000, 'AI_TASK_TIMEOUT_MS', 10000, 900000);
+  const aiTaskTimeoutMs = ReadWholeNumberSetting(env.AI_TASK_TIMEOUT_MS, 120000, 'AI_TASK_TIMEOUT_MS', 10000, 900000);
+  const aiWorkerConcurrency = ReadWholeNumberSetting(env.AI_WORKER_CONCURRENCY, 2, 'AI_WORKER_CONCURRENCY', 1, 4);
   // CV reading limits. A PDF over MAX_CV_PAGES, or one that takes longer than the time budget, goes to a person.
   const maxCvPages = ReadWholeNumberSetting(env.MAX_CV_PAGES, 30, 'MAX_CV_PAGES', 1, 300);
   const cvOcrMinPageChars = ReadWholeNumberSetting(env.CV_OCR_MIN_PAGE_CHARS, 20, 'CV_OCR_MIN_PAGE_CHARS', 1, 500);
@@ -181,10 +182,12 @@ function LoadEnvironment(source, overrides) {
       geminiModels,
       geminiModel: geminiModels[0],
       geminiTimeoutMs,
+      geminiMaxModelAttempts,
       geminiMaxAttempts,
       geminiRetryBaseMs,
       geminiRetryMaxMs,
       aiTaskTimeoutMs,
+      aiWorkerConcurrency,
       maxCvPages,
       cvOcrMinPageChars,
       cvExtractionTimeoutMs,

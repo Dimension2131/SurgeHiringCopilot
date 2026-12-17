@@ -5,7 +5,7 @@ const { EnsureJobScheduleTable, NotDeferredCondition } = require('./JobSchedule'
 // I keep the SQL for outcome messages here. One row belongs to one decided application: what kind of outcome it is,
 // the draft the AI wrote, what HR finally sent, who sent it and when. Every value goes in as a bound parameter.
 const { RunInTransaction } = require('./Transactions');
-const { ToSqlList } = require('./SchemaHelpers');
+const { ToSqlList, AddColumnIfMissing } = require('./SchemaHelpers');
 const { ApplicationStatuses } = require('../config/ApplicationWorkflow');
 const { OutcomeKinds, OutcomeStatuses, OutcomeLimits, ClosureOutcomeLabels } = require('../config/OutcomeMessageRules');
 const { RequestStatuses } = require('../config/RequestWorkflow');
@@ -27,6 +27,7 @@ function OutcomeTableDefinition(tableName) {
     ' subject TEXT,' +
     ' body TEXT,' +
     ' sent_by INTEGER REFERENCES users(id),' +
+    ' requested_by INTEGER REFERENCES users(id),' +
     ' sent_at TEXT,' +
     " created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))," +
     " updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))" +
@@ -52,7 +53,7 @@ function UpgradeOutcomeKindRule(db) {
   });
 }
 
-const OutcomeColumnsToCopy = 'id, application_id, outcome, status, attempts, error_message, subject, body, sent_by, sent_at, created_at, updated_at';
+const OutcomeColumnsToCopy = 'id, application_id, outcome, status, attempts, error_message, subject, body, sent_by, requested_by, sent_at, created_at, updated_at';
 
 // These are the stages where a candidate is still in the process. When a vacancy fills or is withdrawn, each of them
 // ends as NOT_SELECTED with a message waiting for HR.
@@ -62,15 +63,17 @@ const StagesStillInProcess = Object.freeze([ApplicationStatuses.RECEIVED, Applic
 // operations on it. I must be created after the hiring decision store, because I read its table.
 function CreateOutcomeMessageStore(db) {
   db.exec(OutcomeTableDefinition('outcome_messages') + OutcomeQueueIndex);
+  // Keep existing SQLite databases compatible while recording who requested a generated outcome draft.
+  AddColumnIfMissing(db, 'outcome_messages', 'requested_by', 'INTEGER REFERENCES users(id)');
   UpgradeOutcomeKindRule(db);
 
   const Now = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
   EnsureJobScheduleTable(db);
   const statements = {
-    enqueue: db.prepare("INSERT INTO outcome_messages (application_id, outcome, status) VALUES (?, ?, 'QUEUED') ON CONFLICT(application_id) DO NOTHING"),
+    enqueue: db.prepare("INSERT INTO outcome_messages (application_id, outcome, status, requested_by) VALUES (?, ?, 'QUEUED', ?) ON CONFLICT(application_id) DO NOTHING"),
     recoverRunning: db.prepare("UPDATE outcome_messages SET status = 'QUEUED', updated_at = " + Now + " WHERE status = 'RUNNING'"),
     nextDraft: db.prepare(
-      'SELECT o.id AS id, o.application_id AS applicationId, o.outcome AS outcome, o.attempts AS attempts, r.job_title AS jobTitle' +
+      'SELECT o.id AS id, o.application_id AS applicationId, o.outcome AS outcome, o.requested_by AS requestedBy, o.attempts AS attempts, r.job_title AS jobTitle' +
       ' FROM outcome_messages o JOIN vacancy_applications a ON a.id = o.application_id JOIN hiring_requests r ON r.id = a.request_id' +
       " WHERE o.status = 'QUEUED' AND " + NotDeferredCondition('OUTCOME', 'o.id') + " ORDER BY o.id LIMIT 1"
     ),
@@ -78,7 +81,7 @@ function CreateOutcomeMessageStore(db) {
     saveDraft: db.prepare("UPDATE outcome_messages SET status = 'DRAFT', subject = ?, body = ?, error_message = NULL, updated_at = " + Now + " WHERE id = ? AND status = 'RUNNING'"),
     retryDraft: db.prepare("UPDATE outcome_messages SET status = 'QUEUED', error_message = ?, updated_at = " + Now + " WHERE id = ? AND status = 'RUNNING'"),
     failDraft: db.prepare("UPDATE outcome_messages SET status = 'FAILED', error_message = ?, updated_at = " + Now + " WHERE id = ? AND status = 'RUNNING'"),
-    requeueFailed: db.prepare("UPDATE outcome_messages SET status = 'QUEUED', attempts = 0, error_message = NULL, updated_at = " + Now + " WHERE id = ? AND status = 'FAILED'"),
+    requeueFailed: db.prepare("UPDATE outcome_messages SET status = 'QUEUED', attempts = 0, error_message = NULL, requested_by = ?, updated_at = " + Now + " WHERE id = ? AND status = 'FAILED'"),
     listUnsent: db.prepare(
       'SELECT o.id AS id, o.application_id AS applicationId, o.outcome AS outcome, o.status AS status, o.subject AS subject,' +
       ' o.body AS body, o.error_message AS errorMessage, r.job_title AS jobTitle, o.created_at AS createdAt' +
@@ -90,6 +93,7 @@ function CreateOutcomeMessageStore(db) {
       ' a.candidate_id AS candidateId, COALESCE(a.submitted_name, u.display_name) AS candidateName' +
       ' FROM outcome_messages o JOIN vacancy_applications a ON a.id = o.application_id LEFT JOIN users u ON u.id = a.candidate_id WHERE o.id = ?'
     ),
+    findByApplication: db.prepare('SELECT id, status FROM outcome_messages WHERE application_id = ?'),
     markSent: db.prepare("UPDATE outcome_messages SET status = 'SENT', subject = ?, body = ?, sent_by = ?, sent_at = " + Now + ", updated_at = " + Now + " WHERE id = ? AND status = 'DRAFT'"),
     insertSent: db.prepare(
       'INSERT INTO outcome_messages (application_id, outcome, status, subject, body, sent_by, sent_at)' +
@@ -163,8 +167,10 @@ function CreateOutcomeMessageStore(db) {
 
   return {
     // I queue a draft for one decided application. Asking twice changes nothing.
-    EnqueueDraft(applicationId, outcome) {
-      statements.enqueue.run(applicationId, outcome);
+    EnqueueDraft(applicationId, outcome, requestedBy = null) {
+      statements.enqueue.run(applicationId, outcome, requestedBy);
+      const queued = statements.findByApplication.get(applicationId);
+      return queued && ['QUEUED', 'RUNNING'].includes(queued.status) ? queued.id : null;
     },
 
     // I claim the oldest queued draft so two workers cannot take the same row.
@@ -191,8 +197,8 @@ function CreateOutcomeMessageStore(db) {
     },
 
     // I let HR ask again for a draft that failed.
-    RequeueFailedDraft(id) {
-      return Number(statements.requeueFailed.run(id).changes) === 1;
+    RequeueFailedDraft(id, requestedBy = null) {
+      return Number(statements.requeueFailed.run(requestedBy, id).changes) === 1;
     },
 
     // I list the outcome messages that have not been sent, oldest first. No candidate name is ever included.

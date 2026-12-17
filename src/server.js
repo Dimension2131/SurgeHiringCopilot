@@ -65,6 +65,8 @@ const { CreateInterviewSummaryService } = require('./interviews/InterviewSummary
 const { CreateMessageService } = require('./messages/MessageService');
 const { CreateCalendarInviteService } = require('./interviews/CalendarInviteService');
 const { CreateMessageRouter } = require('./http/MessageRoutes');
+const { CreateProgressService } = require('./progress/ProgressService');
+const { CreateProgressRouter } = require('./http/ProgressRoutes');
 const { CanOpenInterviewsPage } = require('./config/InterviewPermissions');
 const { CreateSqliteSessionStore } = require('./http/SqliteSessionStore');
 const { CreateHolidayService, FormatCompanyDate } = require('./holidays/HolidayService');
@@ -270,6 +272,11 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
     app.use('/api/interview-summaries', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '4kb', strict: true }), CreateInterviewSummaryRouter({ summaryService: options.summaryService }));
   }
 
+  // I mount read-only AI progress only when a progress engine is passed in.
+  if (options && options.operationProgressService) {
+    app.use('/api/progress', AccessGuards.DisableCaching, CreateProgressRouter({ progressService: options.operationProgressService }));
+  }
+
   if (options && options.holidayService) {
     app.use('/api/holidays', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '4kb', strict: true }), CreateHolidayRouter({ holidayService: options.holidayService, config }));
   }
@@ -389,11 +396,19 @@ async function StartApplication() {
 
   // The client persists model cooldowns and health in SQLite, and logs counts only (never prompts or CV text).
   const geminiClient = CreateGeminiClient(config, undefined, { modelHealthStore: database.modelHealth, logger: Logger });
-  // The summary service wakes the queue after a draft is queued, and the queue calls the service while drafting, so the
-  // wake hook looks the queue up only when it runs. I build the progress service first because the summary service needs it.
+  // These services are both created before their callers and injected into workflows that enqueue durable AI jobs.
   const progressService = CreatePhaseProgressService({ progressStore: database.phaseCompletions, scoreStore: database.interviewScores, vacancyStore: database.vacancies, logger: Logger, interviewFeedbackEnabled: config.interviewFeedbackEnabled });
+  // Recovery runs before the worker starts, so no operation is shown as running after a restart.
+  const operationProgressService = CreateProgressService({ progressStore: database.progress, logger: Logger, queueStateResolver: database.GetProgressBackingState });
+  const interrupted = operationProgressService.RecoverInterrupted();
+  if (interrupted) Logger.LogWarn(interrupted + ' interrupted AI operation(s) were returned to the queue.');
+  const reconciled = operationProgressService.ReconcileQueueState(database.GetProgressBackingState);
+  if (reconciled.checked) Logger.LogInfo('Progress startup reconciliation checked ' + reconciled.checked + ' operation(s): ' +
+    reconciled.queued + ' queued, ' + reconciled.waitingForRetry + ' waiting for retry, ' + reconciled.completed +
+    ' completed, ' + reconciled.manualReview + ' manual review, ' + reconciled.failed + ' failed, ' + reconciled.unavailable + ' unavailable.');
+  operationProgressService.StartHeartbeat();
   const summaryService = config.interviewFeedbackEnabled
-    ? CreateInterviewSummaryService({ summaryStore: database.interviewSummaries, progressService, scoreStore: database.interviewScores, vacancyStore: database.vacancies, onDraftQueued: () => skillQueue.Wake() })
+    ? CreateInterviewSummaryService({ summaryStore: database.interviewSummaries, progressService, scoreStore: database.interviewScores, vacancyStore: database.vacancies, onDraftQueued: () => skillQueue.Wake(), operationProgressService, logger: Logger })
     : null;
   // When interview feedback is disabled, the summary queue is not claimed. Existing drafts remain stored and can be
   // processed later by turning the feature flag back on.
@@ -407,7 +422,7 @@ async function StartApplication() {
       (status.missingLanguages.length ? ', missing language data: ' + status.missingLanguages.join(', ') : '') + '.');
   }).catch(() => { });
   const skillQueue = CreateSkillJobQueue({ aiStore: database.ai, requestStore: database.hiringRequests, vacancyStore: database.vacancies, applicationStore: database.applications, outcomeStore: database.outcomeMessages, questionPackStore: database.questionPacks, summaryStore: config.interviewFeedbackEnabled ? database.interviewSummaries : null, summaryService, geminiClient, logger: Logger,
-    jobSchedule: database.jobSchedule, cvExtractionStore: database.cvExtractions, cvProcessor, retryPolicy: { maxAttempts: config.geminiMaxAttempts, baseMs: config.geminiRetryBaseMs, maxMs: config.geminiRetryMaxMs } });
+    jobSchedule: database.jobSchedule, cvExtractionStore: database.cvExtractions, cvProcessor, operationProgressService, retryPolicy: { maxAttempts: config.geminiMaxAttempts, baseMs: config.geminiRetryBaseMs, maxMs: config.geminiRetryMaxMs, concurrency: config.aiWorkerConcurrency } });
   skillQueue.Start();
   const requestService = CreateHiringRequestService({
     requestStore: database.hiringRequests,
@@ -421,8 +436,8 @@ async function StartApplication() {
     // The closing service is built further down; this runs only when a requisition is withdrawn, long after start-up.
     onWithdrawn: (requestId) => vacancyClosure.HandleWithdrawnVacancy(requestId),
   });
-  const vacancyService = CreateVacancyService({ requestStore: database.hiringRequests, vacancyStore: database.vacancies, aiStore: database.ai, templateStore: database.interviewTemplates, queue: skillQueue, logger: Logger });
-  const applicationService = CreateApplicationService({ applicationStore: database.applications, vacancyStore: database.vacancies, applicationQueue: skillQueue, logger: Logger, decisionStore: database.hiringDecisions, outcomeStore: database.outcomeMessages });
+  const vacancyService = CreateVacancyService({ requestStore: database.hiringRequests, vacancyStore: database.vacancies, aiStore: database.ai, templateStore: database.interviewTemplates, queue: skillQueue, logger: Logger, operationProgressService });
+  const applicationService = CreateApplicationService({ applicationStore: database.applications, vacancyStore: database.vacancies, applicationQueue: skillQueue, logger: Logger, decisionStore: database.hiringDecisions, outcomeStore: database.outcomeMessages, operationProgressService });
   const uploadCv = CreateApplicationUpload(config);
   const profilePhotoUpload = CreateProfilePhotoUpload(config);
   const profileService = CreateProfileService({ profileStore: database.staffProfiles, leaveStore: database.leave, photoDirectory: profilePhotoUpload.photoDirectory, logger: Logger });
@@ -456,17 +471,19 @@ async function StartApplication() {
     : null;
   const decisionService = config.interviewFeedbackEnabled
     ? CreateHiringDecisionService({ decisionStore: database.hiringDecisions, progressService, scoreStore: database.interviewScores, vacancyStore: database.vacancies, logger: Logger,
-      outcomeStore: database.outcomeMessages, onOutcomeQueued: skillQueue.Wake })
+      outcomeStore: database.outcomeMessages, onOutcomeQueued: skillQueue.Wake, operationProgressService })
     : null;
   const vacancyClosure = CreateVacancyClosureService({ decisionStore: database.hiringDecisions, requestStore: database.hiringRequests, bookingStore: database.interviewBookings, outcomeStore: database.outcomeMessages, logger: Logger, onOutcomeQueued: skillQueue.Wake, rejectionSender, calendarService });
-  const outcomeService = CreateOutcomeMessageService({ outcomeStore: database.outcomeMessages, messageService, logger: Logger, onOutcomeQueued: skillQueue.Wake, vacancyClosure });
-  const packService = CreateQuestionPackService({ questionStore: database.questionPacks, logger: Logger, onDraftQueued: skillQueue.Wake });
+  const outcomeService = CreateOutcomeMessageService({ outcomeStore: database.outcomeMessages, messageService, logger: Logger, onOutcomeQueued: skillQueue.Wake, vacancyClosure, operationProgressService });
+  const packService = CreateQuestionPackService({ questionStore: database.questionPacks, logger: Logger, onDraftQueued: skillQueue.Wake, operationProgressService });
   const templateService = CreateInterviewTemplateService(database.interviewTemplates);
   const jobRoleService = CreateJobRoleService(database.jobRoles, Logger);
-  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService, vacancyService, applicationService, uploadCv, { sessionStore, screeningService, manualReviewService, rejectionService, managerCoverService, holidayService, availabilityService, bookingService, messageService, scoreService, progressService, decisionService, outcomeService, packService, summaryService, profileService, receivePhoto: profilePhotoUpload.receivePhoto, candidateAccountService });
+  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService, vacancyService, applicationService, uploadCv, { sessionStore, screeningService, manualReviewService, rejectionService, managerCoverService, holidayService, availabilityService, bookingService, messageService, scoreService, progressService, decisionService, outcomeService, packService, summaryService, profileService, receivePhoto: profilePhotoUpload.receivePhoto, candidateAccountService, operationProgressService });
   const server = app.listen(config.port, config.host);
   server.on('listening', () => {
     Logger.LogInfo('Surge Hiring Copilot is running at http://localhost:' + config.port);
+    Logger.LogInfo('AI mode: ' + config.aiMode.toUpperCase() + (config.aiMode === 'mock' ? ' (synthetic responses; Gemini is not contacted).' : ' (live Gemini requests enabled).'));
+    Logger.LogInfo('AI worker concurrency: ' + config.aiWorkerConcurrency + '; maximum model attempts per task: ' + config.geminiMaxModelAttempts + '.');
     Logger.LogInfo('Database file: ' + config.databasePath);
     if (config.demoMode) {
       Logger.LogWarn('DEMO MODE is on: the demo accounts share one password. Use made-up data only.');
@@ -499,6 +516,7 @@ async function StartApplication() {
     }, 10000);
     forceExit.unref();
     clearInterval(retentionTimer);
+    operationProgressService.Stop();
     sessionStore.Close();
     const serverClosed = new Promise((resolve) => server.close(resolve));
     server.closeIdleConnections();

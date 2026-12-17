@@ -9,6 +9,7 @@
   <script src="/js/Common.js" defer></script>
   <script src="/js/SelectMenu.js" defer></script>
   <script src="/js/SideMenu.js" defer></script>
+  <script src="/js/ProgressUI.js" defer></script>
   <script src="/js/Outcomes.js" defer></script>
 </head>
 <body class="app-page">
@@ -22,6 +23,7 @@
   <main class="workspace wide" aria-labelledby="outcomes-title">
     <div class="page-heading"><h1 id="outcomes-title">Outcome messages</h1></div>
     <p class="lead">The candidate is told nothing until you send. Read the draft, edit it if you want, then send it. The candidate's name is added automatically where the name marker appears.</p>
+    <section id="ai-progress" data-ai-progress data-progress-types="OUTCOME_DRAFT" aria-label="AI progress" hidden></section>
     <p id="outcomes-status" class="hint" role="status">Loading…</p>
     <div id="outcomes-bulk" hidden>
       <label class="check"><input type="checkbox" id="outcomes-all"> Select all drafts</label>

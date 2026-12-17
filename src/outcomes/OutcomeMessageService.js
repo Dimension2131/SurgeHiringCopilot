@@ -26,7 +26,7 @@ function FillCandidateName(text, candidateName) {
 // I stand in for the closing step where a caller does not use it, so the older callers keep working.
 const NoVacancyClosure = Object.freeze({ CloseVacancyIfFilled() {} });
 
-function CreateOutcomeMessageService({ outcomeStore, messageService, logger, onOutcomeQueued = () => {}, vacancyClosure = NoVacancyClosure }) {
+function CreateOutcomeMessageService({ outcomeStore, messageService, logger, onOutcomeQueued = () => {}, vacancyClosure = NoVacancyClosure, operationProgressService = null }) {
   // I check the text HR wants to send and say which field is wrong.
   function FindMessageProblems(body) {
     const fields = {};
@@ -93,7 +93,10 @@ function CreateOutcomeMessageService({ outcomeStore, messageService, logger, onO
   function RetryOutcomeDraft(user, messageId) {
     if (!CanViewScreening(user.role)) return Refuse(403, OutcomeMessages.NO_ACCESS);
     if (!IsPositiveInteger(messageId) || !outcomeStore.FindForSend(messageId)) return Refuse(404, OutcomeMessages.NOT_FOUND);
-    if (!outcomeStore.RequeueFailedDraft(messageId)) return Refuse(409, OutcomeMessages.NOT_FAILED);
+    if (!outcomeStore.RequeueFailedDraft(messageId, user.id)) return Refuse(409, OutcomeMessages.NOT_FAILED);
+    try {
+      if (operationProgressService) operationProgressService.Create({ operationType: 'OUTCOME_DRAFT', subjectType: 'OUTCOME_JOB', subjectId: messageId, ownerId: user.id });
+    } catch (error) { logger.LogWarn('Outcome-draft progress could not be created: ' + error.name); }
     onOutcomeQueued();
     return { ok: true, status: 200 };
   }

@@ -9,7 +9,7 @@ const { ClosureOutcomeLabels } = require('../config/OutcomeMessageRules');
 const { PdfMimeType, DocxMimeType, MinimumUsableCvCharacters } = require('./CvDocumentProcessor');
 
 // I keep application submission separate from vacancy publishing so a candidate can only apply to an open vacancy.
-function CreateApplicationService({ applicationStore, vacancyStore, applicationQueue, logger, decisionStore, outcomeStore }) {
+function CreateApplicationService({ applicationStore, vacancyStore, applicationQueue, logger, decisionStore, outcomeStore, operationProgressService }) {
   // I use one response shape for expected validation and permission failures.
   function Refuse(status, error) {
     return { ok: false, status, error };
@@ -130,6 +130,18 @@ function CreateApplicationService({ applicationStore, vacancyStore, applicationQ
       }
 
       return Refuse(500, 'Your application could not be saved. Please try again.');
+    }
+
+    // The upload has passed the existing file, vacancy, size and duplicate checks and is safely stored. I record
+    // that completed synchronous stage, then hand the same operation to the extraction worker without claiming it
+    // is still running while the durable queue is waiting.
+    if (operationProgressService) {
+      try {
+        const operationId = operationProgressService.Create({ operationType: 'CV_ASSESSMENT', subjectType: 'APPLICATION', subjectId: saved.id, ownerId: user.id });
+        if (operationProgressService.Start(operationId, { stageKey: 'UPLOAD' })) operationProgressService.HandOff(operationId);
+      } catch (error) {
+        if (logger && typeof logger.LogWarn === 'function') logger.LogWarn('CV progress could not be initialized: ' + error.name);
+      }
     }
 
     if (applicationQueue) applicationQueue.Wake();

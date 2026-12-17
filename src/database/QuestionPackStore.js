@@ -64,7 +64,7 @@ function CreateQuestionPackStore(db) {
     ),
     recoverRunning: db.prepare("UPDATE question_packs SET status = 'QUEUED', updated_at = " + Now + " WHERE status = 'RUNNING'"),
     nextDraft: db.prepare(
-      'SELECT q.id AS id, q.application_id AS applicationId, q.attempts AS attempts, q.gaps_json AS gapsJson, r.job_title AS jobTitle, r.seniority AS seniority' +
+      'SELECT q.id AS id, q.application_id AS applicationId, q.requested_by AS requestedBy, q.attempts AS attempts, q.gaps_json AS gapsJson, r.job_title AS jobTitle, r.seniority AS seniority' +
       ' FROM question_packs q JOIN vacancy_applications a ON a.id = q.application_id JOIN hiring_requests r ON r.id = a.request_id' +
       " WHERE q.status = 'QUEUED' AND " + NotDeferredCondition('QUESTION_PACK', 'q.id') + " ORDER BY q.id LIMIT 1"
     ),
@@ -133,7 +133,7 @@ function CreateQuestionPackStore(db) {
       const job = statements.nextDraft.get();
       if (!job) return undefined;
       if (Number(statements.claimDraft.run(job.id).changes) === 0) return undefined;
-      return { id: job.id, applicationId: job.applicationId, attempts: job.attempts + 1, gaps: ParseList(job.gapsJson), jobTitle: job.jobTitle, seniority: job.seniority };
+      return { id: job.id, applicationId: job.applicationId, requestedBy: job.requestedBy, attempts: job.attempts + 1, gaps: ParseList(job.gapsJson), jobTitle: job.jobTitle, seniority: job.seniority };
     },
 
     // I save the written questions. They only land if the row is still being worked on, so a deleted pack stays deleted.

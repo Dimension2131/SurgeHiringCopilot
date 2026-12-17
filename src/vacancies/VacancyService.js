@@ -21,29 +21,61 @@ function ListTemplateCriteria(phases) {
 
 // I build the rows for the fixed criteria the template needs. A name that is already taken is skipped, because
 // names are unique in a rubric and I never change a row that exists.
-function BuildCriterionRows(phases, takenNames) {
+function BuildCriterionRows(phases, takenNames, onStage = null) {
   const lowerTakenNames = new Set(takenNames.map((name) => name.toLowerCase()));
-  return ListTemplateCriteria(phases).filter((criterion) => !lowerTakenNames.has(criterion.name.toLowerCase())).map((criterion) => ({
+  const criteria = ListTemplateCriteria(phases).filter((criterion) => !lowerTakenNames.has(criterion.name.toLowerCase()));
+  if (onStage) onStage('WEIGHT_ASSIGNMENT');
+  return criteria.map((criterion) => ({
     name: criterion.name, category: 'NICE_TO_HAVE', weight: FixedCriterionWeight, assessmentScope: RubricScopes.INTERVIEW,
     criteriaSet: criterion.criteriaSet, scoreDescriptions: CriterionDescriptions[criterion.name].slice(),
   }));
 }
 
 // I build the initial rubric from the approved skills and the criteria the requisition's template phases score.
-function BuildInitialRubric(skills, seniority, phases) {
+function BuildInitialRubric(skills, seniority, phases, onStage = null) {
   const skillRows = skills.map((skill) => ({ name: skill.name, category: skill.category, weight: skill.weight, assessmentScope: RubricScopes.CV, criteriaSet: CriteriaSetCodes.SKILLS, scoreDescriptions: CreateSkillDescriptions(skill.name, seniority) }));
-  return [...skillRows, ...BuildCriterionRows(phases, skillRows.map((row) => row.name))];
+  if (onStage) onStage('CRITERION_GENERATION');
+  return [...skillRows, ...BuildCriterionRows(phases, skillRows.map((row) => row.name), onStage)];
 }
 
 // I hold the rules for drafting, editing and publishing vacancies separately from HTTP routing.
-function CreateVacancyService({ requestStore, vacancyStore, aiStore, templateStore, queue, logger }) {
+function CreateVacancyService({ requestStore, vacancyStore, aiStore, templateStore, queue, logger, operationProgressService }) {
   function Refuse(status, error) { return { ok: false, status, error }; }
   function RequireHR(user) { return Boolean(user && CanReviewRequests(user.role)); }
   function FindRequest(id) { return requestStore.FindById(id); }
 
   // I build the first rubric for one requisition from its skills, level and interview template.
-  function BuildRubricForRequest(request) {
-    return BuildInitialRubric(aiStore.ListSkills(request.id), request.seniority, templateStore.ListPhases(request.templateId));
+  function BuildRubricForRequest(request, onStage = null) {
+    const skills = aiStore.ListSkills(request.id);
+    const phases = templateStore.ListPhases(request.templateId);
+    return BuildInitialRubric(skills, request.seniority, phases, onStage);
+  }
+  function BeginRubricProgress(user, requestId, stageKey = 'REQUIREMENT_ANALYSIS') {
+    if (!operationProgressService) return null;
+    try {
+      const id = operationProgressService.Create({ operationType: 'RUBRIC', subjectType: 'HIRING_REQUEST', subjectId: requestId, ownerId: user && user.id });
+      return { id, started: operationProgressService.Start(id, { stageKey }) };
+    } catch (error) {
+      if (logger && typeof logger.LogWarn === 'function') logger.LogWarn('Rubric progress could not be initialized: ' + error.name);
+      return null;
+    }
+  }
+  function UpdateRubricProgress(progress, method, ...args) {
+    if (!progress || !progress.started || !operationProgressService || typeof operationProgressService[method] !== 'function') return false;
+    try { return operationProgressService[method](progress.id, ...args); }
+    catch (error) {
+      if (logger && typeof logger.LogWarn === 'function') logger.LogWarn('Rubric progress update could not be recorded: ' + error.name);
+      return false;
+    }
+  }
+  function EnterRubricStage(progress, stageKey) { UpdateRubricProgress(progress, 'EnterStage', stageKey); }
+  function FinishRubricBuild(progress) { UpdateRubricProgress(progress, 'Complete'); }
+  function FailRubricBuild(progress) { UpdateRubricProgress(progress, 'Fail', 'INVALID_RUBRIC'); }
+  function HandOffRubricDrafts(progress, requestId) {
+    if (!progress || !progress.started) return;
+    const pending = vacancyStore.ListRubric(requestId).some((row) => row.draftStatus === DraftStatuses.QUEUED || row.draftStatus === DraftStatuses.RUNNING);
+    if (pending) UpdateRubricProgress(progress, 'HandOff');
+    else FinishRubricBuild(progress);
   }
   // I work out which template criteria a stored rubric does not hold.
   function FindMissingRows(request, rubric) {
@@ -63,7 +95,24 @@ function CreateVacancyService({ requestStore, vacancyStore, aiStore, templateSto
     const request = FindRequest(id);
     if (!request) return Refuse(404, "That job requisition doesn't exist.");
     let rubric = vacancyStore.ListRubric(id);
-    if (!rubric.length && request.status === RequestStatuses.REQUIREMENTS_REVIEW) { rubric = BuildRubricForRequest(request); if (rubric.length) { vacancyStore.SaveRubric(id, rubric); vacancyStore.QueueStaticRubricDrafts(id); queue.Wake(); } }
+    if (!rubric.length && request.status === RequestStatuses.REQUIREMENTS_REVIEW) {
+      const progress = BeginRubricProgress(user, id);
+      try {
+        rubric = BuildRubricForRequest(request, (stageKey) => EnterRubricStage(progress, stageKey));
+        EnterRubricStage(progress, 'VALIDATION');
+        if (rubric.some((row) => !row.name || !Number.isInteger(row.weight) || row.weight < 1 || row.weight > 5)) throw new Error('The initial rubric contains an invalid criterion.');
+        if (rubric.length) {
+          EnterRubricStage(progress, 'SAVING');
+          vacancyStore.SaveRubric(id, rubric);
+          vacancyStore.QueueStaticRubricDrafts(id);
+          HandOffRubricDrafts(progress, id);
+          queue.Wake();
+        } else FinishRubricBuild(progress);
+      } catch (error) {
+        FailRubricBuild(progress);
+        throw error;
+      }
+    }
     rubric = vacancyStore.ListRubric(id);
     return { ok: true, advert: vacancyStore.GetAdvert(id), rubric, hasMissingCriteria: HasMissingCriteria(request, rubric), aiJob: vacancyStore.LatestAdvertJob(id) };
   }
@@ -130,12 +179,23 @@ function CreateVacancyService({ requestStore, vacancyStore, aiStore, templateSto
     if (request.status !== RequestStatuses.REQUIREMENTS_REVIEW) return Refuse(409, 'Criteria can only be added during requirements review.');
     const existingRubric = vacancyStore.ListRubric(id);
     if (!existingRubric.length) return Refuse(409, 'This requisition has no rubric yet.');
-    const missingRows = FindMissingRows(request, existingRubric);
-    vacancyStore.AppendRubricRows(id, missingRows);
-    const addedNames = new Set(missingRows.map((row) => row.name));
-    vacancyStore.ListRubric(id).filter((row) => addedNames.has(row.name)).forEach((row) => vacancyStore.QueueRubricRowDraft(id, row.id));
-    queue.Wake();
-    return { ok: true, addedRows: vacancyStore.ListRubric(id).filter((row) => addedNames.has(row.name)) };
+    const progress = BeginRubricProgress(user, id);
+    try {
+      EnterRubricStage(progress, 'CRITERION_GENERATION');
+      const missingRows = BuildCriterionRows(templateStore.ListPhases(request.templateId), existingRubric.map((row) => row.name), (stageKey) => EnterRubricStage(progress, stageKey));
+      EnterRubricStage(progress, 'VALIDATION');
+      if (missingRows.some((row) => !row.name || !Number.isInteger(row.weight) || row.weight < 1 || row.weight > 5)) throw new Error('The additional rubric criteria are invalid.');
+      EnterRubricStage(progress, 'SAVING');
+      vacancyStore.AppendRubricRows(id, missingRows);
+      const addedNames = new Set(missingRows.map((row) => row.name));
+      vacancyStore.ListRubric(id).filter((row) => addedNames.has(row.name)).forEach((row) => vacancyStore.QueueRubricRowDraft(id, row.id));
+      HandOffRubricDrafts(progress, id);
+      queue.Wake();
+      return { ok: true, addedRows: vacancyStore.ListRubric(id).filter((row) => addedNames.has(row.name)) };
+    } catch (error) {
+      FailRubricBuild(progress);
+      throw error;
+    }
   }
   // I queue a fresh AI draft for one row. Text HR may have changed is only replaced when HR confirms.
   function RedraftRubricRow(user, id, rowId, body) {
@@ -147,7 +207,9 @@ function CreateVacancyService({ requestStore, vacancyStore, aiStore, templateSto
     if (!row) return Refuse(404, 'That rubric row no longer exists. Please reload.');
     if ([DraftStatuses.QUEUED, DraftStatuses.RUNNING].includes(row.draftStatus)) return Refuse(409, 'A draft for this row is already waiting.');
     if (ProtectedOrigins.includes(row.descriptionOrigin) && !(body && body.confirmOverwrite === true)) return Refuse(409, 'Confirm that the edited descriptions should be replaced.');
+    const progress = BeginRubricProgress(user, id, 'AI_DESCRIPTIONS');
     vacancyStore.QueueRubricRowDraft(id, rowId);
+    if (progress && progress.started) UpdateRubricProgress(progress, 'HandOff');
     queue.Wake();
     return { ok: true };
   }
@@ -160,7 +222,21 @@ function CreateVacancyService({ requestStore, vacancyStore, aiStore, templateSto
     const advert = vacancyStore.GetAdvert(id);
     if (!advert || advert.advertText.trim().length < 100) return Refuse(409, 'Save a complete advert before publishing.');
     let rubric = vacancyStore.ListRubric(id);
-    if (!rubric.length) { rubric = BuildRubricForRequest(request); if (!rubric.length) return Refuse(409, 'Add must-have skills or rubric criteria before publishing.'); vacancyStore.SaveRubric(id, rubric); }
+    if (!rubric.length) {
+      const progress = BeginRubricProgress(user, id);
+      try {
+        rubric = BuildRubricForRequest(request, (stageKey) => EnterRubricStage(progress, stageKey));
+        if (!rubric.length) { FinishRubricBuild(progress); return Refuse(409, 'Add must-have skills or rubric criteria before publishing.'); }
+        EnterRubricStage(progress, 'VALIDATION');
+        if (rubric.some((row) => !row.name || !Number.isInteger(row.weight) || row.weight < 1 || row.weight > 5)) throw new Error('The initial rubric contains an invalid criterion.');
+        EnterRubricStage(progress, 'SAVING');
+        vacancyStore.SaveRubric(id, rubric);
+        FinishRubricBuild(progress);
+      } catch (error) {
+        FailRubricBuild(progress);
+        throw error;
+      }
+    }
     const changed = vacancyStore.PublishVacancy(id, user.id);
     if (!changed.ok) return Refuse(409, 'Someone has just updated this job requisition. Please reload and try again.');
     logger.LogInfo('HR published vacancy for requisition ' + id + '.');

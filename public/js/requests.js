@@ -168,6 +168,9 @@
   // I bring a panel on the detail page into view and give it keyboard focus, so that after a step such as "Proceed"
   // the person lands on the work that is now waiting instead of at the top of the page. Nothing happens if the
   // panel is hidden for this person or this status.
+  // I ask the shared progress panel to reconcile immediately after a workflow action queues background work.
+  function RefreshAiProgress() { if (window.SurgeProgressUI) window.SurgeProgressUI.RefreshAll(); }
+
   function ScrollToPanel(panelId) {
     const panel = document.getElementById(panelId);
     if (!panel || panel.hidden) return;
@@ -710,7 +713,7 @@
     const requestId = openRequest.request.id;
     const queued = await RunPanelAction(document.getElementById('regenerate-skills'), document.getElementById('skills-error'), document.getElementById('skills-status'),
       () => Surge.PostJson('/api/requests/' + requestId + '/regenerate-skills', {}), 'Skill generation queued.', 'Could not regenerate the skills.');
-    if (queued) await RefreshSkillsPanel(requestId);
+    if (queued) { RefreshAiProgress(); await RefreshSkillsPanel(requestId); }
   }
 
   // I retry an initial generation that failed after its automatic provider retries.
@@ -718,7 +721,7 @@
     const requestId = openRequest.request.id;
     const queued = await RunPanelAction(document.getElementById('retry-skills'), document.getElementById('skills-error'), document.getElementById('skills-status'),
       () => Surge.PostJson('/api/requests/' + requestId + '/retry-skills', {}), 'Skill generation queued again.', 'Could not retry generation.');
-    if (queued) await RefreshSkillsPanel(requestId);
+    if (queued) { RefreshAiProgress(); await RefreshSkillsPanel(requestId); }
   }
 
   // I copy a saved rubric row into the editor's own list. "isDescriptionEdited" records that HR typed in its
@@ -1145,6 +1148,7 @@
     const queued = await RunPanelAction(button, document.getElementById('vacancy-error'), document.getElementById('advert-status'),
       () => Surge.PostJson('/api/vacancies/manage/' + request.id + '/draft', {}), 'Advert generation queued. Gemini text will appear below as it arrives.', 'Could not queue advert generation.');
     if (queued) {
+      RefreshAiProgress();
       // I let the next generation replace an intentionally cleared or discarded draft.
       advertDraftDirty = false;
       document.getElementById('advert-text').value = '';
@@ -1210,6 +1214,7 @@
         return result;
       }, 'Missing criteria added.', 'Could not add the missing criteria.');
     if (added && openRequest && openRequest.request.id === requestId) {
+      RefreshAiProgress();
       rubricDraft = rubricDraft.concat(addedRows.map(CopyRubricRow));
       button.hidden = true;
       RenderRubricEditor(false);
@@ -1381,6 +1386,7 @@
       comment: document.getElementById(noteId).value,
     });
     if (result.status === 200) {
+      if (action === 'proceed') RefreshAiProgress();
       Surge.ShowSuccessNotice(NoteActionNotices[action] || 'Done.');
       await ShowDetail(openRequest.request.id);
       // Proceeding opens requirements analysis, whose skills panel sits far below the top of the page.

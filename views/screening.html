@@ -11,6 +11,7 @@
   <script src="/js/SideMenu.js" defer></script>
   <script src="/js/QuestionPacks.js" defer></script>
   <script src="/js/ManualReview.js" defer></script>
+  <script src="/js/ProgressUI.js" defer></script>
   <script src="/js/Screening.js" defer></script>
 </head>
 <body class="app-page screening-page">
@@ -24,6 +25,7 @@
   <main class="workspace wide" aria-labelledby="screening-title">
     <div class="page-heading"><h1 id="screening-title">Screening</h1></div>
     <p class="lead">Applications are ranked from their CV evidence. Names stay hidden until a candidate is shortlisted. After that you can view their contact details by giving a reason, and every view is recorded.</p>
+    <section id="ai-progress" data-ai-progress data-progress-types="CV_ASSESSMENT,QUESTION_PACK" aria-label="AI progress" hidden></section>
     <div class="screening-queue-tools" aria-label="AI assessment queue controls">
       <button type="button" id="screening-retry-failed" class="primary inline" disabled>Checking assessment queue…</button>
       <p id="screening-queue-status" class="hint" role="status" aria-live="polite">Checking assessment queue…</p>

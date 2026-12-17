@@ -994,3 +994,49 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .manual-viewer { max-height: 75vh; overflow: auto; }
 .manual-viewer img { display: block; max-width: 100%; margin-bottom: 0.75rem; border: 1px solid var(--line); }
 .manual-viewer pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---------- Shared persistent AI progress ---------- */
+.ai-progress-panel {
+  margin: 0.9rem 0 1.25rem;
+  padding: 1rem;
+  background: var(--wash);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.ai-progress-panel-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+.ai-progress-panel-heading h2 { margin: 0; font-size: 1.1rem; }
+.ai-progress-caption { color: var(--muted); font-size: var(--text-xs); }
+.ai-progress-list { display: grid; gap: 0.65rem; }
+.ai-progress-item { min-width: 0; padding: 0.8rem 0.9rem; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); }
+.ai-progress-item-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
+.ai-progress-item-title { min-width: 0; }
+.ai-progress-item-title h3 { margin: 0; font-family: var(--font); font-size: 0.95rem; font-weight: 700; overflow-wrap: anywhere; }
+.ai-progress-subject { margin-top: 0.1rem; color: var(--muted); font-size: var(--text-xs); }
+.ai-progress-status { flex: none; display: inline-flex; align-items: center; min-height: 1.5rem; padding: 0.1rem 0.5rem; border: 1px solid var(--line); border-radius: 999px; background: var(--wash); color: var(--ink); font-size: var(--text-xs); font-weight: 700; }
+.ai-progress-status-running { background: #edf5fc; border-color: #c6dced; color: #174a79; }
+.ai-progress-status-waiting_retry { background: #fbf1dc; border-color: #efdcae; color: #7a4f06; }
+.ai-progress-status-completed { background: #e5f2ea; border-color: #c4e0cf; color: #1d6139; }
+.ai-progress-status-manual_review { background: #fbf1dc; border-color: #efdcae; color: #7a4f06; }
+.ai-progress-status-failed { background: var(--error-wash); border-color: #f0c9cd; color: var(--error); }
+.ai-progress-stage { margin-top: 0.5rem; font-size: var(--text-sm); font-weight: 600; }
+.ai-progress-meter { display: flex; align-items: center; gap: 0.65rem; margin-top: 0.55rem; }
+.ai-progress-track { flex: 1 1 auto; min-width: 3rem; height: 0.48rem; overflow: hidden; background: var(--line-soft); border-radius: 999px; }
+.ai-progress-percent { flex: none; min-width: 6.5rem; color: var(--muted); font-size: var(--text-xs); text-align: right; }
+.ai-progress-bar { height: 100%; min-width: 0; background: var(--red); border-radius: inherit; transition: width 180ms ease-out; }
+.ai-progress-bar.is-indeterminate { width: 38%; animation: surge-ai-progress 1.35s ease-in-out infinite; }
+.ai-progress-details { display: flex; flex-wrap: wrap; gap: 0.2rem 0.85rem; margin-top: 0.45rem; color: var(--muted); font-size: var(--text-xs); }
+.ai-progress-note { margin-top: 0.45rem; color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.ai-progress-note-success { color: #1d6139; }
+.ai-progress-note-warning { color: #7a4f06; }
+.ai-progress-note-error { color: var(--error); font-weight: 600; }
+@keyframes surge-ai-progress { from { transform: translateX(-110%); } to { transform: translateX(265%); } }
+@media (max-width: 36rem) {
+  .ai-progress-panel { padding: 0.75rem; }
+  .ai-progress-item { padding: 0.7rem; }
+  .ai-progress-item-heading { flex-direction: column; align-items: flex-start; gap: 0.35rem; }
+  .ai-progress-details { display: grid; gap: 0.15rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-progress-bar { transition: none; }
+  .ai-progress-bar.is-indeterminate { width: 45%; animation: none; }
+}

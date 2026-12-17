@@ -21,15 +21,18 @@ function CreateCvDocumentProcessor({ settings, ocr, security = null }) {
   const MinimumPageCharacters = settings.minimumPageCharacters;
   const TimeoutMs = settings.timeoutMs;
 
-  async function ProcessPdf(filePath, diagnostics, deadlineAtMs) {
+  async function ProcessPdf(filePath, diagnostics, deadlineAtMs, onStage, onUnits) {
     const { pageCount, pages } = await ExtractPdfPages(filePath, { maxPages: MaximumPages });
     diagnostics.pageCount = pageCount;
     diagnostics.pages = pages.map((page) => ({ page: page.page, method: 'TEXT', characters: CountReadable(page.text), rotation: 0 }));
 
     const needOcr = pages.filter((page) => CountReadable(page.text) < MinimumPageCharacters);
-    for (const page of needOcr) {
+    if (needOcr.length && onStage) onStage('OCR');
+    for (let index = 0; index < needOcr.length; index += 1) {
+      const page = needOcr[index];
       if (Date.now() >= deadlineAtMs) throw MakeCvExtractionError(CvFailureCategories.TIME_BUDGET, 'The time allowed for reading this CV ran out.');
       const result = await ocr.OcrPage({ filePath, pageNumber: page.page, deadlineAtMs });
+      if (onUnits) onUnits(index + 1, needOcr.length);
       const entry = diagnostics.pages[page.page - 1];
       entry.method = 'OCR';
       entry.rotation = result.rotation;
@@ -50,21 +53,25 @@ function CreateCvDocumentProcessor({ settings, ocr, security = null }) {
     return text;
   }
 
-  async function ProcessCvDocument({ filePath, mimeType }) {
+  async function ProcessCvDocument({ filePath, mimeType, onStage = null, onUnits = null }) {
     const started = Date.now();
     const diagnostics = { fileType: mimeType === DocxMimeType ? 'DOCX' : 'PDF', pageCount: null, pages: [], totalCharacters: 0, ocrPages: 0, warnings: [], durationMs: 0 };
+    const Stage = (key) => { if (typeof onStage === 'function') onStage(key); };
     try {
+      Stage('FILE_SECURITY');
       const fileFindings = security ? await security.CheckFile(filePath) : [];
       // A flagged or unscannable file is never opened by a parser.
       if (fileFindings.length) return { text: null, diagnostics, securityFindings: fileFindings };
+      Stage('EXTRACTING_TEXT');
       let text;
-      if (mimeType === PdfMimeType) text = await ProcessPdf(filePath, diagnostics, started + TimeoutMs);
+      if (mimeType === PdfMimeType) text = await ProcessPdf(filePath, diagnostics, started + TimeoutMs, Stage, onUnits);
       else if (mimeType === DocxMimeType) text = await ProcessDocx(filePath, diagnostics);
       else throw MakeCvExtractionError(CvFailureCategories.CORRUPT_FILE, 'Unsupported CV type.');
       text = String(text || '').replaceAll('\u0000', '');
       diagnostics.totalCharacters = CountReadable(text);
       const pageTexts = diagnostics.pageTexts || [];
       delete diagnostics.pageTexts; // Diagnostics must never carry CV text.
+      Stage('CONTENT_SECURITY');
       const securityFindings = security ? await security.CheckContent({
         filePath, isDocx: mimeType === DocxMimeType, text, pageTexts, warnings: diagnostics.warnings, deadlineAtMs: started + TimeoutMs,
         pagesToCheck: diagnostics.pages.filter((page) => page.method === 'TEXT').map((page) => page.page),

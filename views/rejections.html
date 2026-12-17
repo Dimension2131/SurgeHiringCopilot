@@ -10,6 +10,7 @@
   <script src="/js/SelectMenu.js" defer></script>
   <script src="/js/SideMenu.js" defer></script>
   <script src="/js/Rejections.js" defer></script>
+  <script src="/js/ProgressUI.js" defer></script>
   <script src="/js/FinalDecisions.js" defer></script>
 </head>
 <body class="app-page">
@@ -48,6 +49,7 @@
     <section id="decisions-section" class="queue-section" aria-labelledby="decisions-title" hidden>
       <div class="page-heading"><h1 id="decisions-title">Final decisions</h1></div>
       <p class="lead">Read the interview scores, then record one final decision. You can withdraw it only until HR sends the outcome to the candidate.</p>
+      <section id="ai-progress" data-ai-progress data-progress-types="OUTCOME_DRAFT" aria-label="AI progress" hidden></section>
       <p id="decisions-status" class="hint" role="status">Loading…</p>
       <div id="decisions-list"></div>
     </section>

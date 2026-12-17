@@ -7,13 +7,15 @@ const { ErrorCategories, IsModelSpecificFailure } = require('./GeminiErrorClassi
 // Quality-sensitive tasks (assessment, interview material) keep the most capable model first; short, low-risk
 // drafting tasks start with the fast model. The weakest model is always last, never preferred for assessment.
 const TaskModelPreferences = Object.freeze({
-  SKILLS: ['gemini-3.5-flash-lite'],
+  // Short, bounded generation jobs use the higher-throughput model first. This conserves the smaller
+  // daily allowances for CV assessments while keeping a stronger model available as fallback.
+  SKILLS: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'],
   ASSESSMENT: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'],
-  ADVERT: ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'],
-  OUTCOME: ['gemini-3.5-flash-lite'],
+  ADVERT: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'],
+  OUTCOME: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'],
   RUBRIC: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'],
-  QUESTION_PACK: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'],
-  SUMMARY: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'],
+  QUESTION_PACK: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'],
+  SUMMARY: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'],
 });
 
 // Minimum gap between two requests to the same model. Google no longer publishes free-tier limits in its docs
@@ -88,7 +90,10 @@ function CreateModelSelector({ models, healthStore, now, random, dailyResetDelay
     cooling.retryable = true;
     cooling.retryAfterMs = waitMs;
     if (soonest.cooldownKind) cooling.quotaKind = soonest.cooldownKind;
-    cooling.errorCategory = soonest.cooldownKind === 'daily' ? ErrorCategories.QUOTA_DAILY : ErrorCategories.QUOTA_RATE;
+    cooling.errorCategory = soonest.cooldownKind === 'daily' ? ErrorCategories.QUOTA_DAILY
+      : soonest.cooldownStatus === 429 ? ErrorCategories.QUOTA_RATE
+        : soonest.cooldownStatus === 502 || soonest.cooldownStatus === 503 || soonest.cooldownStatus === 504
+          ? ErrorCategories.PROVIDER_CAPACITY : ErrorCategories.PROVIDER_ERROR;
     throw cooling;
   }
 

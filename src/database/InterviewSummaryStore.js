@@ -41,7 +41,7 @@ function CreateInterviewSummaryStore(db) {
   const Now = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
   const columns = 'id, application_id AS applicationId, phase_position AS phasePosition, status, summary_text AS summaryText,' +
     ' suggested_branch AS suggestedBranch, reason, input_fingerprint AS inputFingerprint, attempts, error_message AS errorMessage,' +
-    ' updated_at AS updatedAt';
+    ' requested_by AS requestedBy, updated_at AS updatedAt';
   EnsureJobScheduleTable(db);
   const statements = {
     // The candidate's name is read only so that the service can remove it from interviewers' notes.
@@ -57,6 +57,7 @@ function CreateInterviewSummaryStore(db) {
     ),
     findSummary: db.prepare('SELECT ' + columns + ' FROM interview_summaries WHERE application_id = ? AND phase_position = ?'),
     listSummaries: db.prepare('SELECT ' + columns + ' FROM interview_summaries WHERE application_id = ? ORDER BY phase_position'),
+    progressQueueState: db.prepare('SELECT id, status FROM interview_summaries WHERE id = ?'),
     insert: db.prepare('INSERT INTO interview_summaries (application_id, phase_position, status, input_fingerprint, requested_by) VALUES (?, ?, ?, ?, ?)'),
     reset: db.prepare(
       'UPDATE interview_summaries SET status = ?, input_fingerprint = ?, requested_by = ?, summary_text = NULL, suggested_branch = NULL,' +
@@ -97,6 +98,12 @@ function CreateInterviewSummaryStore(db) {
     // I find the summary of one phase.
     FindSummary(applicationId, phasePosition) {
       return ConvertRowToObject(statements.findSummary.get(applicationId, phasePosition));
+    },
+
+    // Progress reconciliation needs only the queue status and identifier; it must never read summary text or advice.
+    GetProgressQueueState(id) {
+      const row = statements.progressQueueState.get(id);
+      return ConvertRowToObject(row);
     },
 
     // I list every summary of an application.

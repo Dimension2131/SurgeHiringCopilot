@@ -10,6 +10,7 @@
   <script src="/js/SelectMenu.js" defer></script>
   <script src="/js/SideMenu.js" defer></script>
   <script src="/js/QuestionPacks.js" defer></script>
+  <script src="/js/ProgressUI.js" defer></script>
   <script src="/js/Interviews.js" defer></script>
 </head>
 <body class="app-page interviews-page">
@@ -22,6 +23,7 @@
   </header>
   <main class="workspace wide" aria-labelledby="interviews-title">
     <div class="page-heading"><h1 id="interviews-title">Interviews</h1></div>
+    <section id="ai-progress" data-ai-progress data-progress-types="QUESTION_PACK,INTERVIEW_SUMMARY" aria-label="AI progress" hidden></section>
     <p id="interviews-status" class="hint" role="status">Loading…</p>
 
     <section id="hr-panel" hidden>

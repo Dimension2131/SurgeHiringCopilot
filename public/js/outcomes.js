@@ -98,7 +98,10 @@
     await Surge.RunWithButtonDisabled(button, async () => {
       const result = await Surge.PostJson(OutcomesUrl + '/' + message.id + '/retry', {});
       await LoadList();
-      if (result.status === 200) Surge.ShowSuccessNotice('Asked for a new draft.');
+      if (result.status === 200) {
+        if (window.SurgeProgressUI) window.SurgeProgressUI.RefreshAll();
+        Surge.ShowSuccessNotice('Asked for a new draft.');
+      }
       else status.textContent = (result.data && result.data.error) || 'I could not do that. Please try again.';
     });
   }

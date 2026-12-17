@@ -36,6 +36,8 @@ const { CreatePhaseCompletionStore } = require('./PhaseCompletionStore');
 const { CreateOutcomeMessageStore } = require('./OutcomeMessageStore');
 const { CreateQuestionPackStore } = require('./QuestionPackStore');
 const { CreateInterviewSummaryStore } = require('./InterviewSummaryStore');
+const { CreateProgressStore } = require('./ProgressStore');
+const { CreateProgressQueueStateReader } = require('../progress/ProgressQueueStateReader');
 
 // I open the SQLite database (creating the file and the tables the first time) and return an object with
 // the few operations the rest of the app is allowed to use. Keeping all the SQL inside the database folder
@@ -200,6 +202,8 @@ function OpenDatabase(filePath) {
   const questionPacks = CreateQuestionPackStore(db);
   // Interview summaries read applications, requisitions, bookings and template phases, so I create them after all of those.
   const interviewSummaries = CreateInterviewSummaryStore(db);
+  const progress = CreateProgressStore(db);
+  const progressQueueStateReader = CreateProgressQueueStateReader({ db, summaryStatusReader: interviewSummaries });
 
   return {
     // These are the job role, interview template and job requisition operations. I keep them in their own
@@ -229,6 +233,8 @@ function OpenDatabase(filePath) {
     outcomeMessages,
     questionPacks,
     interviewSummaries,
+    progress,
+    GetProgressBackingState: progressQueueStateReader.GetState,
 
     // These are the operations on the people who interview candidates.
     interviewers: {

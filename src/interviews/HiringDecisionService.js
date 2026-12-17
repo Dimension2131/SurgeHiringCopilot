@@ -40,7 +40,7 @@ function CalculateWeightedAverage(criteria) {
 // I stand in for the outcome store in places that do not use outcome messages, so the older callers keep working.
 const NoOutcomeStore = Object.freeze({ EnqueueDraft() {}, DeleteUnsentForApplication() {} });
 
-function CreateHiringDecisionService({ decisionStore, progressService, scoreStore, vacancyStore, logger, outcomeStore = NoOutcomeStore, onOutcomeQueued = () => {} }) {
+function CreateHiringDecisionService({ decisionStore, progressService, scoreStore, vacancyStore, logger, outcomeStore = NoOutcomeStore, onOutcomeQueued = () => {}, operationProgressService = null }) {
   // I find an application only for its assigned, active hiring manager. Anyone else gets "not found", so nobody
   // learns that another manager's application exists.
   function FindAssignedContext(user, applicationId) {
@@ -159,6 +159,7 @@ function CreateHiringDecisionService({ decisionStore, progressService, scoreStor
     const fields = FindDecisionProblems(input);
     if (Object.keys(fields).length > 0) return Refuse(400, DecisionMessages.FIX_FIELDS, fields);
 
+    let outcomeDraftId = null;
     const result = decisionStore.RunAsOneUnit(() => {
       const context = FindAssignedContext(user, applicationId);
       if (!context) return Refuse(404, DecisionMessages.NOT_FOUND);
@@ -176,11 +177,16 @@ function CreateHiringDecisionService({ decisionStore, progressService, scoreStor
       const saved = decisionStore.SaveDecision(applicationId, user.id, input.decision, trimmedNote || null, MakeScoresSnapshot(sheet.phases), newStage);
       if (!saved.ok) return Refuse(409, DecisionMessages.NOT_OPEN);
       // The draft is queued in the same unit as the decision, so no decision can exist without a message waiting for HR.
-      outcomeStore.EnqueueDraft(applicationId, input.decision);
+      outcomeDraftId = outcomeStore.EnqueueDraft(applicationId, input.decision, user.id);
       logger.LogInfo('Final decision ' + input.decision + ' recorded for application ' + applicationId + ' by user ' + user.id + '.');
       return { ok: true, status: 200, decision: input.decision, stage: newStage };
     });
-    if (result.ok) onOutcomeQueued();
+    if (result.ok) {
+      try {
+        if (operationProgressService && Number.isInteger(outcomeDraftId)) operationProgressService.Create({ operationType: 'OUTCOME_DRAFT', subjectType: 'OUTCOME_JOB', subjectId: outcomeDraftId, ownerId: user.id });
+      } catch (error) { if (logger && typeof logger.LogWarn === 'function') logger.LogWarn('Outcome-draft progress could not be created: ' + error.name); }
+      onOutcomeQueued();
+    }
     return result;
   }
 

@@ -158,7 +158,7 @@ function CreateVacancyStore(db) {
     EnqueueAdvert,
     ClaimAdvertJob,
     UpdateAdvertProgress(id, text, mode) { statements.progress.run(String(text || '').slice(0, 12000), mode === 'STREAMING' ? 'STREAMING' : 'STAGED', id); },
-    FinishAdvertJob(id) { statements.finish.run(id); },
+    FinishAdvertJob(id) { return Number(statements.finish.run(id).changes) === 1; },
     RetryAdvertJob(id, message) { statements.retry.run(message, id); },
     FailAdvertJob(id, message) { statements.fail.run(message, id); },
     LatestAdvertJob(id) { const row = statements.latest.get(id); return row ? Object.assign({}, row) : null; },
