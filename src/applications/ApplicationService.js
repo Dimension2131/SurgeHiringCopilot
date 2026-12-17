@@ -2,17 +2,11 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const os = require('node:os');
 const crypto = require('node:crypto');
-const { execFile } = require('node:child_process');
-const { promisify } = require('node:util');
 const { ApplicationStatuses, GetCandidateApplicationStatusLabel } = require('../config/ApplicationWorkflow');
 const { ClosureOutcomeLabels } = require('../config/OutcomeMessageRules');
 
-const PdfMimeType = 'application/pdf';
-const DocxMimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-const MinimumUsableCvCharacters = 20;
-const ExecFile = promisify(execFile);
+const { PdfMimeType, DocxMimeType, MinimumUsableCvCharacters } = require('./CvDocumentProcessor');
 
 // I keep application submission separate from vacancy publishing so a candidate can only apply to an open vacancy.
 function CreateApplicationService({ applicationStore, vacancyStore, applicationQueue, logger, decisionStore, outcomeStore }) {
@@ -56,76 +50,8 @@ function CreateApplicationService({ applicationStore, vacancyStore, applicationQ
     return null;
   }
 
-  // I extract DOCX text locally and keep the original file private for the agreed retention period.
-  async function ExtractDocxText(filePath) {
-    const mammoth = require('mammoth');
-    const result = await mammoth.extractRawText({ path: filePath });
-    return result.value || '';
-  }
-
-  // I run local OCR on a PDF page only when its text layer contains almost no readable text.
-  async function ExtractPdfOcrText(filePath, pageCount) {
-    const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'surge-cv-ocr-'));
-    const pdfToPpm = process.env.PDFTOPPM_PATH || 'pdftoppm';
-    const tesseract = process.env.TESSERACT_PATH || 'tesseract';
-    const language = process.env.TESSERACT_LANG || 'eng';
-    const pages = [];
-
-    try {
-      for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
-        const outputBase = path.join(temporaryDirectory, 'page-' + pageNumber);
-        await ExecFile(pdfToPpm, [
-          '-f', String(pageNumber), '-l', String(pageNumber), '-singlefile', '-r', '180', '-png', filePath, outputBase,
-        ], { timeout: 120000, maxBuffer: 1024 * 1024 });
-
-        const imagePath = outputBase + '.png';
-        const result = await ExecFile(tesseract, [imagePath, 'stdout', '-l', language], {
-          timeout: 120000,
-          maxBuffer: 5 * 1024 * 1024,
-        });
-        pages.push(result.stdout || '');
-      }
-    } finally {
-      await fs.rm(temporaryDirectory, { recursive: true, force: true });
-    }
-
-    return pages.join('\n').replaceAll('\u0000', '');
-  }
-
-  // I prefer the local PDF text layer, then use local OCR before any text can be sent to Gemini.
-  async function ExtractPdfText(filePath) {
-    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-    const fileData = await fs.readFile(filePath);
-    const data = new Uint8Array(fileData);
-    const loadingTask = pdfjs.getDocument({ data, isEvalSupported: false, useSystemFonts: true });
-    const document = await loadingTask.promise;
-    const pageCount = document.numPages;
-    const pages = [];
-
-    try {
-      for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
-        const page = await document.getPage(pageNumber);
-        const content = await page.getTextContent();
-        pages.push(
-          content.items
-            .map((item) => typeof item.str === 'string' ? item.str : '')
-            .filter(Boolean)
-            .join(' ')
-        );
-        page.cleanup();
-      }
-    } finally {
-      await loadingTask.destroy();
-    }
-
-    const extractedText = pages.join('\n').replaceAll('\u0000', '');
-    if (extractedText.replace(/\s/g, '').length >= MinimumUsableCvCharacters) return extractedText;
-
-    // I never send an original scanned PDF to Gemini. If local OCR is unavailable, the application goes to manual review.
-    return ExtractPdfOcrText(filePath, pageCount);
-  }
-
   // I accept one verified CV for one open vacancy and rely on SQLite's unique constraint for the final duplicate check.
+  // I never read the CV here: that can take minutes for a scan, so the worker does it after the candidate has their answer.
   async function SubmitApplication(user, vacancyId, file) {
     if (!user || user.role !== 'CANDIDATE') {
       return Refuse(403, 'Only candidate accounts can apply for vacancies.');
@@ -170,24 +96,6 @@ function CreateApplicationService({ applicationStore, vacancyStore, applicationQ
       return Refuse(409, 'You have already applied for this vacancy. You can only apply once.');
     }
 
-    let extractedText = '';
-    let manualReviewReason = null;
-
-    try {
-      extractedText = type.extension === '.docx'
-        ? await ExtractDocxText(file.path)
-        : await ExtractPdfText(file.path);
-      if (extractedText.trim().length < MinimumUsableCvCharacters) {
-        manualReviewReason = 'The CV did not produce enough readable text for a safe automated assessment.';
-      }
-    } catch (error) {
-      logger.LogWarn(
-        'Local CV extraction or OCR could not complete for candidate ' + user.id + ' and vacancy ' + vacancyId +
-        '. The application will be kept for manual review.'
-      );
-      manualReviewReason = 'The CV could not be read by the local extractors; manual review is required.';
-    }
-
     const storedPath = path.join(path.dirname(file.path), crypto.randomUUID() + type.extension);
     await fs.rename(file.path, storedPath);
 
@@ -204,9 +112,10 @@ function CreateApplicationService({ applicationStore, vacancyStore, applicationQ
         originalName,
         storagePath: storedPath,
         mimeType: type.mimeType,
-        extractedText,
-        assessmentStatus: manualReviewReason ? 'MANUAL_REVIEW' : 'PENDING',
-        assessmentError: manualReviewReason,
+        // The upload only validates and stores. The worker reads the CV (text layer, OCR or DOCX) and queues the assessment.
+        extractedText: '',
+        assessmentStatus: 'PENDING',
+        awaitExtraction: true,
       });
     } catch (error) {
       await fs.unlink(storedPath).catch(() => { });
@@ -223,7 +132,7 @@ function CreateApplicationService({ applicationStore, vacancyStore, applicationQ
       return Refuse(500, 'Your application could not be saved. Please try again.');
     }
 
-    if (!manualReviewReason && applicationQueue) applicationQueue.Wake();
+    if (applicationQueue) applicationQueue.Wake();
 
     logger.LogInfo('Candidate ' + user.id + ' submitted an application for vacancy ' + vacancyId + '.');
 

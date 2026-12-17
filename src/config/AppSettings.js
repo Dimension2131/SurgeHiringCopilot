@@ -141,6 +141,17 @@ function LoadEnvironment(source, overrides) {
   const geminiRetryMaxMs = ReadWholeNumberSetting(env.GEMINI_RETRY_MAX_MS, 900000, 'GEMINI_RETRY_MAX_MS', 1000, 86400000);
   if (geminiRetryMaxMs < geminiRetryBaseMs) throw new Error('GEMINI_RETRY_MAX_MS must not be smaller than GEMINI_RETRY_BASE_MS.');
   const aiTaskTimeoutMs = ReadWholeNumberSetting(env.AI_TASK_TIMEOUT_MS, 180000, 'AI_TASK_TIMEOUT_MS', 10000, 900000);
+  // CV reading limits. A PDF over MAX_CV_PAGES, or one that takes longer than the time budget, goes to a person.
+  const maxCvPages = ReadWholeNumberSetting(env.MAX_CV_PAGES, 30, 'MAX_CV_PAGES', 1, 300);
+  const cvOcrMinPageChars = ReadWholeNumberSetting(env.CV_OCR_MIN_PAGE_CHARS, 20, 'CV_OCR_MIN_PAGE_CHARS', 1, 500);
+  const cvExtractionTimeoutMs = ReadWholeNumberSetting(env.CV_EXTRACTION_TIMEOUT_MS, 600000, 'CV_EXTRACTION_TIMEOUT_MS', 10000, 3600000);
+  const tesseractLang = (env.TESSERACT_LANG || 'eng').trim();
+  // The language list goes to a command line, so only plain language codes joined by + are accepted.
+  if (!/^[A-Za-z][A-Za-z0-9_]*(\+[A-Za-z][A-Za-z0-9_]*){0,7}$/.test(tesseractLang)) {
+    throw new Error('TESSERACT_LANG must be language codes joined by +, such as eng or eng+sin+tam.');
+  }
+  // Optional local virus scan (ClamAV). Off by default; when on, a file that cannot be scanned goes to a person.
+  const malwareScanEnabled = ReadBooleanSetting(env.ENABLE_LOCAL_MALWARE_SCAN, false, 'ENABLE_LOCAL_MALWARE_SCAN');
   const emailMode = (env.EMAIL_MODE || 'ethereal').toLowerCase();
   if (!['ethereal', 'gmail_redirect', 'off'].includes(emailMode)) throw new Error('EMAIL_MODE must be ethereal, gmail_redirect or off.');
   if (emailMode === 'gmail_redirect' && (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD || !/^.+\+\{username\}@gmail\.com$/i.test(env.GMAIL_REDIRECT_BASE || ''))) {
@@ -174,6 +185,14 @@ function LoadEnvironment(source, overrides) {
       geminiRetryBaseMs,
       geminiRetryMaxMs,
       aiTaskTimeoutMs,
+      maxCvPages,
+      cvOcrMinPageChars,
+      cvExtractionTimeoutMs,
+      tesseractLang,
+      malwareScanEnabled,
+      clamscanPath: env.CLAMSCAN_PATH || 'clamscan',
+      pdftoppmPath: env.PDFTOPPM_PATH || 'pdftoppm',
+      tesseractPath: env.TESSERACT_PATH || 'tesseract',
       emailFrom: env.EMAIL_FROM || '',
       gmailUser: env.GMAIL_USER || '',
       gmailAppPassword: env.GMAIL_APP_PASSWORD || '',

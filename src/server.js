@@ -28,6 +28,10 @@ const { CreateApplicationRouter } = require('./http/ApplicationRoutes');
 const { CreateHiringRequestService } = require('./requests/HiringRequestService');
 const { CreateGeminiClient } = require('./ai/GeminiClient');
 const { CreateSkillJobQueue } = require('./ai/SkillJobQueue');
+const { CreateOcrRunner } = require('./applications/OcrRunner');
+const { CreateCvDocumentProcessor } = require('./applications/CvDocumentProcessor');
+const { CreateCvSecurityScanner } = require('./applications/CvSecurityScanner');
+const { CreateMalwareScanner } = require('./applications/MalwareScanner');
 const { CreateInterviewTemplateRouter } = require('./http/InterviewTemplateRoutes');
 const { CreateInterviewTemplateService } = require('./interviews/InterviewTemplateService');
 const { CreateJobRoleRouter } = require('./http/JobRoleRoutes');
@@ -392,8 +396,17 @@ async function StartApplication() {
     : null;
   // When interview feedback is disabled, the summary queue is not claimed. Existing drafts remain stored and can be
   // processed later by turning the feature flag back on.
+  const ocrRunner = CreateOcrRunner({ pdftoppmPath: config.pdftoppmPath, tesseractPath: config.tesseractPath, language: config.tesseractLang });
+  const cvProcessor = CreateCvDocumentProcessor({ settings: { maxPages: config.maxCvPages, minimumPageCharacters: config.cvOcrMinPageChars, timeoutMs: config.cvExtractionTimeoutMs }, ocr: ocrRunner,
+    security: CreateCvSecurityScanner({ ocr: ocrRunner, malware: CreateMalwareScanner({ enabled: config.malwareScanEnabled, path: config.clamscanPath }) }) });
+  // I say at start-up whether scanned CVs can be read, so a missing tool or language is found now and not by a candidate.
+  ocrRunner.GetStatus().then((status) => {
+    if (status.ready) Logger.LogInfo('OCR is ready for scanned CVs (languages: ' + status.language + '; page rotation detection ' + (status.hasOrientationData ? 'on' : 'off, osd data missing') + ').');
+    else Logger.LogWarn('OCR is NOT ready, so scanned CVs will go to manual review. pdftoppm ' + (status.hasPdftoppm ? 'found' : 'MISSING') + ', Tesseract ' + (status.hasTesseract ? 'found' : 'MISSING') +
+      (status.missingLanguages.length ? ', missing language data: ' + status.missingLanguages.join(', ') : '') + '.');
+  }).catch(() => { });
   const skillQueue = CreateSkillJobQueue({ aiStore: database.ai, requestStore: database.hiringRequests, vacancyStore: database.vacancies, applicationStore: database.applications, outcomeStore: database.outcomeMessages, questionPackStore: database.questionPacks, summaryStore: config.interviewFeedbackEnabled ? database.interviewSummaries : null, summaryService, geminiClient, logger: Logger,
-    jobSchedule: database.jobSchedule, retryPolicy: { maxAttempts: config.geminiMaxAttempts, baseMs: config.geminiRetryBaseMs, maxMs: config.geminiRetryMaxMs } });
+    jobSchedule: database.jobSchedule, cvExtractionStore: database.cvExtractions, cvProcessor, retryPolicy: { maxAttempts: config.geminiMaxAttempts, baseMs: config.geminiRetryBaseMs, maxMs: config.geminiRetryMaxMs } });
   skillQueue.Start();
   const requestService = CreateHiringRequestService({
     requestStore: database.hiringRequests,

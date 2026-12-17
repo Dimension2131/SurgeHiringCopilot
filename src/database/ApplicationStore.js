@@ -5,6 +5,7 @@ const { EnsureJobScheduleTable, NotDeferredCondition } = require('./JobSchedule'
 const { RunInTransaction } = require('./Transactions');
 const { AddColumnIfMissing, ToSqlList } = require('./SchemaHelpers');
 const { ApplicationStatuses } = require('../config/ApplicationWorkflow');
+const { EnsureExtractionTable } = require('./CvExtractionStore');
 
 const ApplicationStatusList = ToSqlList(Object.values(ApplicationStatuses));
 
@@ -123,10 +124,14 @@ function CreateApplicationStore(db) {
 
   // I put interrupted assessment jobs back in the queue and recover any applications that were pending before this phase.
   db.exec("UPDATE application_ai_jobs SET status = 'QUEUED', updated_at = datetime('now') WHERE status = 'RUNNING';");
+  EnsureExtractionTable(db);
+  // A CV still waiting to be read by the extraction worker has no text yet, so it must not get an assessment job
+  // until the worker has finished reading it.
   db.exec(
     "INSERT INTO application_ai_jobs (application_id, status) " +
     "SELECT a.id, 'QUEUED' FROM vacancy_applications a " +
     "WHERE a.assessment_status = 'PENDING' AND a.cv_retention_deleted_at IS NULL " +
+    "AND NOT EXISTS (SELECT 1 FROM application_extractions x WHERE x.application_id = a.id AND x.status IN ('QUEUED', 'RUNNING')) " +
     'AND NOT EXISTS (SELECT 1 FROM application_ai_jobs j WHERE j.application_id = a.id);'
   );
 
@@ -137,6 +142,8 @@ function CreateApplicationStore(db) {
       ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT display_name FROM users WHERE id = ?))'
     ),
     insertJob: db.prepare("INSERT INTO application_ai_jobs (application_id, status) VALUES (?, 'QUEUED')"),
+    insertExtraction: db.prepare("INSERT INTO application_extractions (application_id, status) VALUES (?, 'QUEUED')"),
+    expireExtraction: db.prepare("UPDATE application_extractions SET status = 'MANUAL_REVIEW', failure_category = 'CV_EXPIRED', failure_message = 'CV retention period expired.', updated_at = datetime('now') WHERE application_id = ? AND status IN ('QUEUED', 'RUNNING')"),
     listForCandidate: db.prepare(
       'SELECT a.id, a.request_id AS vacancyId, r.job_title AS jobTitle, r.seniority, r.location,' +
       ' a.status, a.submitted_at AS submittedAt FROM vacancy_applications a' +
@@ -170,7 +177,7 @@ function CreateApplicationStore(db) {
       " WHERE a.request_id = ? AND a.assessment_status = 'ASSESSED' ORDER BY a.id"
     ),
     listManualReview: db.prepare(
-      "SELECT id AS applicationId FROM vacancy_applications WHERE request_id = ? AND assessment_status = 'MANUAL_REVIEW' ORDER BY id"
+      "SELECT id AS applicationId, assessment_error AS reason FROM vacancy_applications WHERE request_id = ? AND assessment_status = 'MANUAL_REVIEW' ORDER BY id"
     ),
     countUnassessed: db.prepare(
       "SELECT COUNT(*) AS total FROM vacancy_applications WHERE request_id = ? AND assessment_status IN ('PENDING', 'RUNNING', 'FAILED')"
@@ -235,7 +242,10 @@ function CreateApplicationStore(db) {
           application.candidateId
         );
         const id = Number(result.lastInsertRowid);
-        if (assessmentStatus === 'PENDING') statements.insertJob.run(id);
+        // When the worker still has to read the CV, the extraction row is queued now and the assessment job is
+        // created only after the text exists. Otherwise (text already known) the assessment job is queued at once.
+        if (assessmentStatus === 'PENDING' && application.awaitExtraction) statements.insertExtraction.run(id);
+        else if (assessmentStatus === 'PENDING') statements.insertJob.run(id);
         return { ok: true, id };
       });
     } catch (error) {
@@ -360,7 +370,7 @@ function CreateApplicationStore(db) {
     },
     // I return only the ids of applications that need a person to read the CV, because no safe score exists for them.
     ListManualReviewForVacancy(requestId) {
-      return statements.listManualReview.all(requestId).map((row) => ({ applicationId: row.applicationId }));
+      return statements.listManualReview.all(requestId).map((row) => ({ applicationId: row.applicationId, reason: row.reason || '' }));
     },
     // I count the applications that are not scored yet (waiting, running or failed) without returning anything about them.
     CountUnassessedForVacancy(requestId) {
@@ -374,6 +384,7 @@ function CreateApplicationStore(db) {
         statements.deleteProfile.run(applicationId);
         statements.clearCv.run(applicationId);
         statements.expireJobs.run(applicationId);
+        statements.expireExtraction.run(applicationId);
         return { ok: true };
       });
     },

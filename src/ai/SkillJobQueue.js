@@ -3,6 +3,7 @@
 const { RedactCvText } = require('../applications/ApplicationRedaction');
 const { ValidateApplicationAssessment } = require('../applications/ApplicationAssessment');
 const { CalculateApplicationScore, IsCvAssessableCriterion } = require('../applications/ApplicationScoring');
+const { CvFailureCategories, DescribeCvFailureForHr } = require('../applications/CvExtractionErrors');
 const { SummaryFailureMessages } = require('../config/SummaryRules');
 const { ClassifyFailure, CalculateRetryDelayMs, ErrorCategories, ScrubSecrets } = require('./GeminiErrorClassifier');
 
@@ -21,7 +22,7 @@ const NullJobSchedule = Object.freeze({
 // One worker drains every existing AI queue. A job that must wait for its next attempt is parked in the persistent
 // retry schedule and the worker moves straight on to other jobs, so one provider problem never blocks everyone.
 // Queues are visited in rotation (fair), and inside a queue the oldest eligible job goes first (FIFO).
-function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationStore, outcomeStore, questionPackStore, summaryStore, summaryService, geminiClient, logger, retryDelays, retryPolicy, jobSchedule }) {
+function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationStore, outcomeStore, questionPackStore, summaryStore, summaryService, geminiClient, logger, retryDelays, retryPolicy, jobSchedule, cvExtractionStore, cvProcessor }) {
   const Schedule = jobSchedule || NullJobSchedule;
   const ExplicitDelays = Array.isArray(retryDelays) && retryDelays.length ? retryDelays : null;
   const Policy = retryPolicy || {};
@@ -188,6 +189,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     }
 
     const redaction = RedactCvText(application.cvText);
+    if (cvExtractionStore) cvExtractionStore.RecordAnonymisation(job.applicationId, redaction.ok ? 'REDACTED' : 'MANUAL_REVIEW');
     if (!redaction.ok) {
       applicationStore.SetManualReview(job, redaction.reason);
       LogWarn('Application ' + job.applicationId + ' was sent for manual review because local CV redaction was not safe.');
@@ -233,6 +235,58 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
       }
       HandleFailure({ queueName: 'APPLICATION', jobKey: job.id, job, error, label, fallbackMessage: 'Application assessment failed.',
         retry: (retryMessage) => applicationStore.RetryAssessment(job, retryMessage), fail: (failMessage) => applicationStore.FailAssessment(job, failMessage) });
+    }
+  }
+
+  // I read one stored CV (PDF text layer, OCR for scanned pages, or DOCX) away from the upload request. A clean
+  // result queues the AI assessment; anything else sends the CV to a person with the specific reason. Only the
+  // temporary OCR problems are retried, a few times, and then a person reads the CV.
+  const MaximumExtractionAttempts = 3;
+  const ExtractionRetryBaseMs = Number.isFinite(Policy.extractionRetryBaseMs) ? Policy.extractionRetryBaseMs : 30000;
+
+  async function ProcessExtractionJob(job) {
+    const label = 'CV extraction for application ' + job.applicationId;
+    LogInfo(label + ' claimed (attempt ' + job.attempts + ').');
+    const file = cvExtractionStore.FindFile(job.applicationId);
+    if (!file || file.cvRetentionDeletedAt || !file.storagePath) {
+      cvExtractionStore.SendToManualReview(job, { category: CvFailureCategories.CV_EXPIRED, reason: DescribeCvFailureForHr(CvFailureCategories.CV_EXPIRED) });
+      return;
+    }
+    try {
+      const result = await RunWithProgress(label + ' (attempt ' + job.attempts + ')', () => cvProcessor.ProcessCvDocument({ filePath: file.storagePath, mimeType: file.mimeType }));
+      const reviewFindings = (result.securityFindings || []).filter((item) => item.severity === 'REVIEW');
+      if (reviewFindings.length) {
+        const reasons = [...new Set(reviewFindings.map((item) => item.detail))];
+        cvExtractionStore.SendToManualReview(job, { category: CvFailureCategories.SECURITY_REVIEW, reason: DescribeCvFailureForHr(CvFailureCategories.SECURITY_REVIEW, { reasons }),
+          text: result.text, diagnostics: result.diagnostics, securityFindings: result.securityFindings });
+        LogWarn(label + ' was flagged (' + reviewFindings.map((item) => item.type).join(', ') + '); no AI assessment was queued.');
+        return;
+      }
+      if (result.failureCategory) {
+        cvExtractionStore.SendToManualReview(job, { category: result.failureCategory, reason: DescribeCvFailureForHr(result.failureCategory, result.failureDetails), text: result.text, diagnostics: result.diagnostics, securityFindings: result.securityFindings });
+        LogWarn(label + ' found no usable text (' + result.failureCategory + '); a person needs to read it.');
+        return;
+      }
+      const saved = cvExtractionStore.CompleteExtraction(job, result);
+      if (!saved.ok) {
+        cvExtractionStore.SendToManualReview(job, { category: CvFailureCategories.CV_EXPIRED, reason: DescribeCvFailureForHr(CvFailureCategories.CV_EXPIRED), diagnostics: result.diagnostics });
+        return;
+      }
+      LogInfo(label + ' finished: ' + result.diagnostics.totalCharacters + ' characters, ' + result.diagnostics.ocrPages + ' page(s) read by OCR. The assessment is queued.');
+    } catch (error) {
+      const category = error && error.cvCategory ? error.cvCategory : CvFailureCategories.INTERNAL_ERROR;
+      const message = ErrorMessage(error, 'CV extraction failed.');
+      if (IsStopped) { cvExtractionStore.RequeueExtraction(job, category, message); return; }
+      if (error && error.retryable && job.attempts < MaximumExtractionAttempts) {
+        const delayMs = ExtractionRetryBaseMs * Math.pow(2, job.attempts - 1);
+        Schedule.Defer({ queueName: 'CV_EXTRACTION', jobId: job.applicationId, nextAttemptAtMs: Date.now() + delayMs, attempt: job.attempts, errorCode: category, message });
+        cvExtractionStore.RequeueExtraction(job, category, message);
+        LogWarn(label + ' failed (' + category + '); attempt ' + job.attempts + ' of ' + MaximumExtractionAttempts + '. Retry scheduled in ' + Math.ceil(delayMs / 1000) + 's. Other jobs keep running.');
+        return;
+      }
+      Schedule.RecordFailure({ queueName: 'CV_EXTRACTION', jobId: job.applicationId, attempt: job.attempts, errorCode: category, message });
+      cvExtractionStore.SendToManualReview(job, { category, reason: DescribeCvFailureForHr(category, error && error.cvDetails), diagnostics: error && error.cvDiagnostics });
+      LogWarn(label + ' could not be completed (' + category + '). A person needs to read this CV.');
     }
   }
 
@@ -299,6 +353,8 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     { name: 'AI_SKILLS', claim: () => aiStore.ClaimNext(), key: (job) => job.id, process: ProcessJob, fail: (job, message) => aiStore.FailJob(job.id, message) },
     { name: 'ADVERT', claim: () => vacancyStore && vacancyStore.ClaimAdvertJob(), key: (job) => job.id, process: ProcessAdvertJob, fail: (job, message) => vacancyStore.FailAdvertJob(job.id, message) },
     { name: 'RUBRIC', claim: () => vacancyStore && vacancyStore.ClaimRubricDrafts && vacancyStore.ClaimRubricDrafts(), key: (job) => job.requestId, process: ProcessRubricJob, fail: (job) => job.rows.forEach((row) => vacancyStore.FailRubricDraft(row.id)) },
+    { name: 'CV_EXTRACTION', claim: () => cvExtractionStore && cvProcessor && cvExtractionStore.ClaimNextExtraction(), key: (job) => job.applicationId, process: ProcessExtractionJob,
+      fail: (job, message) => cvExtractionStore.SendToManualReview(job, { category: CvFailureCategories.INTERNAL_ERROR, reason: DescribeCvFailureForHr(CvFailureCategories.INTERNAL_ERROR) }) },
     { name: 'APPLICATION', claim: () => applicationStore && applicationStore.ClaimNextAssessment(), key: (job) => job.id, process: ProcessApplicationJob, fail: (job, message) => applicationStore.FailAssessment(job, message) },
     { name: 'OUTCOME', claim: () => outcomeStore && outcomeStore.ClaimNextDraft(), key: (job) => job.id, process: ProcessOutcomeJob, fail: (job, message) => outcomeStore.FailDraft(job.id, message) },
     { name: 'QUESTION_PACK', claim: () => questionPackStore && questionPackStore.ClaimNextDraft(), key: (job) => job.id, process: ProcessQuestionPackJob, fail: (job, message) => questionPackStore.FailDraft(job.id, message) },

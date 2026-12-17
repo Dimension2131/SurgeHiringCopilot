@@ -19,6 +19,7 @@ const { CreateModelHealthStore } = require('./ModelHealthStore');
 const { CreateAIStore } = require('./AIStore');
 const { CreateVacancyStore } = require('./VacancyStore');
 const { CreateApplicationStore } = require('./ApplicationStore');
+const { CreateCvExtractionStore } = require('./CvExtractionStore');
 const { CreateSessionStorage } = require('./SessionStorage');
 const { CreateHolidayStore } = require('./HolidayStore');
 const { CreateLeaveStore } = require('./LeaveStore');
@@ -171,6 +172,8 @@ function OpenDatabase(filePath) {
   const ai = CreateAIStore(db);
   const vacancies = CreateVacancyStore(db);
   const applications = CreateApplicationStore(db);
+  // CV extraction state points at applications, so it is created straight after them.
+  const cvExtractions = CreateCvExtractionStore(db);
   const sessions = CreateSessionStorage(db);
   const holidays = CreateHolidayStore(db);
   const leave = CreateLeaveStore(db);
@@ -207,6 +210,7 @@ function OpenDatabase(filePath) {
     ai,
     vacancies,
     applications,
+    cvExtractions,
     sessions,
     holidays,
     leave,

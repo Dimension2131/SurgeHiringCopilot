@@ -131,7 +131,8 @@ function CreateScreeningService({ applicationStore, vacancyStore, emailService, 
     const applicationsNeedingManualReview = applicationStore.ListManualReviewForVacancy(vacancyId).map((row) => ({
       applicationId: row.applicationId,
       label: MakeAnonymousLabel(row.applicationId),
-      reason: ManualReviewReason,
+      // The specific reason saved when the CV was set aside; the old constant only covers rows saved before reasons existed.
+      reason: row.reason || ManualReviewReason,
     }));
 
     return {
