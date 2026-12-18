@@ -132,9 +132,21 @@ function LoadEnvironment(source, overrides) {
     throw new Error('GEMINI_MODELS must be a comma-separated list of valid model IDs.');
   }
   if (geminiModels.length > 10) throw new Error('GEMINI_MODELS can contain no more than 10 model IDs.');
-  if (aiMode === 'live' && !env.GEMINI_API_KEY) throw new Error('AI_MODE=live needs GEMINI_API_KEY in .env.');
+  const geminiApiKey = String(env.GEMINI_API_KEY || '').trim();
+  const geminiApiKey2 = String(env.GEMINI_API_KEY_2 || '').trim();
+  const geminiApiKeys = [
+    ...(geminiApiKey ? [{ id: 'primary', apiKey: geminiApiKey }] : []),
+    ...(geminiApiKey2 ? [{ id: 'secondary', apiKey: geminiApiKey2 }] : []),
+  ];
+  if (aiMode === 'live' && !geminiApiKeys.length) {
+    throw new Error('AI_MODE=live requires GEMINI_API_KEY (and optionally GEMINI_API_KEY_2 for outage failover).');
+  }
+  if (geminiApiKey && geminiApiKey2 && geminiApiKey === geminiApiKey2) {
+    throw new Error('GEMINI_API_KEY_2 must be a different API key from GEMINI_API_KEY.');
+  }
   const geminiTimeoutMs = ReadWholeNumberSetting(env.GEMINI_TIMEOUT_MS, 30000, 'GEMINI_TIMEOUT_MS', 1000, 120000);
-  const geminiMaxModelAttempts = ReadWholeNumberSetting(env.GEMINI_MAX_MODEL_ATTEMPTS, 3, 'GEMINI_MAX_MODEL_ATTEMPTS', 1, 8);
+  const geminiMaxModelAttempts = ReadWholeNumberSetting(env.GEMINI_MAX_MODEL_ATTEMPTS, 2, 'GEMINI_MAX_MODEL_ATTEMPTS', 1, 8);
+  const geminiMaxTotalModelAttempts = ReadWholeNumberSetting(env.GEMINI_MAX_TOTAL_MODEL_ATTEMPTS, 4, 'GEMINI_MAX_TOTAL_MODEL_ATTEMPTS', 1, 12);
   // Waiting retries are durable and do not occupy a worker, so keep a bounded retry schedule rather than long sleeps.
   const geminiMaxAttempts = ReadWholeNumberSetting(env.GEMINI_MAX_ATTEMPTS, 4, 'GEMINI_MAX_ATTEMPTS', 1, 12);
   const geminiRetryBaseMs = ReadWholeNumberSetting(env.GEMINI_RETRY_BASE_MS, 5000, 'GEMINI_RETRY_BASE_MS', 1000, 600000);
@@ -178,11 +190,14 @@ function LoadEnvironment(source, overrides) {
       emailMode,
       aiMode,
       interviewFeedbackEnabled,
-      geminiApiKey: env.GEMINI_API_KEY || '',
+      geminiApiKey,
+      geminiApiKey2,
+      geminiApiKeys,
       geminiModels,
       geminiModel: geminiModels[0],
       geminiTimeoutMs,
       geminiMaxModelAttempts,
+      geminiMaxTotalModelAttempts,
       geminiMaxAttempts,
       geminiRetryBaseMs,
       geminiRetryMaxMs,
@@ -220,4 +235,4 @@ function LoadEnvironment(source, overrides) {
   return Object.freeze(config);
 }
 
-module.exports = { LoadEnvironment };
+module.exports = { LoadEnvironment, DefaultGeminiModels };

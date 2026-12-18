@@ -44,7 +44,7 @@ function CreateAIStore(db) {
     nextJob: db.prepare("SELECT id, request_id AS requestId, requested_by AS requestedBy, job_type AS jobType, attempts FROM ai_jobs WHERE status = 'QUEUED' AND " + NotDeferredCondition('AI_SKILLS', 'ai_jobs.id') + " ORDER BY id LIMIT 1"),
     claimJob: db.prepare("UPDATE ai_jobs SET status = 'RUNNING', attempts = attempts + 1, updated_at = datetime('now') WHERE id = ? AND status = 'QUEUED'"),
     finishJob: db.prepare("UPDATE ai_jobs SET status = 'COMPLETED', error_message = NULL, updated_at = datetime('now') WHERE id = ? AND status = 'RUNNING'"),
-    retryJob: db.prepare("UPDATE ai_jobs SET status = 'QUEUED', error_message = ?, updated_at = datetime('now') WHERE id = ? AND status = 'RUNNING'"),
+    retryJob: db.prepare("UPDATE ai_jobs SET status = 'QUEUED', attempts = CASE WHEN ? = 1 THEN MAX(0, attempts - 1) ELSE attempts END, error_message = ?, updated_at = datetime('now') WHERE id = ? AND status = 'RUNNING'"),
     failJob: db.prepare("UPDATE ai_jobs SET status = 'FAILED', error_message = ?, updated_at = datetime('now') WHERE id = ? AND status = 'RUNNING'"),
     listSkills: db.prepare('SELECT id, category, name, weight, position FROM requisition_skills WHERE request_id = ? ORDER BY CASE category WHEN \'MUST_HAVE\' THEN 0 ELSE 1 END, position, id'),
     deleteSkills: db.prepare('DELETE FROM requisition_skills WHERE request_id = ?'),
@@ -113,7 +113,7 @@ function CreateAIStore(db) {
     ReplaceSkills,
     SaveGeneratedSkills,
     // I put a temporary failure back in the durable queue for another attempt.
-    RetryJob(id, message) { statements.retryJob.run(message, id); },
+    RetryJob(id, message, options = {}) { statements.retryJob.run(options.preserveAttempt ? 1 : 0, message, id); },
     // I record a final failure so HR can choose to retry manually.
     FailJob(id, message) { statements.failJob.run(message, id); },
     // I mark a claimed job as complete after its work has been saved.

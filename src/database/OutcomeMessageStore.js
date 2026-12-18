@@ -79,7 +79,7 @@ function CreateOutcomeMessageStore(db) {
     ),
     claimDraft: db.prepare("UPDATE outcome_messages SET status = 'RUNNING', attempts = attempts + 1, updated_at = " + Now + " WHERE id = ? AND status = 'QUEUED'"),
     saveDraft: db.prepare("UPDATE outcome_messages SET status = 'DRAFT', subject = ?, body = ?, error_message = NULL, updated_at = " + Now + " WHERE id = ? AND status = 'RUNNING'"),
-    retryDraft: db.prepare("UPDATE outcome_messages SET status = 'QUEUED', error_message = ?, updated_at = " + Now + " WHERE id = ? AND status = 'RUNNING'"),
+    retryDraft: db.prepare("UPDATE outcome_messages SET status = 'QUEUED', attempts = CASE WHEN ? = 1 THEN MAX(0, attempts - 1) ELSE attempts END, error_message = ?, updated_at = " + Now + " WHERE id = ? AND status = 'RUNNING'"),
     failDraft: db.prepare("UPDATE outcome_messages SET status = 'FAILED', error_message = ?, updated_at = " + Now + " WHERE id = ? AND status = 'RUNNING'"),
     requeueFailed: db.prepare("UPDATE outcome_messages SET status = 'QUEUED', attempts = 0, error_message = NULL, requested_by = ?, updated_at = " + Now + " WHERE id = ? AND status = 'FAILED'"),
     listUnsent: db.prepare(
@@ -187,8 +187,8 @@ function CreateOutcomeMessageStore(db) {
     },
 
     // I put a temporary failure back in the queue for another attempt.
-    RetryDraft(id, message) {
-      statements.retryDraft.run(message, id);
+    RetryDraft(id, message, options = {}) {
+      statements.retryDraft.run(options.preserveAttempt ? 1 : 0, message, id);
     },
 
     // I record a final failure so HR can ask for the draft again.

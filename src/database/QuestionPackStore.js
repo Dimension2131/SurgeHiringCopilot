@@ -70,7 +70,7 @@ function CreateQuestionPackStore(db) {
     ),
     claimDraft: db.prepare("UPDATE question_packs SET status = 'RUNNING', attempts = attempts + 1, updated_at = " + Now + " WHERE id = ? AND status = 'QUEUED'"),
     saveDraft: db.prepare("UPDATE question_packs SET status = 'DRAFTED', questions_json = ?, error_message = NULL, updated_at = " + Now + " WHERE id = ? AND status = 'RUNNING'"),
-    retryDraft: db.prepare("UPDATE question_packs SET status = 'QUEUED', error_message = ?, updated_at = " + Now + " WHERE id = ? AND status = 'RUNNING'"),
+    retryDraft: db.prepare("UPDATE question_packs SET status = 'QUEUED', attempts = CASE WHEN ? = 1 THEN MAX(0, attempts - 1) ELSE attempts END, error_message = ?, updated_at = " + Now + " WHERE id = ? AND status = 'RUNNING'"),
     failDraft: db.prepare("UPDATE question_packs SET status = 'FAILED', error_message = ?, updated_at = " + Now + " WHERE id = ? AND status = 'RUNNING'"),
     saveEdits: db.prepare(
       "UPDATE question_packs SET questions_json = ?, approved_by = NULL, approved_at = NULL, updated_at = " + Now + " WHERE application_id = ? AND status = 'DRAFTED'"
@@ -142,8 +142,8 @@ function CreateQuestionPackStore(db) {
     },
 
     // I put a temporary failure back in the queue for another attempt.
-    RetryDraft(id, message) {
-      statements.retryDraft.run(message, id);
+    RetryDraft(id, message, options = {}) {
+      statements.retryDraft.run(options.preserveAttempt ? 1 : 0, message, id);
     },
 
     // I record a final failure so HR can try again.

@@ -172,7 +172,7 @@ function CreateApplicationStore(db) {
     markAssessed: db.prepare("UPDATE vacancy_applications SET assessment_status = 'ASSESSED', assessment_error = NULL WHERE id = ? AND cv_retention_deleted_at IS NULL AND cv_text <> ''"),
     completeJob: db.prepare("UPDATE application_ai_jobs SET status = 'COMPLETED', error_message = NULL, updated_at = datetime('now') WHERE id = ? AND status = 'RUNNING'"),
     manualReview: db.prepare("UPDATE vacancy_applications SET assessment_status = 'MANUAL_REVIEW', assessment_error = ? WHERE id = ? AND cv_retention_deleted_at IS NULL"),
-    retryJob: db.prepare("UPDATE application_ai_jobs SET status = 'QUEUED', error_message = ?, updated_at = datetime('now') WHERE id = ? AND status = 'RUNNING'"),
+    retryJob: db.prepare("UPDATE application_ai_jobs SET status = 'QUEUED', attempts = CASE WHEN ? = 1 THEN MAX(0, attempts - 1) ELSE attempts END, error_message = ?, updated_at = datetime('now') WHERE id = ? AND status = 'RUNNING'"),
     resetPending: db.prepare("UPDATE vacancy_applications SET assessment_status = 'PENDING', assessment_error = ? WHERE id = ? AND assessment_status = 'RUNNING'"),
     failJob: db.prepare("UPDATE application_ai_jobs SET status = 'FAILED', error_message = ?, updated_at = datetime('now') WHERE id = ? AND status = 'RUNNING'"),
     markFailed: db.prepare("UPDATE vacancy_applications SET assessment_status = 'FAILED', assessment_error = ? WHERE id = ? AND assessment_status = 'RUNNING'"),
@@ -300,9 +300,9 @@ function CreateApplicationStore(db) {
   }
 
   // I keep temporary provider failures retryable using the existing queue backoff policy.
-  function RetryAssessment(job, message) {
+  function RetryAssessment(job, message, options = {}) {
     return RunInTransaction(db, () => {
-      statements.retryJob.run(String(message || 'Temporary AI failure.').slice(0, 300), job.id);
+      statements.retryJob.run(options.preserveAttempt ? 1 : 0, String(message || 'Temporary AI failure.').slice(0, 300), job.id);
       statements.resetPending.run(String(message || 'Temporary AI failure.').slice(0, 300), job.applicationId);
     });
   }

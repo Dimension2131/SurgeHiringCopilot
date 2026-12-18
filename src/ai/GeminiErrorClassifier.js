@@ -27,11 +27,16 @@ const RetryableCategories = new Set([
 // I remove anything that looks like an API key from text before it is logged or stored.
 function ScrubSecrets(value, extraSecret) {
   let text = String(value === undefined || value === null ? '' : value);
-  if (extraSecret && String(extraSecret).length >= 8) text = text.split(String(extraSecret)).join('[key removed]');
+  const secrets = Array.isArray(extraSecret) ? extraSecret : [extraSecret];
+  for (const secret of secrets) {
+    if (secret && String(secret).length >= 8) text = text.split(String(secret)).join('[key removed]');
+  }
   return text
     .replace(/([?&]key=)[^&\s"']+/gi, '$1[key removed]')
     .replace(/(x-goog-api-key["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1[key removed]')
-    .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[key removed]');
+    .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[key removed]')
+    .replace(/\bgsk_[A-Za-z0-9_-]{20,}\b/g, '[key removed]')
+    .replace(/(authorization\s*[:=]\s*bearer\s+)[^\s,;'"}]+/gi, '$1[key removed]');
 }
 
 function IsApiKeyProblem(error) {

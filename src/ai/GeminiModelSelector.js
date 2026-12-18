@@ -37,10 +37,12 @@ function NewRecord(model) {
 
 // I track how every configured model is behaving, keep cooldowns, and order candidates for a task. State is
 // written through to ai_model_health when a store is supplied, so a restart does not forget a cooldown.
-function CreateModelSelector({ models, healthStore, now, random, dailyResetDelayMs }) {
+function CreateModelSelector({ models, healthStore, now, random, dailyResetDelayMs, taskModelPreferences, defaultPacingMs }) {
   const clock = typeof now === 'function' ? now : Date.now;
   const roll = typeof random === 'function' ? random : Math.random;
   const configuredModels = [...new Set(Array.isArray(models) ? models : [])];
+  const preferences = taskModelPreferences || TaskModelPreferences;
+  const pacingDefaults = defaultPacingMs || DefaultPacingMs;
   const records = new Map();
   for (const model of configuredModels) records.set(model, NewRecord(model));
   if (healthStore) {
@@ -56,7 +58,7 @@ function CreateModelSelector({ models, healthStore, now, random, dailyResetDelay
 
   function GetPacingMs(model, overrides) {
     if (overrides && Number.isFinite(overrides[model])) return overrides[model];
-    return DefaultPacingMs[model] !== undefined ? DefaultPacingMs[model] : DefaultPacingMs.default;
+    return pacingDefaults[model] !== undefined ? pacingDefaults[model] : pacingDefaults.default;
   }
 
   // I return the models to try for a task, best first, skipping any in cooldown or disabled. When none can be
@@ -64,7 +66,7 @@ function CreateModelSelector({ models, healthStore, now, random, dailyResetDelay
   // instead of every model being hammered.
   function OrderModels(taskName) {
     const at = clock();
-    const preferred = TaskModelPreferences[taskName] || [];
+    const preferred = preferences[taskName] || [];
     const ordered = [...new Set([...preferred, ...configuredModels])].filter((model) => records.has(model));
     const usable = ordered.filter((model) => ActiveUntilMs(records.get(model)) <= at);
     if (usable.length) return usable;
@@ -160,6 +162,8 @@ function CreateModelSelector({ models, healthStore, now, random, dailyResetDelay
       return {
         model,
         isAvailable: ActiveUntilMs(record) <= at,
+        cooldownStatus: record.cooldownStatus,
+        cooldownKind: record.cooldownKind,
         cooldownSecondsRemaining: Math.max(0, Math.ceil((record.cooldownUntilMs - at) / 1000)),
         disabledSecondsRemaining: Math.max(0, Math.ceil((record.disabledUntilMs - at) / 1000)),
         successCount: record.successCount,

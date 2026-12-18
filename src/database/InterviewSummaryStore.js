@@ -71,7 +71,7 @@ function CreateInterviewSummaryStore(db) {
       "UPDATE interview_summaries SET status = 'DRAFTED', summary_text = ?, suggested_branch = ?, reason = ?, input_fingerprint = ?," +
       ' error_message = NULL, updated_at = ' + Now + " WHERE id = ? AND status = 'RUNNING'"
     ),
-    retry: db.prepare("UPDATE interview_summaries SET status = 'QUEUED', error_message = ?, updated_at = " + Now + " WHERE id = ? AND status = 'RUNNING'"),
+    retry: db.prepare("UPDATE interview_summaries SET status = 'QUEUED', attempts = CASE WHEN ? = 1 THEN MAX(0, attempts - 1) ELSE attempts END, error_message = ?, updated_at = " + Now + " WHERE id = ? AND status = 'RUNNING'"),
     fail: db.prepare("UPDATE interview_summaries SET status = 'FAILED', error_message = ?, updated_at = " + Now + " WHERE id = ? AND status = 'RUNNING'"),
     deleteForApplication: db.prepare('DELETE FROM interview_summaries WHERE application_id = ?'),
   };
@@ -136,8 +136,8 @@ function CreateInterviewSummaryStore(db) {
     },
 
     // I put a temporary failure back in the queue for another attempt.
-    RetryDraft(id, message) {
-      statements.retry.run(message, id);
+    RetryDraft(id, message, options = {}) {
+      statements.retry.run(options.preserveAttempt ? 1 : 0, message, id);
     },
 
     // I record a final failure so HR can try again.

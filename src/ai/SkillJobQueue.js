@@ -173,12 +173,16 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
   // I park a retryable job: its row goes back to QUEUED in its own table, and the shared schedule records when it
   // may run again. The worker does NOT wait; it carries on with other jobs.
   function ScheduleRetry({ queueName, jobKey, job, error, label, message, errorCode, retry }) {
-    const delayMs = CalculateRetryDelayMs({ error, attempt: job.attempts, baseMs: RetryBaseMs, maxMs: RetryMaxMs, explicitDelays: ExplicitDelays });
+    const preserveAttempt = Boolean(error && error.noProviderAttempt);
+    const effectiveAttempt = preserveAttempt ? Math.max(0, job.attempts - 1) : job.attempts;
+    const delayMs = error && error.noProviderAttempt && Number.isFinite(error.retryAfterMs)
+      ? Math.max(1000, error.retryAfterMs)
+      : CalculateRetryDelayMs({ error, attempt: job.attempts, baseMs: RetryBaseMs, maxMs: RetryMaxMs, explicitDelays: ExplicitDelays });
     const nextAttemptAtMs = Date.now() + delayMs;
-    Schedule.Defer({ queueName, jobId: jobKey, nextAttemptAtMs, attempt: job.attempts, errorCode, message, status: error && error.status });
-    retry(message);
-    LogWarn(label + ' failed (' + errorCode + '); attempt ' + job.attempts + ' of ' + MaximumAttempts + '. Retry scheduled in ' +
-      Math.ceil(delayMs / 1000) + 's. Other jobs keep running.');
+    Schedule.Defer({ queueName, jobId: jobKey, nextAttemptAtMs, attempt: effectiveAttempt, errorCode, message, status: error && error.status });
+    retry(message, { preserveAttempt });
+    LogWarn(label + (preserveAttempt ? ' has no currently available AI provider; no model attempt was consumed.' : ' failed (' + errorCode + '); attempt ' + job.attempts + ' of ' + MaximumAttempts + '.') +
+      ' Retry scheduled in ' + Math.ceil(delayMs / 1000) + 's. Other jobs keep running.');
     return nextAttemptAtMs;
   }
 
@@ -191,6 +195,11 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     if (IsStopped) { retry(message); HandOffProgress(progressId); return; }
     const isInvalidResponse = classification.category === ErrorCategories.INVALID_RESPONSE;
     const attemptsAllowed = isInvalidResponse ? Math.min(MaximumInvalidResponseAttempts, MaximumAttempts) : MaximumAttempts;
+    if (error && error.noProviderAttempt) {
+      const nextAttemptAtMs = ScheduleRetry({ queueName, jobKey, job, error, label, message, errorCode: classification.errorCode, retry });
+      RetryProgress(progressId, classification.errorCode, nextAttemptAtMs);
+      return;
+    }
     if ((classification.retryable || isInvalidResponse) && job.attempts < attemptsAllowed) {
       const nextAttemptAtMs = ScheduleRetry({ queueName, jobKey, job, error, label, message, errorCode: classification.errorCode, retry });
       RetryProgress(progressId, classification.errorCode, nextAttemptAtMs);
@@ -225,7 +234,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
       LogInfo('AI skill job ' + job.id + ' completed for requisition ' + job.requestId + '.');
     } catch (error) {
       HandleFailure({ queueName: 'AI_SKILLS', jobKey: job.id, job, error, label: 'AI skill job ' + job.id, fallbackMessage: 'AI skill generation failed.',
-        retry: (message) => aiStore.RetryJob(job.id, message), fail: (message) => aiStore.FailJob(job.id, message), progressId });
+        retry: (message, options) => aiStore.RetryJob(job.id, message, options), fail: (message) => aiStore.FailJob(job.id, message), progressId });
     }
   }
 
@@ -262,7 +271,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
       LogInfo('AI advert job ' + job.id + ' completed for requisition ' + job.requestId + '.');
     } catch (error) {
       HandleFailure({ queueName: 'ADVERT', jobKey: job.id, job, error, label: 'AI advert job ' + job.id, fallbackMessage: 'AI advert generation failed.',
-        retry: (message) => vacancyStore.RetryAdvertJob(job.id, message), fail: (message) => vacancyStore.FailAdvertJob(job.id, message), progressId });
+        retry: (message, options) => vacancyStore.RetryAdvertJob(job.id, message, options), fail: (message) => vacancyStore.FailAdvertJob(job.id, message), progressId });
     }
   }
 
@@ -324,7 +333,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
       if (error.unusableResponse) {
         if (job.attempts < MaximumInvalidResponseAttempts) {
           const nextAttemptAtMs = ScheduleRetry({ queueName: 'APPLICATION', jobKey: job.id, job, error, label, message, errorCode: ErrorCategories.INVALID_RESPONSE,
-            retry: (retryMessage) => applicationStore.RetryAssessment(job, retryMessage) });
+            retry: (retryMessage, options) => applicationStore.RetryAssessment(job, retryMessage, options) });
           RetryProgress(progressId, ErrorCategories.INVALID_RESPONSE, nextAttemptAtMs);
           return;
         }
@@ -335,7 +344,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
         return;
       }
       HandleFailure({ queueName: 'APPLICATION', jobKey: job.id, job, error, label, fallbackMessage: 'Application assessment failed.',
-        retry: (retryMessage) => applicationStore.RetryAssessment(job, retryMessage), fail: (failMessage) => applicationStore.FailAssessment(job, failMessage), progressId });
+        retry: (retryMessage, options) => applicationStore.RetryAssessment(job, retryMessage, options), fail: (failMessage) => applicationStore.FailAssessment(job, failMessage), progressId });
     }
   }
 
@@ -419,7 +428,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
       LogInfo('AI outcome draft ' + job.id + ' completed for application ' + job.applicationId + '.');
     } catch (error) {
       HandleFailure({ queueName: 'OUTCOME', jobKey: job.id, job, error, label: 'AI outcome draft ' + job.id, fallbackMessage: 'Outcome draft generation failed.',
-        retry: (message) => outcomeStore.RetryDraft(job.id, message), fail: (message) => outcomeStore.FailDraft(job.id, message), progressId });
+        retry: (message, options) => outcomeStore.RetryDraft(job.id, message, options), fail: (message) => outcomeStore.FailDraft(job.id, message), progressId });
     }
   }
 
@@ -436,7 +445,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
       LogInfo('AI question pack ' + job.id + ' completed for application ' + job.applicationId + '.');
     } catch (error) {
       HandleFailure({ queueName: 'QUESTION_PACK', jobKey: job.id, job, error, label: 'AI question pack ' + job.id, fallbackMessage: 'Question pack generation failed.',
-        retry: (message) => questionPackStore.RetryDraft(job.id, message), fail: (message) => questionPackStore.FailDraft(job.id, message), progressId });
+        retry: (message, options) => questionPackStore.RetryDraft(job.id, message, options), fail: (message) => questionPackStore.FailDraft(job.id, message), progressId });
     }
   }
 
@@ -467,7 +476,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
       LogInfo('AI interview summary ' + job.id + ' completed for application ' + job.applicationId + '.');
     } catch (error) {
       HandleFailure({ queueName: 'SUMMARY', jobKey: job.id, job, error, label: 'AI interview summary ' + job.id, fallbackMessage: 'Interview summary generation failed.',
-        retry: (message) => summaryStore.RetryDraft(job.id, message), fail: (message) => summaryStore.FailDraft(job.id, message), progressId });
+        retry: (message, options) => summaryStore.RetryDraft(job.id, message, options), fail: (message) => summaryStore.FailDraft(job.id, message), progressId });
     }
   }
 
@@ -502,7 +511,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
       LogInfo('AI rubric draft finished for requisition ' + job.requestId + '.');
     } catch (error) {
       HandleFailure({ queueName: 'RUBRIC', jobKey: job.requestId, job, error, label: 'AI rubric draft for requisition ' + job.requestId, fallbackMessage: 'Rubric drafting failed.',
-        retry: () => job.rows.forEach((row) => vacancyStore.RetryRubricDraft(row.id)), fail: () => job.rows.forEach((row) => vacancyStore.FailRubricDraft(row.id)), progressId });
+        retry: (message, options) => job.rows.forEach((row) => vacancyStore.RetryRubricDraft(row.id, options)), fail: () => job.rows.forEach((row) => vacancyStore.FailRubricDraft(row.id)), progressId });
     }
   }
 

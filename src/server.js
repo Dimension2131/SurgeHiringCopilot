@@ -482,8 +482,14 @@ async function StartApplication() {
   const server = app.listen(config.port, config.host);
   server.on('listening', () => {
     Logger.LogInfo('Surge Hiring Copilot is running at http://localhost:' + config.port);
-    Logger.LogInfo('AI mode: ' + config.aiMode.toUpperCase() + (config.aiMode === 'mock' ? ' (synthetic responses; Gemini is not contacted).' : ' (live Gemini requests enabled).'));
-    Logger.LogInfo('AI worker concurrency: ' + config.aiWorkerConcurrency + '; maximum model attempts per task: ' + config.geminiMaxModelAttempts + '.');
+    Logger.LogInfo('AI mode: ' + config.aiMode.toUpperCase() + (config.aiMode === 'mock'
+      ? ' (synthetic responses; Gemini is not contacted).'
+      : ' (live Gemini requests enabled).'));
+    const configuredGeminiCredentialCount = Array.isArray(config.geminiApiKeys) ? config.geminiApiKeys.length : (config.geminiApiKey ? 1 : 0);
+    Logger.LogInfo('AI provider: Gemini; configured credential slots: ' + configuredGeminiCredentialCount +
+      ' (key values hidden); secondary credential is used for transient outage recovery only, not HTTP 429 quota rotation; worker concurrency: ' +
+      config.aiWorkerConcurrency + '; maximum models per credential: ' + config.geminiMaxModelAttempts +
+      '; maximum total model requests per task attempt: ' + config.geminiMaxTotalModelAttempts + '.');
     Logger.LogInfo('Database file: ' + config.databasePath);
     if (config.demoMode) {
       Logger.LogWarn('DEMO MODE is on: the demo accounts share one password. Use made-up data only.');
