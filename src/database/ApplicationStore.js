@@ -14,7 +14,7 @@ const { EnsureExtractionTable } = require('./CvExtractionStore');
 
 const ApplicationStatusList = ToSqlList(Object.values(ApplicationStatuses));
 
-// I describe the applications table in one place, so the first-run create and the later rebuild cannot drift
+// Describes the applications table in one place, so the first-run create and the later rebuild cannot drift
 // apart. The status CHECK lists every stage in ApplicationStatuses.
 function ApplicationTableDefinition(tableName) {
   return (
@@ -33,7 +33,7 @@ function ApplicationTableDefinition(tableName) {
   );
 }
 
-// The columns I copy across when I rebuild the table. Columns added later come through AddColumnIfMissing.
+// The columns copied across when the table is rebuilt. Columns added later come through AddColumnIfMissing.
 const ApplicationColumnsToCopy = [
   'id', 'request_id', 'candidate_id', 'cv_original_name', 'cv_storage_path', 'cv_mime_type', 'cv_text', 'status',
   'submitted_at', 'assessment_status', 'assessment_error', 'cv_retention_deleted_at', 'shortlisted_by', 'shortlisted_at',
@@ -41,10 +41,10 @@ const ApplicationColumnsToCopy = [
   'rejection_decided_by', 'rejection_decided_at', 'rejection_decision_note', 'submitted_name', 'rejection_held_at',
 ].join(', ');
 
-// SQLite cannot change a CHECK rule in place, so when an older table does not allow every current stage I
-// rebuild it: make the new table, copy every row, drop the old one and rename. The swap is one transaction, so
+// SQLite cannot change a CHECK rule in place, so when an older table does not allow every current stage the
+// table is rebuilt: make the new table, copy every row, drop the old one and rename. The swap is one transaction, so
 // a failure leaves the old table untouched. Every row keeps its id and its status. Foreign keys are switched
-// off while I swap (that setting can only change outside a transaction), and I check every link before committing.
+// off during the swap (that setting can only change outside a transaction) and every link is checked before committing.
 function UpgradeApplicationStatusRule(db) {
   const table = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'vacancy_applications'").get();
   if (!table || Object.values(ApplicationStatuses).every((status) => table.sql.includes("'" + status + "'"))) return;
@@ -68,7 +68,7 @@ function UpgradeApplicationStatusRule(db) {
   }
 }
 
-// I add the columns that were not in the very first version of the table. I run it on the live table and on the
+// Adds the columns that were not in the very first version of the table. It runs on the live table and on the
 // rebuilt one, so both always end up with the same columns.
 function AddUpgradeColumns(db, tableName) {
   AddColumnIfMissing(db, tableName, 'assessment_status', "TEXT NOT NULL DEFAULT 'PENDING' CHECK (assessment_status IN ('PENDING', 'RUNNING', 'ASSESSED', 'MANUAL_REVIEW', 'FAILED', 'EXPIRED'))");
@@ -89,7 +89,7 @@ function AddUpgradeColumns(db, tableName) {
   AddColumnIfMissing(db, tableName, 'rejection_held_at', 'TEXT');
 }
 
-// I keep candidate identity and application status separate from the anonymous assessment profile.
+// Keeps candidate identity and application status separate from the anonymous assessment profile.
 function CreateApplicationStore(db) {
   db.exec(ApplicationTableDefinition('vacancy_applications'));
   db.exec('CREATE INDEX IF NOT EXISTS idx_vacancy_applications_candidate ON vacancy_applications(candidate_id, submitted_at DESC);');
@@ -127,7 +127,12 @@ function CreateApplicationStore(db) {
     'CREATE INDEX IF NOT EXISTS idx_application_identity_audit_application ON application_identity_access_audit(application_id, accessed_at DESC);'
   );
 
-  // I put interrupted assessment jobs back in the queue and recover any applications that were pending before this phase.
+  // Records which model, prompt version and thinking level produced each assessment. Old rows keep the empty default.
+  AddColumnIfMissing(db, 'application_profiles', 'ai_model', "TEXT NOT NULL DEFAULT ''");
+  AddColumnIfMissing(db, 'application_profiles', 'prompt_version', "TEXT NOT NULL DEFAULT ''");
+  AddColumnIfMissing(db, 'application_profiles', 'thinking_level', "TEXT NOT NULL DEFAULT ''");
+
+  // Puts interrupted assessment jobs back in the queue and recover any applications that were pending before this phase.
   db.exec("UPDATE application_ai_jobs SET status = 'QUEUED', updated_at = datetime('now') WHERE status = 'RUNNING';");
   EnsureExtractionTable(db);
   // A CV still waiting to be read by the extraction worker has no text yet, so it must not get an assessment job
@@ -164,9 +169,10 @@ function CreateApplicationStore(db) {
       ' cv_retention_deleted_at AS cvRetentionDeletedAt FROM vacancy_applications WHERE id = ?'
     ),
     saveProfile: db.prepare(
-      'INSERT INTO application_profiles (application_id, profile_json, judgements_json, must_have_coverage, overall_score)' +
-      ' VALUES (?, ?, ?, ?, ?) ON CONFLICT(application_id) DO UPDATE SET profile_json = excluded.profile_json,' +
+      'INSERT INTO application_profiles (application_id, profile_json, judgements_json, must_have_coverage, overall_score, ai_model, prompt_version, thinking_level)' +
+      ' VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(application_id) DO UPDATE SET profile_json = excluded.profile_json,' +
       ' judgements_json = excluded.judgements_json, must_have_coverage = excluded.must_have_coverage,' +
+      ' ai_model = excluded.ai_model, prompt_version = excluded.prompt_version, thinking_level = excluded.thinking_level,' +
       " overall_score = excluded.overall_score, assessed_at = datetime('now')"
     ),
     markAssessed: db.prepare("UPDATE vacancy_applications SET assessment_status = 'ASSESSED', assessment_error = NULL WHERE id = ? AND cv_retention_deleted_at IS NULL AND cv_text <> ''"),
@@ -178,7 +184,7 @@ function CreateApplicationStore(db) {
     markFailed: db.prepare("UPDATE vacancy_applications SET assessment_status = 'FAILED', assessment_error = ? WHERE id = ? AND assessment_status = 'RUNNING'"),
     listAssessments: db.prepare(
       'SELECT a.id AS applicationId, a.status AS status, a.rejection_reason AS rejectionReason, a.rejection_held_at AS rejectionHeldAt, p.profile_json AS profileJson, p.judgements_json AS judgementsJson,' +
-      ' p.must_have_coverage AS mustHaveCoverage, p.overall_score AS overallScore, p.assessed_at AS assessedAt, ' + ScoredByPerson('a.id') + ' AS scoredByPerson' +
+      ' p.must_have_coverage AS mustHaveCoverage, p.overall_score AS overallScore, p.assessed_at AS assessedAt, p.ai_model AS aiModel, p.prompt_version AS promptVersion, p.thinking_level AS thinkingLevel, ' + ScoredByPerson('a.id') + ' AS scoredByPerson' +
       ' FROM vacancy_applications a JOIN application_profiles p ON p.application_id = a.id' +
       " WHERE a.request_id = ? AND (a.assessment_status = 'ASSESSED' OR " + ScoredByPerson('a.id') + ') ORDER BY a.id'
     ),
@@ -237,7 +243,7 @@ function CreateApplicationStore(db) {
     auditIdentity: db.prepare('INSERT INTO application_identity_access_audit (application_id, actor_id, access_reason) VALUES (?, ?, ?)'),
   };
 
-  // I save the candidate's application and its durable assessment job together, so neither can be left half-created.
+  // Saves the candidate's application and its durable assessment job together, so neither can be left half-created.
   function CreateApplication(application) {
     try {
       return RunInTransaction(db, () => {
@@ -262,7 +268,7 @@ function CreateApplicationStore(db) {
     }
   }
 
-  // I atomically claim one queued assessment and mark its application as running.
+  // Atomically claim one queued assessment and mark its application as running.
   function ClaimNextAssessment() {
     return RunInTransaction(db, () => {
       const job = statements.nextAssessment.get();
@@ -273,24 +279,27 @@ function CreateApplicationStore(db) {
     });
   }
 
-  // I return only the text and vacancy reference needed for assessment, never the candidate identity or original file name.
+  // Returns only the text and vacancy reference needed for assessment, never the candidate identity or original file name.
   function FindAssessmentInput(applicationId) {
     const row = statements.assessmentInput.get(applicationId);
     return row ? Object.assign({}, row) : null;
   }
 
-  // I save the anonymous profile, evidence and deterministic scores together before completing the queue job.
-  function SaveAssessment(job, profile, judgements, scores) {
+  // Saves the anonymous profile, evidence and deterministic scores together before completing the queue job. meta
+  // ({ model, promptVersion, thinkingLevel }) records how the assessment was produced; missing parts are stored as ''.
+  function SaveAssessment(job, profile, judgements, scores, meta) {
+    const how = meta || {};
     return RunInTransaction(db, () => {
       const changed = statements.markAssessed.run(job.applicationId);
       if (Number(changed.changes) === 0) throw new Error('The CV has expired or is no longer available for assessment.');
-      statements.saveProfile.run(job.applicationId, JSON.stringify(profile), JSON.stringify(judgements), scores.mustHaveCoverage, scores.overallScore);
+      statements.saveProfile.run(job.applicationId, JSON.stringify(profile), JSON.stringify(judgements), scores.mustHaveCoverage, scores.overallScore,
+        String(how.model || ''), String(how.promptVersion || ''), String(how.thinkingLevel || ''));
       statements.completeJob.run(job.id);
       return { ok: true };
     });
   }
 
-  // I stop assessment without a score when redaction or readable evidence is not safe enough for AI processing.
+  // Stops assessment without a score when redaction or readable evidence is not safe enough for AI processing.
   function SetManualReview(job, message) {
     return RunInTransaction(db, () => {
       statements.manualReview.run(String(message || 'Manual review is required.').slice(0, 300), job.applicationId);
@@ -299,7 +308,7 @@ function CreateApplicationStore(db) {
     });
   }
 
-  // I keep temporary provider failures retryable using the existing queue backoff policy.
+  // Keeps temporary provider failures retryable using the existing queue backoff policy.
   function RetryAssessment(job, message, options = {}) {
     return RunInTransaction(db, () => {
       statements.retryJob.run(options.preserveAttempt ? 1 : 0, String(message || 'Temporary AI failure.').slice(0, 300), job.id);
@@ -307,7 +316,7 @@ function CreateApplicationStore(db) {
     });
   }
 
-  // I record a final provider or configuration failure without creating an unsupported score.
+  // Records a final provider or configuration failure without creating an unsupported score.
   function FailAssessment(job, message) {
     return RunInTransaction(db, () => {
       statements.failJob.run(String(message || 'AI assessment failed.').slice(0, 300), job.id);
@@ -318,7 +327,7 @@ function CreateApplicationStore(db) {
   return {
     CreateApplication,
     ClaimNextAssessment,
-    // I expose aggregate queue counts for console diagnostics without revealing candidate identities or CV data.
+    // Exposes aggregate queue counts for console diagnostics without revealing candidate identities or CV data.
     GetAssessmentQueueStats() {
       const jobs = statements.assessmentQueueStats.get();
       const applications = statements.applicationAssessmentStats.get();
@@ -335,7 +344,7 @@ function CreateApplicationStore(db) {
         manualReviewApplications: Number(applications.manualReviewApplications),
       };
     },
-    // I safely retry eligible failures from the HR screening page. A retry is allowed only while the original
+    // Safely retry eligible failures from the HR screening page. A retry is allowed only while the original
     // redacted source text is still retained; expired or empty CV records stay failed for manual resolution.
     RetryFailedAssessments() {
       return RunInTransaction(db, () => {
@@ -356,11 +365,11 @@ function CreateApplicationStore(db) {
     SetManualReview,
     RetryAssessment,
     FailAssessment,
-    // I list the candidate's own status cards without returning private CV or assessment fields.
+    // Lists the candidate's own status cards without returning private CV or assessment fields.
     ListForCandidate(candidateId) { return statements.listForCandidate.all(candidateId).map((row) => Object.assign({}, row)); },
-    // I check for a duplicate before doing expensive extraction work.
+    // Checks for a duplicate before doing expensive extraction work.
     HasApplication(candidateId, requestId) { return Boolean(statements.findForCandidate.get(candidateId, requestId)); },
-    // I return anonymised profiles and evidence only; the application identity is not joined into this result.
+    // Returns anonymised profiles and evidence only; the application identity is not joined into this result.
     ListAssessmentsForVacancy(requestId) {
       return statements.listAssessments.all(requestId).map((row) => ({
         applicationId: row.applicationId,
@@ -373,19 +382,22 @@ function CreateApplicationStore(db) {
         overallScore: row.overallScore,
         scoredByPerson: Boolean(row.scoredByPerson),
         assessedAt: row.assessedAt,
+        aiModel: row.aiModel,
+        promptVersion: row.promptVersion,
+        thinkingLevel: row.thinkingLevel,
       }));
     },
-    // I return only the ids of applications that need a person to read the CV, because no safe score exists for them.
+    // Returns only the ids of applications that need a person to read the CV, because no safe score exists for them.
     ListManualReviewForVacancy(requestId) {
       return statements.listManualReview.all(requestId).map((row) => ({ applicationId: row.applicationId, reason: row.reason || '' }));
     },
-    // I count the applications that are not scored yet (waiting, running or failed) without returning anything about them.
+    // Counts the applications that are not scored yet (waiting, running or failed) without returning anything about them.
     CountUnassessedForVacancy(requestId) {
       return Number(statements.countUnassessed.get(requestId).total);
     },
-    // I find only applications whose vacancy has been closed for at least twelve months.
+    // Finds only applications whose vacancy has been closed for at least twelve months.
     ListExpiredCvArtifacts() { return statements.listExpired.all().map((row) => Object.assign({}, row)); },
-    // I clear the CV file, its original name, extracted text and anonymous profile but keep the application identity record.
+    // Clears the CV file, its original name, extracted text and anonymous profile but keep the application identity record.
     DeleteCvArtifacts(applicationId) {
       return RunInTransaction(db, () => {
         statements.deleteProfile.run(applicationId);
@@ -397,15 +409,15 @@ function CreateApplicationStore(db) {
         return { ok: true };
       });
     },
-    // I return only what screening needs to decide whether an application may be shortlisted: which vacancy it
-    // belongs to, its stage and whether it was assessed. I never join the candidate here.
+    // Returns only what screening needs to decide whether an application may be shortlisted: which vacancy it
+    // belongs to, its stage and whether it was assessed. The candidate is never joined here.
     FindApplicationForScreening(applicationId) {
       const row = statements.findForScreening.get(applicationId);
       return row ? Object.assign({}, row) : null;
     },
-    // I move an assessed application from RECEIVED to SHORTLISTED and record who did it and when. The stage is
-    // checked inside the UPDATE, so two clicks at once cannot both succeed. I return true only if this call changed it.
-    // I park the application for the hiring manager and remember the stage it came from.
+    // Moves an assessed application from RECEIVED to SHORTLISTED and record who did it and when. The stage is
+    // checked inside the UPDATE, so two clicks at once cannot both succeed. Returns true only if this call changed it.
+    // Parks the application for the hiring manager and remember the stage it came from.
     MarkRejectionRecommended(applicationId, actorId, reason) {
       const result = db.prepare('UPDATE vacancy_applications SET rejection_previous_status = status, status = ?,' +
         ' rejection_recommended_by = ?, rejection_reason = ?, rejection_recommended_at = CURRENT_TIMESTAMP,' +
@@ -416,27 +428,27 @@ function CreateApplicationStore(db) {
       return Number(result.changes) === 1;
     },
 
-    // I undo a recommendation that nobody has decided yet.
+    // Undoes a recommendation that nobody has decided yet.
     WithdrawRejectionRecommendation(applicationId) {
       const result = db.prepare('UPDATE vacancy_applications SET status = rejection_previous_status, rejection_reason = NULL' +
         ' WHERE id = ? AND status = ? AND rejection_held_at IS NULL').run(applicationId, ApplicationStatuses.REJECTION_RECOMMENDED);
       return Number(result.changes) === 1;
     },
 
-    // I find what I need to check who may decide on an application.
+    // Finds what is needed to check who may decide on an application.
     FindRejectionContext(applicationId) {
       return db.prepare('SELECT a.status AS status, a.request_id AS vacancyId, h.hiring_manager_id AS hiringManagerId' +
         ' FROM vacancy_applications a JOIN hiring_requests h ON h.id = a.request_id WHERE a.id = ?').get(applicationId) || null;
     },
 
-    // I list the vacancies where this person has recommendations waiting.
+    // Lists the vacancies where this person has recommendations waiting.
     ListVacancyIdsAwaitingDecision(userId) {
       return db.prepare('SELECT DISTINCT a.request_id AS vacancyId FROM vacancy_applications a' +
         ' JOIN hiring_requests h ON h.id = a.request_id WHERE a.status = ? AND h.hiring_manager_id = ?')
         .all(ApplicationStatuses.REJECTION_RECOMMENDED, userId).map((row) => row.vacancyId);
     },
 
-    // I decide a whole batch in one transaction, so it is saved completely or not at all. A confirmed rejection calls
+    // Decides a whole batch in one transaction, so it is saved completely or not at all. A confirmed rejection calls
     // onRejected(applicationId) inside that transaction, so the stage and the candidate's message are saved together.
     // A held one keeps its stage and is only marked, and can later be released (confirm) or reverted (override).
     DecideRejections(applicationIds, actorId, { isConfirmed, isHold, note, onRejected, onConfirmed }) {
@@ -459,18 +471,18 @@ function CreateApplicationStore(db) {
       const result = statements.markShortlisted.run(ApplicationStatuses.SHORTLISTED, actorId, applicationId, ApplicationStatuses.RECEIVED);
       return Number(result.changes) === 1;
     },
-    // I return the candidate's name and email. Only the reveal path may call this, after it has written the audit row.
+    // Returns the candidate's name and email. Only the reveal path may call this, after it has written the audit row.
     FindCvText(applicationId) {
       const row = db.prepare('SELECT cv_text AS cvText FROM vacancy_applications WHERE id = ?').get(applicationId);
       return row && row.cvText ? row.cvText : '';
     },
 
-    // I look up the name and email behind an application.
+    // Looks up up the name and email behind an application.
     FindCandidateContact(applicationId) {
       const row = statements.findContact.get(applicationId);
       return row ? { name: row.name, email: row.email || '' } : null;
     },
-    // I leave an audit record whenever a later authorised workflow reveals an application's identity.
+    // Leaves an audit record whenever a later authorised workflow reveals an application's identity.
     RecordIdentityAccess(applicationId, actorId, reason) {
       const cleanReason = String(reason || '').trim().slice(0, 300);
       if (!cleanReason) throw new Error('An identity access reason is required.');

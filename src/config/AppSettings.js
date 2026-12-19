@@ -4,16 +4,30 @@ const path = require('path');
 
 const ProjectRoot = path.resolve(__dirname, '..', '..');
 
-// I keep the supported Gemini choices in priority order, so live mode works safely with one API key.
+// Default model order for live mode; one API key is enough.
 const DefaultGeminiModels = Object.freeze([
   'gemini-3.5-flash-lite',
   'gemini-3.8-flash',
   'gemini-4-hydrogen',
 ]);
 
-// I read a setting that should be a whole number, like PORT. If it is missing I use the fallback. If it
-// is there but is not a sensible number I stop with a clear message, because starting up with a wrong
-// value would only cause confusing problems later.
+// Which configured model each kind of task prefers, best first. A model is used only when it is also in
+// GEMINI_MODELS, and GEMINI_TASK_MODELS overrides single tasks. Order matters: the first configured ASSESSMENT entry is
+// the only model that scores CVs, so candidates ranked together are always scored by the same model.
+const DefaultTaskModelPreferences = Object.freeze({
+  SKILLS: Object.freeze(['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen']),
+  ASSESSMENT: Object.freeze(['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite']),
+  ADVERT: Object.freeze(['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen']),
+  OUTCOME: Object.freeze(['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen']),
+  RUBRIC: Object.freeze(['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen']),
+  QUESTION_PACK: Object.freeze(['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen']),
+  SUMMARY: Object.freeze(['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen']),
+});
+
+const ModelIdPattern = /^[a-zA-Z0-9._-]+$/;
+
+// Returns the whole-number setting, or the fallback when it is missing. Throws when it is present but outside
+// min..max, because starting with a wrong value only causes confusing problems later.
 function ReadWholeNumberSetting(value, fallback, name, min, max) {
   if (value === undefined || value === '') {
     return fallback;
@@ -25,8 +39,7 @@ function ReadWholeNumberSetting(value, fallback, name, min, max) {
   return parsed;
 }
 
-// I read an explicit on/off feature flag. Unlike optional settings, a typo is an error so a feature is never
-// accidentally exposed because someone wrote an unfamiliar value.
+// Returns an explicit on/off flag. Throws on an unfamiliar value so a typo never exposes a feature.
 function ReadBooleanSetting(value, fallback, name) {
   if (value === undefined) return fallback;
   const normalized = String(value).trim().toLowerCase();
@@ -36,9 +49,8 @@ function ReadBooleanSetting(value, fallback, name) {
   throw new Error(name + ' must be true or false.');
 }
 
-// I read the word that the sign-in artwork spells out. Empty means the default, RASH. I make it upper case and
-// accept only a short run of letters, digits, spaces and a few simple marks, so it always fits the artwork
-// and can be placed in the page without any risk. A bad value stops start-up with a clear message.
+// Returns the word the sign-in artwork spells out: upper case, 1 to 10 letters, digits, spaces or . & ! ? -, so it
+// always fits the artwork and is safe to place in the page. Empty gives the fallback; anything else throws.
 function ReadArtworkWordSetting(value, fallback, name) {
   const word = String(value === undefined ? '' : value).trim().replace(/\s+/g, ' ').toUpperCase();
   if (word === '') {
@@ -50,9 +62,8 @@ function ReadArtworkWordSetting(value, fallback, name) {
   return word;
 }
 
-// I read a setting that should be a web address, like the tunnel address, and return only its "origin"
-// (https://name.example.com). I need that exact form because the request guard compares origins
-// character for character, so a stray slash or path would make a good address fail.
+// Returns only the origin of a web-address setting (https://name.example.com), or null when empty.
+// Why: the request guard compares origins character for character, so a stray slash or path would make a good address fail.
 function ReadWebAddressSetting(value, name, requireHttps) {
   if (!value) {
     return null;
@@ -72,15 +83,50 @@ function ReadWebAddressSetting(value, name, requireHttps) {
   return parsed.origin;
 }
 
-// I gather every setting the app needs into one frozen object, so the rest of the code never touches
-// process.env directly. I check the important ones (like the session secret) up front, so a bad .env
-// fails immediately with a helpful message instead of failing halfway through a sign-in. "source" and
-// "overrides" exist only so my tests can run without a real .env file.
+// Returns { model: ms, default: ms } from "model=ms,default=ms", or undefined when unset. A model entry applies to
+// that model; default applies to every model without an entry and replaces the built-in gaps for them.
+function ReadPacingSetting(value, name) {
+  const text = String(value === undefined ? '' : value).trim();
+  if (!text) return undefined;
+  const result = {};
+  for (const part of text.split(',')) {
+    const [key, amount, ...extra] = part.split('=').map((item) => item.trim());
+    const milliseconds = Number(amount);
+    if (extra.length || !key || (key !== 'default' && !ModelIdPattern.test(key)) || !amount ||
+      !Number.isInteger(milliseconds) || milliseconds < 1000 || milliseconds > 600000) {
+      throw new Error(name + ' must look like gemini-3.8-flash=15000,default=15000 with each gap between 1000 and 600000 milliseconds.');
+    }
+    result[key] = milliseconds;
+  }
+  return Object.freeze(result);
+}
+
+// Returns the default task preferences with any "TASK=model,model;TASK=model" overrides applied.
+function ReadTaskModelSetting(value, name) {
+  const merged = Object.assign({}, DefaultTaskModelPreferences);
+  const text = String(value === undefined ? '' : value).trim();
+  if (!text) return Object.freeze(merged);
+  for (const part of text.split(';').map((item) => item.trim()).filter(Boolean)) {
+    const separator = part.indexOf('=');
+    const task = separator < 0 ? '' : part.slice(0, separator).trim().toUpperCase();
+    const models = separator < 0 ? [] : part.slice(separator + 1).split(',').map((item) => item.trim()).filter(Boolean);
+    if (!Object.hasOwn(DefaultTaskModelPreferences, task) || !models.length || models.some((model) => !ModelIdPattern.test(model))) {
+      throw new Error(name + ' must look like ASSESSMENT=gemini-4-hydrogen,gemini-3.8-flash;SKILLS=gemini-3.5-flash-lite using these tasks: ' +
+        Object.keys(DefaultTaskModelPreferences).join(', ') + '.');
+    }
+    merged[task] = Object.freeze([...new Set(models)]);
+  }
+  return Object.freeze(merged);
+}
+
+// Collects every setting into one frozen object so the rest of the code never reads process.env, and checks the
+// important ones (like the session secret) up front so a bad .env fails at start-up. "source" and "overrides"
+// exist only so tests can run without a real .env file.
 function LoadEnvironment(source, overrides) {
   const env = source || process.env;
 
   const port = ReadWholeNumberSetting(env.PORT, 3000, 'PORT', 1, 65535);
-  // If APP_ORIGIN is not set I fall back to localhost, so a plain local run needs no extra setup.
+  // APP_ORIGIN defaults to localhost so a plain local run needs no setup.
   const appOrigin = ReadWebAddressSetting(env.APP_ORIGIN, 'APP_ORIGIN', false) || 'http://localhost:' + port;
   const tunnelOrigin = ReadWebAddressSetting((env.TUNNEL_ORIGIN || '').trim(), 'TUNNEL_ORIGIN', true);
 
@@ -108,8 +154,7 @@ function LoadEnvironment(source, overrides) {
     throw new Error('DEMO_MODE is true, so DEMO_SHARED_PASSWORD in .env must be at least 4 characters.');
   }
 
-  // These are the addresses one of my pages can be opened from. The request guard only accepts a request
-  // that changes data (anything other than a plain read) when it comes from one of these.
+  // Origins a page may be opened from; the request guard accepts a data-changing request only from one of these.
   const allowedOrigins = new Set([appOrigin, 'http://localhost:' + port, 'http://127.0.0.1:' + port]);
   if (tunnelOrigin) {
     allowedOrigins.add(tunnelOrigin);
@@ -121,14 +166,14 @@ function LoadEnvironment(source, overrides) {
 
   const aiMode = (env.AI_MODE || 'mock').toLowerCase();
   if (!['live', 'mock'].includes(aiMode)) throw new Error('AI_MODE must be live or mock.');
-  // I prefer an explicit ordered list, but I keep the old single-model setting working for existing .env files.
+  // GEMINI_MODELS is the ordered list; the older single GEMINI_MODEL setting still works.
   const configuredGeminiModels = typeof env.GEMINI_MODELS === 'string' && env.GEMINI_MODELS.trim()
     ? env.GEMINI_MODELS.split(',').map((model) => model.trim()).filter(Boolean)
     : env.GEMINI_MODEL
       ? [env.GEMINI_MODEL.trim(), ...DefaultGeminiModels.filter((model) => model !== env.GEMINI_MODEL.trim())]
       : [...DefaultGeminiModels];
   const geminiModels = [...new Set(configuredGeminiModels)];
-  if (!geminiModels.length || geminiModels.some((model) => !/^[a-zA-Z0-9._-]+$/.test(model))) {
+  if (!geminiModels.length || geminiModels.some((model) => !ModelIdPattern.test(model))) {
     throw new Error('GEMINI_MODELS must be a comma-separated list of valid model IDs.');
   }
   if (geminiModels.length > 10) throw new Error('GEMINI_MODELS can contain no more than 10 model IDs.');
@@ -152,7 +197,12 @@ function LoadEnvironment(source, overrides) {
   const geminiRetryBaseMs = ReadWholeNumberSetting(env.GEMINI_RETRY_BASE_MS, 5000, 'GEMINI_RETRY_BASE_MS', 1000, 600000);
   const geminiRetryMaxMs = ReadWholeNumberSetting(env.GEMINI_RETRY_MAX_MS, 300000, 'GEMINI_RETRY_MAX_MS', 1000, 86400000);
   if (geminiRetryMaxMs < geminiRetryBaseMs) throw new Error('GEMINI_RETRY_MAX_MS must not be smaller than GEMINI_RETRY_BASE_MS.');
-  const aiTaskTimeoutMs = ReadWholeNumberSetting(env.AI_TASK_TIMEOUT_MS, 120000, 'AI_TASK_TIMEOUT_MS', 10000, 900000);
+  // Limit: the default budget covers one 90 s assessment request plus a second attempt on the standby credential.
+  const aiTaskTimeoutMs = ReadWholeNumberSetting(env.AI_TASK_TIMEOUT_MS, 180000, 'AI_TASK_TIMEOUT_MS', 10000, 900000);
+  // Unset keeps the conservative free-tier gaps built into GeminiModelSelector.
+  const geminiPacingMs = ReadPacingSetting(env.GEMINI_PACING_MS, 'GEMINI_PACING_MS');
+  const geminiTaskModelPreferences = ReadTaskModelSetting(env.GEMINI_TASK_MODELS, 'GEMINI_TASK_MODELS');
+
   const aiWorkerConcurrency = ReadWholeNumberSetting(env.AI_WORKER_CONCURRENCY, 2, 'AI_WORKER_CONCURRENCY', 1, 4);
   // CV reading limits. A PDF over MAX_CV_PAGES, or one that takes longer than the time budget, goes to a person.
   const maxCvPages = ReadWholeNumberSetting(env.MAX_CV_PAGES, 30, 'MAX_CV_PAGES', 1, 300);
@@ -179,8 +229,8 @@ function LoadEnvironment(source, overrides) {
 
   const config = Object.assign(
     {
-      // I only let this computer connect directly. The tunnel program runs here and connects locally, so
-      // nothing else on the network can reach the app without going through it.
+      // Why: only this computer connects directly; the tunnel program runs here and connects locally, so nothing
+      // else on the network reaches the app except through it.
       host: env.HOST || '127.0.0.1',
       port,
       appOrigin,
@@ -202,6 +252,8 @@ function LoadEnvironment(source, overrides) {
       geminiModels,
       geminiModel: geminiModels[0],
       geminiTimeoutMs,
+      geminiPacingMs,
+      geminiTaskModelPreferences,
       geminiMaxModelAttempts,
       geminiMaxTotalModelAttempts,
       geminiMaxAttempts,
@@ -227,12 +279,12 @@ function LoadEnvironment(source, overrides) {
       passwordResetMinutes: 30,
       demoMode,
       demoSharedPassword,
-      // I keep the rate limits here so I can tune them in one place. Each limit counts requests inside its window.
+      // Rate limits; each counts requests inside its window.
       loginLimit: 10,
       loginWindowMs: 15 * 60 * 1000,
       registerLimit: 10,
       registerWindowMs: 60 * 60 * 1000,
-      // After a failed sign-in I pause this long before answering, which slows down repeated guessing.
+      // Pause after a failed sign-in before answering, which slows down repeated guessing.
       failureDelayMs: 300,
       // Changes to job requisitions and job roles are limited too, in case of a runaway script.
       requestWriteLimit: 60,
@@ -243,4 +295,4 @@ function LoadEnvironment(source, overrides) {
   return Object.freeze(config);
 }
 
-module.exports = { LoadEnvironment, DefaultGeminiModels };
+module.exports = { LoadEnvironment, DefaultGeminiModels, DefaultTaskModelPreferences };

@@ -1,26 +1,11 @@
 'use strict';
 
 const { ErrorCategories, IsModelSpecificFailure } = require('./GeminiErrorClassifier');
+const { DefaultTaskModelPreferences } = require('../config/AppSettings');
 
-// The ONE place that says which configured model each kind of task prefers. A model ID is only ever used if it is
-// also listed in GEMINI_MODELS, so .env stays the source of truth for what exists; this table only sets the order.
-// Quality-sensitive tasks (assessment, interview material) keep the most capable model first; short, low-risk
-// drafting tasks start with the fast model. The weakest model is always last, never preferred for assessment.
-const TaskModelPreferences = Object.freeze({
-  // Short, bounded generation jobs use the higher-throughput model first. This conserves the smaller
-  // daily allowances for CV assessments while keeping a stronger model available as fallback.
-  SKILLS: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'],
-  ASSESSMENT: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'],
-  ADVERT: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'],
-  OUTCOME: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'],
-  RUBRIC: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'],
-  QUESTION_PACK: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'],
-  SUMMARY: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'],
-});
-
-// Minimum gap between two requests to the same model. Google no longer publishes free-tier limits in its docs
-// (they are shown only in AI Studio), so these conservative gaps come from the project's own AI Studio readings
-// and can be overridden with the client's pacing option.
+// Limit: minimum gap between two requests to the same model. Google no longer publishes free-tier limits in its docs
+// (they are shown only in AI Studio), so these conservative gaps come from the project's own AI Studio readings.
+// GEMINI_PACING_MS overrides them.
 const DefaultPacingMs = Object.freeze({ 'gemini-3.5-flash-lite': 5000, default: 15000 });
 const ModelUnavailableDisableMs = 24 * 60 * 60 * 1000;
 const MinimumCooldownMs = 1000;
@@ -35,13 +20,13 @@ function NewRecord(model) {
   };
 }
 
-// I track how every configured model is behaving, keep cooldowns, and order candidates for a task. State is
-// written through to ai_model_health when a store is supplied, so a restart does not forget a cooldown.
+// Tracks how every configured model behaves, keeps cooldowns and orders candidates per task. State is written
+// through to ai_model_health when a store is supplied, so a restart does not forget a cooldown.
 function CreateModelSelector({ models, healthStore, now, random, dailyResetDelayMs, taskModelPreferences, defaultPacingMs }) {
   const clock = typeof now === 'function' ? now : Date.now;
   const roll = typeof random === 'function' ? random : Math.random;
   const configuredModels = [...new Set(Array.isArray(models) ? models : [])];
-  const preferences = taskModelPreferences || TaskModelPreferences;
+  const preferences = taskModelPreferences || DefaultTaskModelPreferences;
   const pacingDefaults = defaultPacingMs || DefaultPacingMs;
   const records = new Map();
   for (const model of configuredModels) records.set(model, NewRecord(model));
@@ -56,18 +41,29 @@ function CreateModelSelector({ models, healthStore, now, random, dailyResetDelay
 
   function ActiveUntilMs(record) { return Math.max(record.cooldownUntilMs, record.disabledUntilMs); }
 
+  // Returns the minimum gap in milliseconds: the model's own override, else the override default, else the built-in gap.
   function GetPacingMs(model, overrides) {
     if (overrides && Number.isFinite(overrides[model])) return overrides[model];
+    if (overrides && Number.isFinite(overrides.default)) return overrides.default;
     return pacingDefaults[model] !== undefined ? pacingDefaults[model] : pacingDefaults.default;
   }
 
-  // I return the models to try for a task, best first, skipping any in cooldown or disabled. When none can be
-  // used I throw an error that says how long to wait (or that configuration is wrong), so the job is scheduled
-  // instead of every model being hammered.
-  function OrderModels(taskName) {
-    const at = clock();
+  function OrderedModelsForTask(taskName) {
     const preferred = preferences[taskName] || [];
-    const ordered = [...new Set([...preferred, ...configuredModels])].filter((model) => records.has(model));
+    return [...new Set([...preferred, ...configuredModels])].filter((model) => records.has(model));
+  }
+
+  // Returns the configured model a task prefers most, or undefined when no model is configured.
+  function GetPreferredModel(taskName) {
+    return OrderedModelsForTask(taskName)[0];
+  }
+
+  // Returns the models to try for a task, best first, skipping any in cooldown or disabled; onlyModel limits the list
+  // to that one model. Throws when none can be used, saying how long to wait (or that configuration is wrong), so the
+  // job is scheduled instead of every model being hammered.
+  function OrderModels(taskName, onlyModel) {
+    const at = clock();
+    const ordered = onlyModel ? OrderedModelsForTask(taskName).filter((model) => model === onlyModel) : OrderedModelsForTask(taskName);
     const usable = ordered.filter((model) => ActiveUntilMs(records.get(model)) <= at);
     if (usable.length) return usable;
 
@@ -109,8 +105,8 @@ function CreateModelSelector({ models, healthStore, now, random, dailyResetDelay
     Persist(record);
   }
 
-  // I record one failed attempt on a model and apply the right cooldown. Failures that are not the model's fault
-  // (bad key, bad request, task budget) are counted nowhere and never cool a model down.
+  // Records one failed attempt and applies the right cooldown. Failures that are not the model's fault (bad key,
+  // bad request, task budget) are counted nowhere and never cool a model down.
   function RecordFailure(model, classification, error) {
     const record = records.get(model);
     if (!record || !classification || !IsModelSpecificFailure(classification.category)) return;
@@ -153,7 +149,7 @@ function CreateModelSelector({ models, healthStore, now, random, dailyResetDelay
     Persist(record);
   }
 
-  // I return counters only, for HR diagnostics. No prompts, keys or personal data are ever included.
+  // Returns counters only, for HR diagnostics: never prompts, keys or personal data.
   function GetSnapshot() {
     const at = clock();
     return configuredModels.map((model) => {
@@ -180,7 +176,7 @@ function CreateModelSelector({ models, healthStore, now, random, dailyResetDelay
     });
   }
 
-  return { OrderModels, RecordSuccess, RecordFailure, GetSnapshot, GetPacingMs };
+  return { OrderModels, GetPreferredModel, RecordSuccess, RecordFailure, GetSnapshot, GetPacingMs };
 }
 
-module.exports = { CreateModelSelector, TaskModelPreferences };
+module.exports = { CreateModelSelector };
