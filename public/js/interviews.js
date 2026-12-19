@@ -756,5 +756,8 @@
     }
   }
 
-  Start().catch(() => { status.textContent = 'I could not load this page. Please refresh.'; });
+  // The skeleton in the page stands in for the lists until the first load has finished, whether it worked or not.
+  const loadingSkeleton = document.querySelector('.skeleton-list');
+  Start().catch(() => { status.textContent = 'I could not load this page. Please refresh.'; })
+    .finally(() => { if (loadingSkeleton) loadingSkeleton.hidden = true; });
 })();

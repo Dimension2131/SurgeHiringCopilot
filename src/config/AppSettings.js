@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('path');
+const { ReadBrand } = require('./Brand');
 
 const ProjectRoot = path.resolve(__dirname, '..', '..');
 
@@ -242,6 +243,7 @@ function LoadEnvironment(source, overrides) {
       sessionIdleMs: ReadWholeNumberSetting(env.SESSION_IDLE_MINUTES, 30, 'SESSION_IDLE_MINUTES', 1, 1440) * 60 * 1000,
       sessionMaxMs: ReadWholeNumberSetting(env.SESSION_MAX_HOURS, 8, 'SESSION_MAX_HOURS', 1, 168) * 60 * 60 * 1000,
       loginArtworkWord: ReadArtworkWordSetting(env.LOGIN_ART_WORD, 'RASH', 'LOGIN_ART_WORD'),
+      brand: ReadBrand(env),
       databasePath,
       emailMode,
       aiMode,

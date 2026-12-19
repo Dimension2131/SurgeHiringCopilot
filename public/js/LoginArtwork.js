@@ -322,6 +322,19 @@
   }
 
   // ---- Drawing ----
+  // The pieces were drawn for a white page: dark and mid greys. On the dark theme the greys are turned light so they show,
+  // and the red stays red. A colour partway between grey and red (while a piece changes colour) is blended by how grey it is.
+  let darkTheme = Boolean(window.SurgeTheme && window.SurgeTheme.IsDark());
+  function ForTheme(colour) {
+    if (!darkTheme) return colour;
+    const spread = Math.max(colour[0], colour[1], colour[2]) - Math.min(colour[0], colour[1], colour[2]);
+    const greyness = 1 - Clamp01(spread / 60);
+    if (greyness === 0) return colour;
+    const level = (colour[0] + colour[1] + colour[2]) / 3;
+    const flipped = 252 - level * 0.95;
+    return [Mix(colour[0], flipped, greyness), Mix(colour[1], flipped + 2, greyness), Mix(colour[2], flipped + 5, greyness)];
+  }
+
   function Rgb(colour, lighten) {
     return 'rgb(' + Math.round(Mix(colour[0], 255, lighten)) + ',' + Math.round(Mix(colour[1], 255, lighten)) + ',' + Math.round(Mix(colour[2], 255, lighten)) + ')';
   }
@@ -397,11 +410,11 @@
     if (piece.burst) tokenMix = bursting ? 1 : Smooth(m * 3);
     else if (piece.carrier) tokenMix = Clamp01(Math.sin(Math.PI * m) * 1.8);
 
-    const colour = [
+    const colour = ForTheme([
       Mix(piece.colour[0], piece.targetColour[0], m),
       Mix(piece.colour[1], piece.targetColour[1], m),
       Mix(piece.colour[2], piece.targetColour[2], m),
-    ];
+    ]);
     const spareFade = piece.spare ? Smooth(m * 2) : 1;
     const drawX = m === 0 ? piece.homeX - piece.homeW / 2 + w / 2 + piece.spreadX * loose : x;
     context.save();
@@ -431,7 +444,7 @@
       context.save();
       context.translate(x, streak.y);
       context.globalAlpha = 0.3 * intensity;
-      context.fillStyle = streak.red ? 'rgb(214,90,99)' : 'rgb(190,195,202)';
+      context.fillStyle = streak.red ? 'rgb(214,90,99)' : (darkTheme ? 'rgb(120,127,137)' : 'rgb(190,195,202)');
       Pill(length, streak.thick);
       context.fill();
       context.restore();
@@ -480,7 +493,7 @@
   function DrawGutter(camX, dim) {
     const x = gutterX - camX;
     if (x < -40) return;
-    context.fillStyle = 'rgb(200,204,210)';
+    context.fillStyle = darkTheme ? 'rgb(86,93,103)' : 'rgb(200,204,210)';
     context.globalAlpha = 0.55 * (1 - dim);
     const half = Math.max(2.5, pitch * 0.5);
     for (let row = 0; row < rowCentres.length; row += 1) {
@@ -555,6 +568,11 @@
     window.cancelAnimationFrame(frameId);
     frameId = 0;
     pausedAt = window.performance.now();
+  }
+
+  // On a theme change the next frame already uses the new colours; with reduced motion nothing is running, so I draw once.
+  if (window.SurgeTheme) {
+    window.SurgeTheme.OnChange((dark) => { darkTheme = dark; if (reducedMotion) DrawAt(STATIC_AT, false); });
   }
 
   Resize();

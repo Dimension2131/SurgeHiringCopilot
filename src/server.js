@@ -1,5 +1,8 @@
 'use strict';
 
+const { Brand } = require('./config/Brand');
+const { CreateBrandedViews, ApplyBrandTokens } = require('./http/BrandedViews');
+
 const fs = require('fs');
 const path = require('path');
 const { CreateStaffAccountService } = require('./accounts/StaffAccountService');
@@ -108,7 +111,7 @@ function ServeArtworkPage(config, fileName) {
       return res.redirect('/app');
     }
     const html = await fs.promises.readFile(path.join(ViewsDirectory, fileName), 'utf8');
-    return res.type('html').send(html.replace('__LOGIN_ART_WORD__', escaped));
+    return res.type('html').send(ApplyBrandTokens(html.replace('__LOGIN_ART_WORD__', escaped), config.brand || Brand));
   };
 }
 
@@ -146,6 +149,7 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
 
   // I serve static files (CSS and browser scripts) before the session step, so serving them never creates a session.
   app.use(express.static(PublicDirectory, { index: false, dotfiles: 'ignore' }));
+  app.use(CreateBrandedViews(ViewsDirectory, config.brand || Brand));
   app.use(AccessGuards.CreateProxyNotice(config, logger));
 
   // Sessions live in the SQLite database when a store is passed in (the real server does), so restarting the
@@ -487,7 +491,7 @@ async function StartApplication() {
   const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService, vacancyService, applicationService, uploadCv, { sessionStore, screeningService, manualReviewService, rejectionService, managerCoverService, holidayService, availabilityService, bookingService, messageService, scoreService, progressService, decisionService, outcomeService, packService, summaryService, profileService, receivePhoto: profilePhotoUpload.receivePhoto, candidateAccountService, operationProgressService });
   const server = app.listen(config.port, config.host);
   server.on('listening', () => {
-    Logger.LogInfo('Surge Hiring Copilot is running at http://localhost:' + config.port);
+    Logger.LogInfo(Brand.fullName + ' is running at http://localhost:' + config.port);
     Logger.LogInfo('AI mode: ' + config.aiMode.toUpperCase() + (config.aiMode === 'mock'
       ? ' (synthetic responses; Gemini is not contacted).'
       : ' (live Gemini requests enabled).'));

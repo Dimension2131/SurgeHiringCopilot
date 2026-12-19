@@ -701,7 +701,10 @@
       manualSection.hidden = true;
       notice.hidden = true;
     }
-    SetLoading(true, 'Loading applications…');
+    // A refresh after an action keeps the list on screen, so I only mark it busy. The loading line and its skeleton
+    // are for a first load, where they sit in the empty space the cards will fill.
+    if (keepFilters) rankedSection.setAttribute('aria-busy', 'true');
+    else SetLoading(true, 'Loading applications…');
     const result = await Surge.GetJson('/api/screening/vacancies/' + encodeURIComponent(vacancyId) + '/applications');
     if (thisRequestNumber !== latestRequestNumber) return;
     SetLoading(false);

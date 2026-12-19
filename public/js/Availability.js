@@ -72,22 +72,25 @@
     FillLengthChoices();
   }
 
-  // I ask for a second click before deleting, without a pop-up.
-  async function ConfirmThenDelete(block, button) {
-    if (button.dataset.confirming !== 'yes') {
-      button.dataset.confirming = 'yes';
-      button.textContent = 'Confirm delete';
-      button.setAttribute('aria-label', 'Confirm delete of busy time on ' + FormatDateLabel(block.busyDate) + ' at ' + block.startTime);
-      return;
-    }
-    await Surge.RunWithButtonDisabled(button, async () => {
-      const result = await Surge.SendJson('DELETE', '/api/availability/' + encodeURIComponent(block.busyDate) + '/' + encodeURIComponent(block.startTime));
-      if (result.status !== 200) {
-        Surge.ShowText(pageError, (result.data && result.data.error) || 'Something went wrong. Please try again.');
-        return;
-      }
-      Surge.ShowSuccessNotice('Busy time removed.');
-      await LoadAvailability();
+  // I remove a busy time at once and offer Undo; the delete is only sent when the Undo time is up.
+  function DeleteWithUndo(block, row) {
+    row.hidden = true;
+    Surge.ShowUndoNotice('Removed busy time on ' + FormatDateLabel(block.busyDate) + ' at ' + block.startTime + '.', {
+      onUndo: () => { row.hidden = false; },
+      onCommit: async (options) => {
+        try {
+          const result = await Surge.SendJson('DELETE', '/api/availability/' + encodeURIComponent(block.busyDate) + '/' + encodeURIComponent(block.startTime), {}, options);
+          if (result.status !== 200) {
+            row.hidden = false;
+            Surge.ShowText(pageError, (result.data && result.data.error) || 'Something went wrong. Please try again.');
+            return;
+          }
+          await LoadAvailability();
+        } catch (error) {
+          row.hidden = false;
+          ReportConnectionProblem(error);
+        }
+      },
     });
   }
 
@@ -101,7 +104,7 @@
     const deleteButton = CreateElement('button', 'ghost small danger', 'Delete');
     deleteButton.type = 'button';
     deleteButton.setAttribute('aria-label', 'Delete busy time on ' + FormatDateLabel(block.busyDate) + ' at ' + block.startTime);
-    deleteButton.addEventListener('click', () => ConfirmThenDelete(block, deleteButton).catch(ReportConnectionProblem));
+    deleteButton.addEventListener('click', () => DeleteWithUndo(block, row));
     actionCell.appendChild(deleteButton);
     row.appendChild(actionCell);
     return row;

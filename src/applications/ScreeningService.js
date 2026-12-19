@@ -1,5 +1,7 @@
 'use strict';
 
+const { Brand } = require('../config/Brand');
+
 const { RankApplications, IsCvAssessableCriterion } = require('./ApplicationScoring');
 const { NoEvidenceMessage } = require('./ApplicationAssessment');
 const { ApplicationStatuses } = require('../config/ApplicationWorkflow');
@@ -192,7 +194,7 @@ function CreateScreeningService({ applicationStore, vacancyStore, emailService, 
     if (!contact || !contact.email) return Refuse(409, 'This candidate has no email address on file.');
     applicationStore.RecordIdentityAccess(applicationId, actorId, TestEmailAuditReason);
     try {
-      const sent = await emailService.Send({ to: contact.email, subject: 'Test message from Surge Hiring Copilot',
+      const sent = await emailService.Send({ to: contact.email, subject: 'Test message from ' + Brand.fullName,
         text: 'This is a test message about your application. No action is needed.' });
       return { ok: true, status: 200, previewUrl: sent.previewUrl };
     } catch (error) {

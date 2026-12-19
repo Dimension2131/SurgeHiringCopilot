@@ -1,5 +1,8 @@
 'use strict';
 
+const { Brand } = require('../config/Brand');
+const { BuildActionEmail } = require('../email/EmailTemplates');
+
 // I hold the rules for a candidate changing their own name or email. Staff details come from the IT administrator,
 // so staff are refused here. Both changes need the current password, and a new email waits until it is confirmed.
 const crypto = require('node:crypto');
@@ -74,11 +77,9 @@ function CreateCandidateAccountService({ database, emailService, config, logger,
     });
     // The link opens a page with a button, so a mail scanner that opens links cannot confirm the change by itself.
     const confirmUrl = config.appOrigin + '/confirm-email?token=' + encodeURIComponent(token);
-    const isSent = await TrySendEmail({
-      to: newEmail, redirectUsername: user.username, subject: 'Confirm your new Surge Hiring Copilot email',
-      text: 'Confirm this new email address within one hour: ' + confirmUrl + '\n\nIf you did not ask for this, ignore this email.',
-      html: '<p><a href="' + confirmUrl + '">Confirm this new email address</a>. This link expires in one hour.</p><p>If you did not ask for this, ignore this email.</p>',
-    });
+    const isSent = await TrySendEmail(Object.assign({ to: newEmail, redirectUsername: user.username, subject: 'Confirm your new ' + Brand.fullName + ' email' },
+      BuildActionEmail({ heading: 'Confirm your new email', intro: 'Press the button below to confirm this as the email address for your account. The link expires in 1 hour.',
+        buttonLabel: 'Confirm email address', url: confirmUrl, footnote: 'If you did not ask for this, ignore this email.' })));
     if (!isSent) {
       emailChanges.DeletePendingChange(user.id);
       return Refuse(503, 'The confirmation email could not be sent, so nothing was changed. Please try again later.');
@@ -101,8 +102,8 @@ function CreateCandidateAccountService({ database, emailService, config, logger,
     // An address that was never verified may be a typing mistake that belongs to a stranger, so I do not write to it.
     if (change.oldEmail && change.isOldEmailVerified) {
       await TrySendEmail({
-        to: change.oldEmail, redirectUsername: change.username, subject: 'Your Surge Hiring Copilot email was changed',
-        text: 'The email address on your Surge Hiring Copilot account has been changed. If you did not make this change, contact the administrator.',
+        to: change.oldEmail, redirectUsername: change.username, subject: 'Your ' + Brand.fullName + ' email was changed',
+        text: 'The email address on your ' + Brand.fullName + ' account has been changed. If you did not make this change, contact the administrator.',
       });
     }
     return { ok: true, status: 200, userId: change.userId, authVersion };

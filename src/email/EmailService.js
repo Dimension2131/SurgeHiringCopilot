@@ -1,5 +1,8 @@
 'use strict';
 
+const { Brand } = require('../config/Brand');
+const { BuildMessageEmail } = require('./EmailTemplates');
+
 const nodemailer = require('nodemailer');
 const { BuildCalendarFile } = require('./CalendarFile');
 const { CalendarSettings } = require('../config/CalendarRules');
@@ -17,7 +20,7 @@ function CreateEmailService(config, logger) {
           const account = await nodemailer.createTestAccount();
           return { transport: nodemailer.createTransport({ host: account.smtp.host, port: account.smtp.port,
             secure: account.smtp.secure, auth: { user: account.user, pass: account.pass } }),
-            from: config.emailFrom || 'Surge Hiring Copilot <no-reply@surgehiring.example>' };
+            from: config.emailFrom || Brand.fullName + ' <no-reply@' + Brand.domain + '>' };
         }
         if (config.emailMode === 'gmail_redirect') {
           return { transport: nodemailer.createTransport({ service: 'gmail', auth: {
@@ -40,7 +43,7 @@ function CreateEmailService(config, logger) {
     const recipient = config.emailMode === 'gmail_redirect'
       ? config.gmailRedirectBase.replace('{username}', encodeURIComponent(redirectUsername || String(to).split('@')[0]))
       : to;
-    const mail = { from: setup.from, to: recipient, subject, text, html };
+    const mail = { from: setup.from, to: recipient, subject, text, html: html || BuildMessageEmail({ subject, text }) };
     // The invite names the person's own address even when delivery is redirected, and the sender as organiser.
     if (invite) {
       const bracketed = /<([^>]+)>/.exec(setup.from);

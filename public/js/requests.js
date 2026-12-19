@@ -477,23 +477,25 @@
       empty.textContent = 'There are no job requisitions yet.';
     }
 
+    // Every cell carries its column name. A wide screen ignores it; a phone turns each row into a card and shows it as the label.
+    const Labelled = (cell, label) => { cell.dataset.label = label; return cell; };
     requests.forEach((request) => {
       const row = document.createElement('tr');
-      row.appendChild(CreateElement('td', '', request.reference));
-      const titleCell = document.createElement('td');
+      row.appendChild(Labelled(CreateElement('td', '', request.reference), 'Reference'));
+      const titleCell = Labelled(document.createElement('td'), 'Job title');
       const link = CreateElement('a', '', request.jobTitle);
       link.href = '#' + request.id;
       titleCell.appendChild(link);
       row.appendChild(titleCell);
-      row.appendChild(CreateElement('td', '', request.jobRoleName));
-      row.appendChild(CreateElement('td', 'number', request.positions));
+      row.appendChild(Labelled(CreateElement('td', '', request.jobRoleName), 'Job role'));
+      row.appendChild(Labelled(CreateElement('td', 'number', request.positions), 'People'));
       if (showRequester) {
-        row.appendChild(CreateElement('td', '', request.requesterName));
+        row.appendChild(Labelled(CreateElement('td', '', request.requesterName), 'Requested by'));
       }
-      const statusCell = document.createElement('td');
+      const statusCell = Labelled(document.createElement('td'), 'Status');
       statusCell.appendChild(CreateStatusBadge(request.status, request.statusLabel));
       row.appendChild(statusCell);
-      row.appendChild(CreateElement('td', '', FormatTimestamp(request.updatedAt)));
+      row.appendChild(Labelled(CreateElement('td', '', FormatTimestamp(request.updatedAt)), 'Updated'));
       rows.appendChild(row);
     });
   }
@@ -1470,6 +1472,8 @@
   document.getElementById('publish-vacancy').addEventListener('click', PublishVacancy);
   document.getElementById('edit-request').addEventListener('click', () => { window.location.hash = '#edit-' + openRequest.request.id; });
   document.getElementById('form-cancel').addEventListener('click', () => { window.location.hash = editingId ? '#' + editingId : ''; });
+  // On a phone the history starts folded, so the actions above it are not pushed a screen away. It stays open on a wide screen.
+  if (window.matchMedia('(max-width: 40rem)').matches) document.getElementById('history-section').open = false;
   document.getElementById('withdraw-confirm').addEventListener('change', (event) => {
     document.getElementById('withdraw-submit').disabled = !event.target.checked;
   });

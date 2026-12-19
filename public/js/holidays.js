@@ -341,7 +341,7 @@
         const deleteButton = CreateElement('button', 'ghost small danger', 'Delete');
         deleteButton.type = 'button';
         deleteButton.setAttribute('aria-label', 'Delete ' + holiday.name + ' on ' + holiday.holidayDate);
-        deleteButton.addEventListener('click', () => ConfirmThenDelete(holiday, deleteButton));
+        deleteButton.addEventListener('click', () => DeleteWithUndo(holiday, row));
         actionCell.append(editButton, ' ', deleteButton);
       } else {
         actionCell.textContent = 'Past';
@@ -422,23 +422,22 @@
     });
   }
 
-  // I ask for a second click before deleting, without a pop-up.
-  async function ConfirmThenDelete(holiday, button) {
-    if (button.dataset.confirming !== 'yes') {
-      button.dataset.confirming = 'yes';
-      button.textContent = 'Confirm delete';
-      button.setAttribute('aria-label', 'Confirm delete of ' + holiday.name + ' on ' + holiday.holidayDate);
-      return;
-    }
-    await Surge.RunWithButtonDisabled(button, async () => {
-      const result = await Surge.SendJson('DELETE', '/api/holidays/' + holiday.id);
-      if (result.status !== 200) {
-        Surge.ShowText(pageError, (result.data && result.data.error) || 'Something went wrong. Please try again.');
-        return;
-      }
-      if (editedHolidayId === holiday.id) StopEditing();
-      Surge.ShowSuccessNotice('Holiday deleted.');
-      await LoadHolidays();
+  // I delete without asking "are you sure": the row leaves the table at once and a notice offers Undo for a few seconds.
+  // The delete is only sent when that time is up, so Undo simply shows the row again.
+  function DeleteWithUndo(holiday, row) {
+    row.hidden = true;
+    if (editedHolidayId === holiday.id) StopEditing();
+    Surge.ShowUndoNotice('Deleted ' + holiday.name + ' (' + holiday.holidayDate + ').', {
+      onUndo: () => { row.hidden = false; },
+      onCommit: async (options) => {
+        const result = await Surge.SendJson('DELETE', '/api/holidays/' + holiday.id, {}, options);
+        if (result.status !== 200) {
+          row.hidden = false;
+          Surge.ShowText(pageError, (result.data && result.data.error) || 'Something went wrong. Please try again.');
+          return;
+        }
+        await LoadHolidays();
+      },
     });
   }
 

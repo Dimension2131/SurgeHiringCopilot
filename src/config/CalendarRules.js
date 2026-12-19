@@ -1,5 +1,7 @@
 'use strict';
 
+const { Brand } = require('./Brand');
+
 // I keep the values and wording of calendar invites here, so they can change in one place.
 const CalendarMethods = Object.freeze({ REQUEST: 'REQUEST', CANCEL: 'CANCEL' });
 
@@ -8,13 +10,13 @@ const CalendarSettings = Object.freeze({
   COMPANY_UTC_OFFSET: '+05:30',
   FILE_NAME: 'interview.ics',
   INTERVIEWER_TITLE_PREFIX: 'Candidate #',
-  PRODUCT_ID: '-//Surge Hiring Copilot//Interviews//EN',
-  UID_DOMAIN: 'surgehiring.example',
+  PRODUCT_ID: Brand.calendarProductId,
+  UID_DOMAIN: Brand.domain,
   LINE_MAX_BYTES: 75,
 });
 
 const CalendarMessages = Object.freeze({
-  DESCRIPTION: 'Open Surge Hiring Copilot for details.',
+  DESCRIPTION: 'Open ' + Brand.fullName + ' for details.',
   CONFIRMED_SUBJECT: 'Interview confirmed',
   RESCHEDULED_SUBJECT: 'Interview rescheduled',
   CANCELLED_SUBJECT: 'Your interview was cancelled',

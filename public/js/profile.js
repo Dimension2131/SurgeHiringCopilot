@@ -74,7 +74,7 @@
     body.append('photo', file);
     Find('photo-status').textContent = 'Uploading…';
     try {
-      const response = await fetch('/api/profile/photo', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'SurgeApp' }, body });
+      const response = await fetch('/api/profile/photo', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': Surge.Brand.requestMarker }, body });
       if (response.status === 401) { Surge.GoToSignIn(); return; }
       const data = await response.json().catch(() => null);
       if (!response.ok) {

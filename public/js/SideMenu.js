@@ -22,6 +22,12 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
   if (result.status !== 200 || !result.data || !result.data.user) return;
 
   const user = result.data.user;
+  // A signed-in person gets the avatar menu's theme button, so I remove the one in the public header, and the Home crumb
+  // and the brand go to their workspace.
+  const publicThemeButton = document.querySelector('#public-career-nav #theme-toggle');
+  if (publicThemeButton) publicThemeButton.remove();
+  const homeCrumb = document.getElementById('crumb-home');
+  if (homeCrumb) homeCrumb.setAttribute('href', '/app');
   // I fill the shared identity area on every page, including Profile, where no page-specific script owns it.
   const userName = document.getElementById('user-name');
   const userRole = document.getElementById('user-role');
@@ -31,17 +37,17 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
   // I keep the candidate journey separate from staff tools, while the server remains responsible for access.
   // Profile is not listed here: it lives in the avatar menu for every role.
   const entries = isCandidate ? [
-    { href: '/app', label: 'Workspace', icon: 'home' },
-    { href: '/vacancies', label: 'Browse vacancies', icon: 'search' },
-    { href: '/applications', label: 'My applications', icon: 'document' },
+    { href: '/app', label: 'Workspace', short: 'Home', icon: 'home' },
+    { href: '/vacancies', label: 'Browse vacancies', short: 'Vacancies', icon: 'search' },
+    { href: '/applications', label: 'My applications', short: 'Applications', icon: 'document' },
   ] : [
     { href: '/app', label: 'Home', icon: 'home', show: true },
-    { href: '/requests', label: 'Job requisitions', icon: 'document', show: user.abilities.viewRequests },
+    { href: '/requests', label: 'Job requisitions', short: 'Requisitions', icon: 'document', show: user.abilities.viewRequests },
     { href: '/screening', label: 'Screening', icon: 'search', show: user.abilities.viewScreening },
-    { href: '/outcomes', label: 'Outcome messages', icon: 'mail', show: user.abilities.viewScreening },
+    { href: '/outcomes', label: 'Outcome messages', short: 'Outcomes', icon: 'mail', show: user.abilities.viewScreening },
     { href: '/interviews', label: 'Interviews', icon: 'calendar', show: user.abilities.bookInterviews || user.abilities.respondToInterviews },
-    { href: '/availability', label: 'My availability', icon: 'clock', show: user.abilities.manageOwnAvailability },
-    { href: '/rejections', label: 'Rejection approvals', icon: 'reject', show: user.role === 'PROJECT_LEADER' },
+    { href: '/availability', label: 'My availability', short: 'Availability', icon: 'clock', show: user.abilities.manageOwnAvailability },
+    { href: '/rejections', label: 'Rejection approvals', short: 'Rejections', icon: 'reject', show: user.role === 'PROJECT_LEADER' },
     { href: '/job-roles', label: 'Job roles', icon: 'briefcase', show: user.abilities.manageJobRoles },
     { href: '/accounts', label: 'Accounts', icon: 'users', show: user.abilities.manageAccounts },
     { href: '/holidays', label: 'Holidays', icon: 'sun', show: user.abilities.manageHolidays },
@@ -59,6 +65,7 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
     briefcase: ['M5 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z', 'M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7', 'M3 13h18'],
     users: ['M5.5 8.5a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0', 'M2.5 20c0-3.3 2.9-6 6.5-6s6.5 2.7 6.5 6', 'M15.5 5.3a3.4 3.4 0 0 1 0 6.4', 'M18 14.4c1.9.8 3.5 2.6 3.5 5.6'],
     clock: ['M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0', 'M12 7v5l3 2'],
+    more: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'],
     sun: ['M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0', 'M12 2v2', 'M12 20v2', 'M4.9 4.9l1.4 1.4', 'M17.7 17.7l1.4 1.4', 'M2 12h2', 'M20 12h2', 'M4.9 19.1l1.4-1.4', 'M17.7 6.3l1.4-1.4'],
   };
   // I draw one line icon as an svg element from the path lists above.
@@ -68,7 +75,7 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.setAttribute('fill', 'none');
     svg.setAttribute('stroke', 'currentColor');
-    svg.setAttribute('stroke-width', IconStrokeWidth);
+    svg.setAttribute('stroke-width', name === 'more' ? '3.4' : IconStrokeWidth);
     svg.setAttribute('stroke-linecap', 'round');
     svg.setAttribute('stroke-linejoin', 'round');
     svg.setAttribute('aria-hidden', 'true');
@@ -88,11 +95,16 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
   // I put the wordmark at the top of the dark sidebar; the top bar hides its own copy on wide screens.
   const brand = document.createElement('p');
   brand.className = 'sidebar-brand';
-  brand.appendChild(document.createTextNode('surge'));
+  const brandLink = document.createElement('a');
+  brandLink.className = 'sidebar-brand-link';
+  brandLink.href = '/app';
+  brandLink.setAttribute('aria-label', Surge.Brand.lowerName + ' ' + Surge.Brand.product + ', go to Home');
+  brandLink.appendChild(document.createTextNode(Surge.Brand.lowerName));
   const brandProduct = document.createElement('span');
   brandProduct.className = 'sidebar-brand-product';
-  brandProduct.textContent = 'Hiring Copilot';
-  brand.appendChild(brandProduct);
+  brandProduct.textContent = Surge.Brand.product;
+  brandLink.appendChild(brandProduct);
+  brand.appendChild(brandLink);
   menu.appendChild(brand);
   const caption = document.createElement('p');
   caption.className = 'sidebar-caption';
@@ -100,18 +112,70 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
   menu.appendChild(caption);
   const list = document.createElement('div');
   list.className = 'sidebar-items';
-  entries.forEach((entry) => {
+  // On a phone the menu is a bottom bar. It fits four links and a More button, so a longer staff menu puts the rest in a sheet
+  // that opens above the bar. The sheet holds copies of the links; whichever copy is hidden by the layout is not read out.
+  const MaximumBarLinks = 5;
+  const hasOverflow = entries.length > MaximumBarLinks;
+  const barLinkCount = hasOverflow ? MaximumBarLinks - 1 : entries.length;
+  function MakeLink(entry, extraClass) {
     const link = document.createElement('a');
-    link.className = 'sidebar-link';
+    link.className = 'sidebar-link' + (extraClass ? ' ' + extraClass : '');
     link.href = entry.href;
     link.appendChild(BuildIcon(entry.icon));
+    // The bar on a phone has room for one short word under each icon, so every link carries both labels and the layout shows one.
     const text = document.createElement('span');
+    text.className = 'sidebar-label-long';
     text.textContent = entry.label;
     link.appendChild(text);
+    if (entry.short && entry.short !== entry.label) {
+      const shortText = document.createElement('span');
+      shortText.className = 'sidebar-label-short';
+      shortText.textContent = entry.short;
+      shortText.setAttribute('aria-hidden', 'true');
+      link.appendChild(shortText);
+      link.classList.add('has-short-label');
+    }
     // I expose the current location to assistive technology as well as showing it visually.
     if (window.location.pathname === entry.href) link.setAttribute('aria-current', 'page');
-    list.appendChild(link);
-  });
+    return link;
+  }
+  entries.forEach((entry, index) => list.appendChild(MakeLink(entry, index >= barLinkCount ? 'sidebar-link-overflow' : '')));
+  if (hasOverflow) {
+    const overflow = entries.slice(barLinkCount);
+    const moreButton = document.createElement('button');
+    moreButton.type = 'button';
+    moreButton.className = 'sidebar-link sidebar-more';
+    moreButton.setAttribute('aria-expanded', 'false');
+    moreButton.setAttribute('aria-controls', 'sidebar-sheet');
+    moreButton.appendChild(BuildIcon('more'));
+    const moreText = document.createElement('span');
+    moreText.textContent = 'More';
+    moreButton.appendChild(moreText);
+    if (overflow.some((entry) => window.location.pathname === entry.href)) moreButton.dataset.current = 'yes';
+    const sheet = document.createElement('div');
+    sheet.id = 'sidebar-sheet';
+    sheet.className = 'sidebar-sheet';
+    sheet.hidden = true;
+    overflow.forEach((entry) => sheet.appendChild(MakeLink(entry, 'sidebar-sheet-link')));
+    const scrim = document.createElement('div');
+    scrim.className = 'sidebar-scrim';
+    scrim.hidden = true;
+    const SetSheet = (open) => {
+      sheet.hidden = !open;
+      scrim.hidden = !open;
+      moreButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    moreButton.addEventListener('click', () => {
+      SetSheet(sheet.hidden);
+      if (!sheet.hidden) { const first = sheet.querySelector('a'); if (first) first.focus(); }
+    });
+    scrim.addEventListener('click', () => SetSheet(false));
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !sheet.hidden) { SetSheet(false); moreButton.focus(); }
+    });
+    list.appendChild(moreButton);
+    menu.append(sheet, scrim);
+  }
   menu.appendChild(list);
   main.before(menu);
 
@@ -182,6 +246,7 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
     profileLink.textContent = 'Profile';
     if (window.location.pathname === '/profile') profileLink.setAttribute('aria-current', 'page');
     actions.appendChild(profileLink);
+    if (window.SurgeTheme) actions.appendChild(window.SurgeTheme.BuildButton('avatar-item'));
     if (signOutButton) actions.appendChild(signOutButton);
 
     panel.append(identity, actions);
@@ -260,3 +325,14 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
   if (document.body.classList.contains('careers-page')) document.body.classList.add('app-page');
   document.body.classList.add('signed-in-shell');
 })().catch(() => {});
+
+// I give the top bar a soft shadow once the page underneath has scrolled, so it reads as sitting above the content.
+// The workspace is the thing that scrolls on these pages, not the window.
+(function SetUpTopbarShadow() {
+  const topbar = document.querySelector('.topbar');
+  const workspace = document.querySelector('.workspace');
+  if (!topbar || !workspace) return;
+  const Update = () => topbar.classList.toggle('is-scrolled', workspace.scrollTop > 4);
+  workspace.addEventListener('scroll', Update, { passive: true });
+  Update();
+})();

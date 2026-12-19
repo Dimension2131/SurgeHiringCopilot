@@ -3,17 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Careers - Surge Hiring Copilot</title>
+  <title>__CAREERS__ - __BRAND__</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/Theme.js"></script>
   <script src="/js/Common.js" defer></script>
   <script src="/js/SelectMenu.js" defer></script>
   <script src="/js/SideMenu.js" defer></script>
   <script src="/js/Vacancies.js" defer></script>
+  <script src="/js/ThemeToggle.js" defer></script>
 </head>
 <body class="careers-page">
   <header class="topbar">
-    <p class="wordmark">surge <span id="product-name" class="product">Careers</span></p>
+    <p class="wordmark">__BRAND_LOWER__ <span id="product-name" class="product">__CAREERS__</span></p>
     <nav id="public-career-nav" class="topbar-actions" aria-label="Account"><a class="button-link secondary-link" href="/">Sign in</a><a class="button-link primary-link" href="/register">Create account</a></nav>
     <div id="shell-user" class="who" hidden>
       <p class="who-text"><span id="user-name" class="who-name">Loading</span> <span id="user-role" class="who-role"></span></p>
@@ -21,9 +23,11 @@
     </div>
   </header>
   <main class="workspace wide" aria-labelledby="vacancies-title">
+    <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a id="crumb-home" href="/">Home</a></li><li><a id="crumb-careers" href="/vacancies" aria-current="page">Careers</a></li><li id="crumb-vacancy" hidden><span id="crumb-vacancy-title" aria-current="page"></span></li></ol></nav>
     <div class="page-heading"><h1 id="vacancies-title">Explore career opportunities</h1></div>
     <p id="vacancy-loading" class="loading-message" role="status">Loading open vacancies…</p>
-    <p class="lead">Browse current opportunities at Surge. You can read vacancies without an account; a verified candidate account is required to apply.</p>
+    <p class="lead">Browse current opportunities at __BRAND__. You can read vacancies without an account; a verified candidate account is required to apply.</p>
+    <div class="skeleton-list" aria-hidden="true" id="vacancy-skeleton"><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div></div>
     <p id="vacancy-error" class="error" role="alert" hidden></p>
     <section id="vacancy-list" aria-label="Open vacancies"></section>
     <section id="vacancy-detail" hidden aria-label="Vacancy details">

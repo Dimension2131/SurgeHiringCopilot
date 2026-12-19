@@ -1,5 +1,7 @@
 'use strict';
 
+const { Brand } = require('../config/Brand');
+
 const SafeMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 // I build the guard that protects every request that changes something (anything other than a plain read,
@@ -14,7 +16,7 @@ function CreateRequestGuard(config) {
     }
     const origin = req.get('origin');
     const marker = req.get('x-requested-with');
-    if (!origin || !config.allowedOrigins.has(origin) || marker !== 'SurgeApp') {
+    if (!origin || !config.allowedOrigins.has(origin) || marker !== Brand.requestMarker) {
       return res.status(403).json({ error: "That request didn't come from this site, so it was blocked." });
     }
     return next();
@@ -181,9 +183,15 @@ function CreateErrorHandler(logger) {
 
 // I answer any address that no route matched. API addresses get a JSON answer (the page scripts expect
 // JSON); everything else gets a plain text answer.
+const NotFoundPage = require('node:path').resolve(__dirname, '..', '..', 'views', 'not-found.html');
+
 function NotFoundHandler(req, res) {
   if (req.path.startsWith('/api/')) {
     return res.status(404).json({ error: "That address doesn't exist." });
+  }
+  // A person who typed a wrong address in a browser gets the 404 page; anything else keeps the short plain answer.
+  if ((req.method === 'GET' || req.method === 'HEAD') && req.accepts(['html', 'text']) === 'html') {
+    return res.status(404).sendFile(NotFoundPage);
   }
   return res.status(404).type('text').send("That page doesn't exist.");
 }

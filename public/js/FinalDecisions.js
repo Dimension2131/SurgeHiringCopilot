@@ -103,17 +103,30 @@
     });
   }
 
-  // I withdraw a decision HR has not sent yet, then reload the list and say what happened.
-  async function WithdrawDecision(applicationId, button) {
-    await Surge.RunWithButtonDisabled(button, async () => {
-      const result = await Surge.PostJson(DecisionUrl + applicationId + '/withdraw', {});
-      await LoadList();
-      if (result.status === 200) Surge.ShowSuccessNotice('Decision withdrawn. The candidate can be decided on again.');
-      else status.textContent = (result.data && result.data.error) || 'I could not withdraw that. Please try again.';
+  // I withdraw a decision HR has not sent yet. The row leaves the list at once and a notice offers Undo; the withdrawal is only
+  // sent when that time is up, so Undo just shows the row again and the server never heard about it.
+  function WithdrawWithUndo(application, row) {
+    row.hidden = true;
+    Surge.ShowUndoNotice('Decision withdrawn for ' + application.label + '.', {
+      onUndo: () => { row.hidden = false; },
+      onCommit: async (options) => {
+        try {
+          const result = await Surge.SendJson('POST', DecisionUrl + application.applicationId + '/withdraw', {}, options);
+          if (result.status !== 200) {
+            row.hidden = false;
+            status.textContent = (result.data && result.data.error) || 'I could not withdraw that. Please try again.';
+            return;
+          }
+          await LoadList();
+        } catch (error) {
+          row.hidden = false;
+          status.textContent = 'I could not reach the server. Please try again.';
+        }
+      },
     });
   }
 
-  // I draw one decision that has not been sent yet. Withdrawing needs a second click to confirm.
+  // I draw one decision that has not been sent yet. Withdrawing is one click, with Undo.
   function AddDecidedApplication(application) {
     const row = document.createElement('section');
     row.className = 'screening-row';
@@ -122,15 +135,7 @@
     const button = AddText(row, 'button', 'Withdraw decision');
     button.type = 'button';
     button.className = 'ghost';
-    let isArmed = false;
-    button.addEventListener('click', () => {
-      if (!isArmed) {
-        isArmed = true;
-        button.textContent = 'Click again to confirm: withdraw';
-        return;
-      }
-      WithdrawDecision(application.applicationId, button);
-    });
+    button.addEventListener('click', () => WithdrawWithUndo(application, row));
     list.appendChild(row);
   }
 

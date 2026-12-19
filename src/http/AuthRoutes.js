@@ -1,5 +1,8 @@
 'use strict';
 
+const { Brand } = require('../config/Brand');
+const { BuildActionEmail } = require('../email/EmailTemplates');
+
 const express = require('express');
 const { RoleLabels } = require('../config/Roles');
 const { NormalizeUsername, IsLoginPassword, ValidateRegistration } = require('../util/InputValidation');
@@ -11,7 +14,7 @@ const { CanManageHolidays } = require('../config/HolidayRules');
 const { CanManageOwnAvailability } = require('../config/AvailabilityRules');
 const { CanBookInterviews, CanRespondToInterviews, CanCompleteInterviewPhases } = require('../config/InterviewPermissions');
 
-const SessionCookieName = 'surge.sid';
+const SessionCookieName = Brand.sessionCookieName;
 
 // This is the one message I show whenever a sign-in does not work, whether the username does not exist, the
 // password is wrong, or the details are in a shape that could never be valid. Using the same words for
@@ -208,9 +211,9 @@ function CreateAuthRouter({ accounts, config, logger, emailService, profileServi
     const verifyUrl = config.appOrigin + '/api/auth/verify-email?token=' + encodeURIComponent(token);
     let delivery = { sent: false };
     try {
-      delivery = await mailer.Send({ to: result.values.email, redirectUsername: result.values.username, subject: 'Verify your Surge Hiring Copilot email',
-      text: 'Hello ' + result.values.displayName + ',\n\nVerify your email within one hour: ' + verifyUrl,
-      html: '<p>Hello ' + EscapeHtml(result.values.displayName) + ',</p><p><a href="' + verifyUrl + '">Verify your email</a>. This link expires in one hour.</p>' });
+      delivery = await mailer.Send(Object.assign({ to: result.values.email, redirectUsername: result.values.username, subject: 'Verify your ' + Brand.fullName + ' email' },
+        BuildActionEmail({ heading: 'Verify your email', intro: 'Hello ' + result.values.displayName + ', press the button below to verify your email address and finish creating your account. The link expires in 1 hour.',
+          buttonLabel: 'Verify email', url: verifyUrl, footnote: 'If you did not create this account, you can ignore this email.' })));
     } catch (error) {
       logger.LogError('Candidate verification email could not be sent: ' + error.message);
     }
@@ -227,8 +230,9 @@ function CreateAuthRouter({ accounts, config, logger, emailService, profileServi
     if (reset) {
       const resetUrl = config.appOrigin + '/reset-password?token=' + encodeURIComponent(reset.token);
       try {
-        await mailer.Send({ to: reset.email, redirectUsername: reset.username, subject: 'Reset your Surge Hiring Copilot password', text: 'Reset your password within 30 minutes: ' + resetUrl,
-          html: '<p><a href="' + resetUrl + '">Reset your password</a>. This link expires in 30 minutes.</p>' });
+        await mailer.Send(Object.assign({ to: reset.email, redirectUsername: reset.username, subject: 'Reset your ' + Brand.fullName + ' password' },
+          BuildActionEmail({ heading: 'Reset your password', intro: 'Press the button below to choose a new password. The link expires in 30 minutes.',
+            buttonLabel: 'Reset password', url: resetUrl, footnote: 'If you did not ask for this, you can ignore this email. Your password has not changed.' })));
       } catch (error) {
         logger.LogError('Password reset email could not be sent: ' + error.message);
       }
@@ -249,7 +253,8 @@ function CreateAuthRouter({ accounts, config, logger, emailService, profileServi
     if (pending) {
       const verifyUrl = config.appOrigin + '/api/auth/verify-email?token=' + encodeURIComponent(pending.token);
       try {
-        const delivery = await mailer.Send({ to: pending.email, redirectUsername: req.currentUser.username, subject: 'Verify your Surge Hiring Copilot email', text: 'Verify your email within one hour: ' + verifyUrl });
+        const delivery = await mailer.Send(Object.assign({ to: pending.email, redirectUsername: req.currentUser.username, subject: 'Verify your ' + Brand.fullName + ' email' },
+          BuildActionEmail({ heading: 'Verify your email', intro: 'Press the button below to verify your email address. The link expires in 1 hour.', buttonLabel: 'Verify email', url: verifyUrl })));
         return res.json({ ok: true, message: delivery.sent ? 'A new verification link has been sent.' : 'Email delivery is disabled. Please contact the administrator.' });
       } catch (error) {
         logger.LogError('Candidate verification email could not be resent: ' + error.message);

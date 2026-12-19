@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Job requisitions - Surge Hiring Copilot</title>
+  <title>Job requisitions - __BRAND_FULL__</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/Theme.js"></script>
   <script src="/js/Common.js" defer></script>
   <script src="/js/SelectMenu.js" defer></script>
   <script src="/js/SideMenu.js" defer></script>
@@ -14,7 +15,7 @@
 </head>
 <body class="app-page">
   <header class="topbar">
-    <p class="wordmark">surge <span class="product">Hiring Copilot</span></p>
+    <p class="wordmark">__BRAND_LOWER__ <span class="product">__PRODUCT__</span></p>
     <div class="who">
       <p class="who-text"><span id="user-name" class="who-name">Loading</span> <span id="user-role" class="who-role"></span></p>
       <button type="button" id="signout" class="ghost">Sign out</button>
@@ -31,6 +32,7 @@
     <p id="page-error" class="error" role="alert" hidden></p>
 
     <section id="list-view" aria-label="Job requisitions">
+      <div class="skeleton-list" aria-hidden="true"><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div></div>
       <p id="empty-state" class="empty" hidden></p>
       <div class="table-wrap">
         <table id="request-table" hidden>
@@ -55,6 +57,8 @@
       <h2 id="form-title"></h2>
       <p id="form-intro" class="lead"></p>
       <form id="request-form" novalidate autocomplete="off">
+        <fieldset class="form-group">
+          <legend>The role</legend>
         <div class="field">
           <label for="jobTitle">Job title</label>
           <input id="jobTitle" name="jobTitle" type="text" maxlength="80" required aria-describedby="jobTitle-hint jobTitle-error">
@@ -81,6 +85,9 @@
             <p id="seniority-error" class="field-error" hidden></p>
           </div>
         </div>
+        </fieldset>
+        <fieldset class="form-group">
+          <legend>The hire</legend>
         <div class="field-row">
           <div class="field">
             <label for="positions">How many people?</label>
@@ -103,6 +110,9 @@
           </select>
           <p id="reason-error" class="field-error" hidden></p>
         </div>
+        </fieldset>
+        <fieldset class="form-group">
+          <legend>Interviews and approval</legend>
         <div class="field">
           <label for="templateId">Interview template</label>
           <select id="templateId" name="templateId" required aria-describedby="templateId-hint templateId-error">
@@ -120,6 +130,9 @@
           <p id="hiringManagerId-hint" class="hint">The person who makes the final hiring decisions for this role. They can read this job requisition but not change it. Leave it on "Me" if that is you.</p>
           <p id="hiringManagerId-error" class="field-error" hidden></p>
         </div>
+        </fieldset>
+        <fieldset class="form-group">
+          <legend>Where and what</legend>
         <div class="field-row">
           <div class="field">
             <label for="location">Work location</label>
@@ -145,6 +158,7 @@
           <p id="jobDescription-hint" class="hint">Describe the role, the main responsibilities and the skills you need. HR reviews it and sends it back to you if anything is missing.</p>
           <p id="jobDescription-error" class="field-error" hidden></p>
         </div>
+        </fieldset>
         <div class="field" id="comment-field" hidden>
           <label for="comment">Note to HR (optional)</label>
           <textarea id="comment" name="comment" class="short" maxlength="500" aria-describedby="comment-error"></textarea>
@@ -229,7 +243,7 @@
         <dialog id="candidate-advert-preview" class="candidate-preview-dialog" aria-labelledby="candidate-preview-title">
           <div class="candidate-preview-top"><div><p class="eyebrow">CANDIDATE VIEW</p><h2 id="candidate-preview-title">Vacancy page preview</h2></div><button type="button" id="close-candidate-preview" class="ghost small">Close</button></div>
           <article class="candidate-preview-page">
-            <p class="preview-brand">Surge Careers</p><p id="candidate-preview-location" class="hint"></p>
+            <p class="preview-brand">__BRAND_CAREERS_FULL__</p><p id="candidate-preview-location" class="hint"></p>
             <h1 id="candidate-preview-job-title"></h1><div id="candidate-preview-body" class="candidate-preview-body"></div>
             <button type="button" class="primary inline" disabled>Apply for this role</button>
             <p class="hint">Preview only — applications are not submitted from this screen.</p>
@@ -261,8 +275,10 @@
         <button type="submit" class="ghost danger" id="withdraw-submit" disabled>Withdraw job requisition</button>
       </form>
 
-      <h3>History</h3>
-      <ol id="detail-history" class="history"></ol>
+      <details id="history-section" class="history-section" open>
+        <summary>History</summary>
+        <ol id="detail-history" class="history"></ol>
+      </details>
     </section>
   </main>
 </body>

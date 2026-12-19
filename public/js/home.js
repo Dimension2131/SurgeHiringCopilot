@@ -67,7 +67,9 @@
     ];
     totals.forEach(([label, total]) => {
       const item = CreateElement('li', '', '');
-      item.append(CreateElement('strong', '', String(total)), CreateElement('span', '', label));
+      const figure = CreateElement('strong', '', '');
+      Surge.CountUp(figure, total);
+      item.append(figure, CreateElement('span', '', label));
       document.getElementById('account-counts').appendChild(item);
     });
   }
@@ -79,7 +81,9 @@
     const link = CreateElement('a', '', 'Outcome drafts waiting to send');
     link.href = '/outcomes';
     const item = CreateElement('li', '', '');
-    item.append(CreateElement('strong', '', String(result.data.messages.filter((message) => message.canSend).length)), link);
+    const figure = CreateElement('strong', '', '');
+    Surge.CountUp(figure, result.data.messages.filter((message) => message.canSend).length);
+    item.append(figure, link);
     document.getElementById('account-counts').appendChild(item);
   }
 
@@ -95,7 +99,9 @@
     requests.forEach((request) => totals.set(request.statusLabel, (totals.get(request.statusLabel) || 0) + 1));
     totals.forEach((total, label) => {
       const item = CreateElement('li', '', '');
-      item.append(CreateElement('strong', '', String(total)), CreateElement('span', '', label));
+      const figure = CreateElement('strong', '', '');
+      Surge.CountUp(figure, total);
+      item.append(figure, CreateElement('span', '', label));
       document.getElementById('status-counts').appendChild(item);
     });
 

@@ -19,6 +19,7 @@
     ? 'Your account was created, but email delivery is unavailable. Contact the administrator to arrange verification.'
     : 'Your account was created. Check your email and verify it before applying.');
   if (query.get('expired') === '1') Surge.ShowText(notice, 'You were signed out because your session ended. Please sign in again.');
+  if (query.get('reset') === '1') Surge.ShowText(notice, 'Your password has been changed. Sign in with the new one.');
   if (query.get('verified') === '1') Surge.ShowText(notice, 'Your email is verified. You can now sign in.');
   if (query.get('verified') === '0') Surge.ShowText(notice, 'That verification link is invalid or expired. Sign in and request another link.');
 

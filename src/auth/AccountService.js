@@ -1,5 +1,7 @@
 'use strict';
 
+const { Brand } = require('../config/Brand');
+
 const { HashPassword, VerifyPassword, VerifyAgainstDummy } = require('./PasswordHasher');
 const crypto = require('node:crypto');
 const { Roles } = require('../config/Roles');
@@ -128,7 +130,7 @@ function CreateAccountService(database, config, logger) {
     for (const account of SeedAccounts) {
       const saved = database.FindByUsername(account.username);
       if (account.firstName && saved && !saved.firstName) {
-        database.SetNames(account.username, account.firstName, account.lastName, account.username + '@surgehiring.example');
+        database.SetNames(account.username, account.firstName, account.lastName, account.username + '@' + Brand.domain);
       }
     }
   }

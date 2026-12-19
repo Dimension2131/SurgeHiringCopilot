@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Screening - Surge Hiring Copilot</title>
+  <title>Screening - __BRAND_FULL__</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/Theme.js"></script>
   <script src="/js/Common.js" defer></script>
   <script src="/js/SelectMenu.js" defer></script>
   <script src="/js/SideMenu.js" defer></script>
@@ -16,7 +17,7 @@
 </head>
 <body class="app-page screening-page">
   <header class="topbar">
-    <p class="wordmark">surge <span class="product">Hiring Copilot</span></p>
+    <p class="wordmark">__BRAND_LOWER__ <span class="product">__PRODUCT__</span></p>
     <div id="shell-user" class="who">
       <p class="who-text"><span id="user-name" class="who-name">Loading</span> <span id="user-role" class="who-role"></span></p>
       <button type="button" id="shell-signout" class="ghost">Sign out</button>
@@ -46,6 +47,7 @@
       </div>
     </div>
     <p id="screening-loading" class="loading-message" role="status">Loading open vacancies…</p>
+    <div class="skeleton-list" aria-hidden="true" id="screening-skeleton"><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div></div>
     <p id="screening-error" class="error" role="alert" hidden></p>
     <p id="screening-notice" class="hint" role="status" hidden></p>
     <h2 class="visually-hidden">Ranked applications</h2>

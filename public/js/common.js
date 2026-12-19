@@ -4,6 +4,16 @@
 // find. I put everything the server sends on the page with textContent, never innerHTML, so text coming
 // from the server can never be run as code (that would be a cross-site scripting hole).
 window.Surge = (function CreateSurgeHelpers() {
+  // The server puts the brand (set in the .env file) into a <meta name="app-brand"> tag on every page. Pages that write
+  // the name or send the request-guard header take it from here, so nothing in the scripts spells the name out.
+  const Brand = (function ReadBrand() {
+    const fallback = { name: 'Surge', lowerName: 'surge', product: 'Hiring Copilot', careers: 'Careers', requestMarker: 'SurgeApp' };
+    const tag = typeof document !== 'undefined' && document.querySelector ? document.querySelector('meta[name="app-brand"]') : null;
+    if (!tag) return Object.freeze(fallback);
+    return Object.freeze({ name: tag.content || fallback.name, lowerName: tag.dataset.lower || fallback.lowerName, product: tag.dataset.product || fallback.product,
+      careers: tag.dataset.careers || fallback.careers, requestMarker: tag.dataset.marker || fallback.requestMarker });
+  })();
+
   // I treat a 401 as an ordinary answer ("wrong details") only for the sign-in and sign-up requests, so they
   // must not trigger the automatic return to the sign-in page described below.
   const EndpointsWhereUnauthorisedIsNormal = ['/api/auth/login', '/api/auth/register'];
@@ -40,11 +50,12 @@ window.Surge = (function CreateSurgeHelpers() {
   // I send a JSON request (POST, PATCH...) to the server and give back the status code plus the JSON reply. I
   // add the headers the server's request guard requires. If the reply is not JSON I return null for the data
   // instead of crashing, so the page can still show a sensible message.
-  async function SendJson(method, url, payload) {
+  async function SendJson(method, url, payload, options) {
     const response = await fetch(url, {
       method,
+      keepalive: Boolean(options && options.keepalive),
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'SurgeApp' },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': Brand.requestMarker },
       body: JSON.stringify(payload || {}),
     });
     ReturnToSignInIfSignedOut(url, response);
@@ -139,10 +150,24 @@ window.Surge = (function CreateSurgeHelpers() {
     });
   }
 
+  // I count the success messages shown, so a finished piece of work can tell whether it succeeded.
+  let SuccessNoticeCount = 0;
+  const SavedTickMilliseconds = 1600;
+
+  // I put a tick after a button's label for a moment. The tick is drawn by the stylesheet, so the label and the button's
+  // meaning for screen readers do not change (the success message already announces the result).
+  function FlashSaved(button) {
+    if (!button.isConnected || button.hidden) return;
+    window.clearTimeout(Number(button.dataset.savedTimer));
+    button.classList.add('is-saved');
+    button.dataset.savedTimer = String(window.setTimeout(() => button.classList.remove('is-saved'), SavedTickMilliseconds));
+  }
+
   // I run a piece of work while a button is switched off, then switch it back on. It stops a double click
   // from sending the same change twice. If there is no button (for example an older browser that does not say
   // which button submitted a form) the work simply runs.
   async function RunWithButtonDisabled(button, work) {
+    const successesBefore = SuccessNoticeCount;
     if (button) {
       button.disabled = true;
     }
@@ -151,6 +176,9 @@ window.Surge = (function CreateSurgeHelpers() {
     } finally {
       if (button) {
         button.disabled = false;
+        // If the work ended with a success message and this button is still on the page, it shows a tick for a moment,
+        // so the confirmation is where the person just pressed and not only in the corner.
+        if (SuccessNoticeCount > successesBefore) FlashSaved(button);
       }
     }
   }
@@ -184,6 +212,13 @@ window.Surge = (function CreateSurgeHelpers() {
   // errors stay next to the thing that failed, where the person is already looking.
   const NoticeVisibleMilliseconds = 6000;
   const MaximumVisibleNotices = 4;
+  const UndoWindowMilliseconds = 7000;
+
+  // I remove a notice to make room. An Undo notice that is pushed out counts as accepted, so the action is not lost.
+  function RemoveNotice(notice) {
+    if (notice.commitNow) notice.commitNow();
+    else notice.remove();
+  }
   const NoticeRegionId = 'notice-region';
 
   // I find the box that holds the messages, or make it. The box is a polite live region, so a screen reader
@@ -203,10 +238,11 @@ window.Surge = (function CreateSurgeHelpers() {
 
   // I build one message with its close button and its six-second timer, which stops while it is being read.
   function ShowSuccessNotice(message) {
+    SuccessNoticeCount += 1;
     const region = FindOrCreateNoticeRegion();
     // The same message twice in a row would only stack up, so I replace the older copy.
     Array.from(region.children).filter((older) => older.dataset.message === message).forEach((older) => older.remove());
-    while (region.children.length >= MaximumVisibleNotices) region.firstElementChild.remove();
+    while (region.children.length >= MaximumVisibleNotices) RemoveNotice(region.firstElementChild);
 
     const notice = document.createElement('div');
     notice.className = 'surge-notice';
@@ -252,6 +288,90 @@ window.Surge = (function CreateSurgeHelpers() {
     StartTimer();
   }
 
+  // I put a whole number into an element. People who have not asked for less motion see it count up from zero in a
+  // quarter of a second; everyone else, and every screen reader, gets the final number straight away.
+  function CountUp(element, total) {
+    element.textContent = String(total);
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced || !Number.isInteger(total) || total < 2 || total > 100000 || !window.requestAnimationFrame) return;
+    const duration = 450;
+    const started = performance.now();
+    const Step = (now) => {
+      const progress = Math.min((now - started) / duration, 1);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      element.textContent = String(progress < 1 ? Math.round(total * eased) : total);
+      if (progress < 1) window.requestAnimationFrame(Step);
+    };
+    element.textContent = '0';
+    window.requestAnimationFrame(Step);
+  }
+
+  // I show a notice with an Undo button for an action that can be taken back. The action is only really done when the time
+  // runs out (or the notice is closed, or the person leaves the page), so Undo has nothing to restore: the server never
+  // heard about it. onUndo puts the screen back; onCommit does the real work and gets { keepalive } so it can still finish
+  // while the page is closing. Each notice settles exactly once.
+  function ShowUndoNotice(message, handlers) {
+    const region = FindOrCreateNoticeRegion();
+    while (region.children.length >= MaximumVisibleNotices) RemoveNotice(region.firstElementChild);
+    const notice = document.createElement('div');
+    notice.className = 'surge-notice surge-notice-undo';
+    const text = document.createElement('p');
+    text.className = 'surge-notice-text';
+    text.textContent = message;
+    const undoButton = document.createElement('button');
+    undoButton.type = 'button';
+    undoButton.className = 'surge-notice-action';
+    undoButton.textContent = 'Undo';
+    const closeButton = document.createElement('button');
+    closeButton.type = 'button';
+    closeButton.className = 'surge-notice-close';
+    closeButton.setAttribute('aria-label', 'Dismiss and keep it deleted');
+    closeButton.textContent = '\u00d7';
+    const bar = document.createElement('span');
+    bar.className = 'surge-notice-timer';
+    bar.setAttribute('aria-hidden', 'true');
+    bar.style.animationDuration = UndoWindowMilliseconds + 'ms';
+    notice.append(text, undoButton, closeButton, bar);
+    region.appendChild(notice);
+
+    let settled = false;
+    let timerId = null;
+    let startedAt = 0;
+    let millisecondsLeft = UndoWindowMilliseconds;
+    const Settle = (outcome, options) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timerId);
+      window.removeEventListener('pagehide', OnPageHide);
+      notice.remove();
+      if (outcome === 'undo' && handlers.onUndo) handlers.onUndo();
+      if (outcome === 'commit' && handlers.onCommit) handlers.onCommit(options || { keepalive: false });
+    };
+    const OnPageHide = () => Settle('commit', { keepalive: true });
+    const StartTimer = () => {
+      if (settled || timerId !== null) return;
+      startedAt = Date.now();
+      bar.style.animationPlayState = 'running';
+      timerId = window.setTimeout(() => Settle('commit'), millisecondsLeft);
+    };
+    const PauseTimer = () => {
+      if (timerId === null) return;
+      window.clearTimeout(timerId);
+      timerId = null;
+      millisecondsLeft = Math.max(millisecondsLeft - (Date.now() - startedAt), 1500);
+      bar.style.animationPlayState = 'paused';
+    };
+    notice.addEventListener('mouseenter', PauseTimer);
+    notice.addEventListener('mouseleave', StartTimer);
+    notice.addEventListener('focusin', PauseTimer);
+    notice.addEventListener('focusout', (event) => { if (!notice.contains(event.relatedTarget)) StartTimer(); });
+    notice.commitNow = () => Settle('commit');
+    undoButton.addEventListener('click', () => Settle('undo'));
+    closeButton.addEventListener('click', () => Settle('commit'));
+    window.addEventListener('pagehide', OnPageHide);
+    StartTimer();
+  }
+
   // I make the message box as soon as the page exists, because a live region has to be there before its first
   // message for screen readers to announce that message.
   if (document.body) FindOrCreateNoticeRegion();
@@ -259,6 +379,24 @@ window.Surge = (function CreateSurgeHelpers() {
 
   return {
     SendJson, PostJson, GetJson, GetCurrentUser, GoToSignIn, ShowText, HideText, SetUpPasswordToggle, SetUpEnterToAdvance,
-    SetUpBackButtonProtection, RunWithButtonDisabled, ShowSuccessNotice,
+    SetUpBackButtonProtection, RunWithButtonDisabled, ShowSuccessNotice, ShowUndoNotice, CountUp, Brand,
   };
+})();
+
+// I make the "surge" wordmark in every top bar a link home, so no page is a dead end. "/" is the sign-in page, and it sends a
+// signed-in person straight on to their workspace. On the sign-in page itself there is nothing to link to.
+(function LinkWordmarksHome() {
+  function Link() {
+    if (window.location.pathname === '/') return;
+    document.querySelectorAll('.wordmark').forEach((mark) => {
+      if (mark.querySelector('a') || mark.closest('.sidebar')) return;
+      const link = document.createElement('a');
+      link.className = 'wordmark-link';
+      link.href = '/';
+      link.setAttribute('aria-label', 'Home');
+      while (mark.firstChild) link.appendChild(mark.firstChild);
+      mark.appendChild(link);
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', Link); else Link();
 })();

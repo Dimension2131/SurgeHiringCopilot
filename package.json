@@ -14,7 +14,8 @@
     "set-role": "node --env-file=.env scripts/ManageUsers.js set-role",
     "create-user": "node --env-file=.env scripts/ManageUsers.js create-user",
     "reset-password": "node --env-file=.env scripts/ManageUsers.js reset-password",
-    "set-profile": "node --env-file=.env scripts/ManageUsers.js set-profile"
+    "set-profile": "node --env-file=.env scripts/ManageUsers.js set-profile",
+    "ui-audit": "node scripts/ui-audit.js"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.2.1",
@@ -29,5 +30,8 @@
     "nodemailer": "^10.6.6",
     "pdfjs-dist": "^6.5.438",
     "tesseract.js": "^7.0.0"
+  },
+  "optionalDependencies": {
+    "playwright": "^1.63.0"
   }
 }

@@ -1,5 +1,7 @@
 'use strict';
 
+const { Brand } = require('./Brand');
+
 // I keep the words, limits and states behind the outcome message here, so they change in one place. The outcome
 // message is what HR sends to a candidate after a final decision or a confirmed rejection.
 
@@ -38,7 +40,7 @@ const OutcomeLimits = Object.freeze({
 const CandidateNamePlaceholder = '{{CANDIDATE_NAME}}';
 
 // I give the sender's sign-off. The draft job adds the greeting and this line around the AI's paragraph.
-const OutcomeSignOff = 'Kind regards,\nThe Surge Hiring team';
+const OutcomeSignOff = 'Kind regards,\n' + Brand.teamName;
 
 // I give the one wording of a rejection at screening. It gives no reason, and HR cannot edit it.
 const FixedRejectionMessage = Object.freeze({

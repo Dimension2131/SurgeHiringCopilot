@@ -59,10 +59,13 @@
   // I show one vacancy without exposing requisition history, HR notes or rubric internals.
   async function ShowVacancy(id) {
     const result = await Surge.GetJson('/api/vacancies/' + encodeURIComponent(id));
-    if (result.status !== 200 || !result.data || !result.data.vacancy) { Surge.ShowText(error, 'This vacancy is no longer available.'); return; }
+    if (result.status !== 200 || !result.data || !result.data.vacancy) { Surge.ShowText(error, 'This vacancy is no longer available. Use Careers above to see the open vacancies.'); return; }
     const vacancy = result.data.vacancy;
     selectedVacancyId = vacancy.id;
     list.hidden = true; detail.hidden = false;
+    document.getElementById('crumb-careers').removeAttribute('aria-current');
+    document.getElementById('crumb-vacancy-title').textContent = vacancy.jobTitle;
+    document.getElementById('crumb-vacancy').hidden = false;
     document.getElementById('vacancy-title').textContent = vacancy.jobTitle;
     document.getElementById('vacancy-meta').textContent = vacancy.location + ' · ' + vacancy.workArrangement.replaceAll('_', ' ') + ' · ' + vacancy.seniority.toLowerCase() + ' · ' + vacancy.positions + ' position(s)';
     document.getElementById('vacancy-advert').textContent = vacancy.advertText;
@@ -84,7 +87,7 @@
       const formData = new FormData();
       formData.append('cv', file);
       const response = await fetch('/api/vacancies/' + encodeURIComponent(selectedVacancyId) + '/applications', {
-        method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'SurgeApp' }, body: formData,
+        method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': Surge.Brand.requestMarker }, body: formData,
       });
       const data = await response.json().catch(() => null);
       if (!response.ok) {

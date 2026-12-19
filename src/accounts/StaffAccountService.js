@@ -1,5 +1,7 @@
 'use strict';
 
+const { Brand } = require('../config/Brand');
+
 const crypto = require('crypto');
 const { HashPassword } = require('../auth/PasswordHasher');
 const { Roles, RoleLabels, IsValidRole } = require('../config/Roles');
@@ -8,7 +10,7 @@ const { SeniorityLabels } = require('../config/RequestWorkflow');
 // A name is up to 30 characters: letters, apostrophes, spaces and dashes.
 const NamePattern = /^[\p{L}\p{M}][\p{L}\p{M}' -]{0,29}$/u;
 // Every staff email is the username at this made-up domain.
-const EmailDomain = 'surgehiring.example';
+const EmailDomain = Brand.domain;
 
 // I make a random password that always has a letter and a number, so it passes my own password rules.
 function GenerateTemporaryPassword() {
