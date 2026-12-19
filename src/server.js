@@ -29,6 +29,8 @@ const { CreateHiringRequestService } = require('./requests/HiringRequestService'
 const { CreateGeminiClient } = require('./ai/GeminiClient');
 const { CreateSkillJobQueue } = require('./ai/SkillJobQueue');
 const { CreateOcrRunner } = require('./applications/OcrRunner');
+const { CreateNpmOcrRunner } = require('./applications/NpmOcrRunner');
+const { RenderPdfPage } = require('./applications/PdfPageRenderer');
 const { CreateCvDocumentProcessor } = require('./applications/CvDocumentProcessor');
 const { CreateCvSecurityScanner } = require('./applications/CvSecurityScanner');
 const { CreateMalwareScanner } = require('./applications/MalwareScanner');
@@ -412,13 +414,16 @@ async function StartApplication() {
     : null;
   // When interview feedback is disabled, the summary queue is not claimed. Existing drafts remain stored and can be
   // processed later by turning the feature flag back on.
-  const ocrRunner = CreateOcrRunner({ pdftoppmPath: config.pdftoppmPath, tesseractPath: config.tesseractPath, language: config.tesseractLang });
+  // The npm engine is the default: it needs nothing installed beyond npm install. OCR_ENGINE=native keeps the old programs.
+  const ocrRunner = config.ocrEngine === 'native'
+    ? CreateOcrRunner({ pdftoppmPath: config.pdftoppmPath, tesseractPath: config.tesseractPath, language: config.tesseractLang })
+    : CreateNpmOcrRunner({ language: config.tesseractLang, languagePath: config.tesseractLangPath || undefined });
   const cvProcessor = CreateCvDocumentProcessor({ settings: { maxPages: config.maxCvPages, minimumPageCharacters: config.cvOcrMinPageChars, timeoutMs: config.cvExtractionTimeoutMs }, ocr: ocrRunner,
     security: CreateCvSecurityScanner({ ocr: ocrRunner, malware: CreateMalwareScanner({ enabled: config.malwareScanEnabled, path: config.clamscanPath }) }) });
   // I say at start-up whether scanned CVs can be read, so a missing tool or language is found now and not by a candidate.
   ocrRunner.GetStatus().then((status) => {
     if (status.ready) Logger.LogInfo('OCR is ready for scanned CVs (languages: ' + status.language + '; page rotation detection ' + (status.hasOrientationData ? 'on' : 'off, osd data missing') + ').');
-    else Logger.LogWarn('OCR is NOT ready, so scanned CVs will go to manual review. pdftoppm ' + (status.hasPdftoppm ? 'found' : 'MISSING') + ', Tesseract ' + (status.hasTesseract ? 'found' : 'MISSING') +
+    else Logger.LogWarn('OCR is NOT ready, so scanned CVs will go to manual review. ' + (status.engine === 'npm' ? 'Page renderer (@napi-rs/canvas) ' : 'pdftoppm ') + (status.hasPdftoppm ? 'found' : 'MISSING') + ', ' + (status.engine === 'npm' ? 'tesseract.js ' : 'Tesseract ') + (status.hasTesseract ? 'found' : 'MISSING') +
       (status.missingLanguages.length ? ', missing language data: ' + status.missingLanguages.join(', ') : '') + '.');
   }).catch(() => { });
   const skillQueue = CreateSkillJobQueue({ aiStore: database.ai, requestStore: database.hiringRequests, vacancyStore: database.vacancies, applicationStore: database.applications, outcomeStore: database.outcomeMessages, questionPackStore: database.questionPacks, summaryStore: config.interviewFeedbackEnabled ? database.interviewSummaries : null, summaryService, geminiClient, logger: Logger,
@@ -444,7 +449,8 @@ async function StartApplication() {
   const candidateAccountService = CreateCandidateAccountService({ database, emailService, config, logger: Logger });
   const screeningService = CreateScreeningService({ applicationStore: database.applications, vacancyStore: database.vacancies, emailService, emailMode: config.emailMode, onAssessmentQueueWake: () => skillQueue.Wake(), getAiDiagnostics: () => skillQueue.GetDiagnostics() });
   const managerCoverService = CreateManagerCoverService({ requestStore: database.hiringRequests });
-  const manualReviewService = CreateManualReviewService({ store: database.manualReviews, vacancyStore: database.vacancies, extractionStore: database.cvExtractions, pdftoppmPath: config.pdftoppmPath, maxPages: config.maxCvPages });
+  const manualReviewService = CreateManualReviewService({ store: database.manualReviews, vacancyStore: database.vacancies, extractionStore: database.cvExtractions, pdftoppmPath: config.pdftoppmPath, maxPages: config.maxCvPages,
+    renderer: config.ocrEngine === 'native' ? null : async (filePath, page) => (await RenderPdfPage({ filePath, pageNumber: page, longestSidePixels: 1600 })).png });
   const holidayService = CreateHolidayService({ holidayStore: database.holidays, logger: Logger });
   // In demo mode I fill staff calendars with made-up busy time for the next 60 working days.
   if (config.demoMode) {
@@ -527,6 +533,7 @@ async function StartApplication() {
     const serverClosed = new Promise((resolve) => server.close(resolve));
     server.closeIdleConnections();
     await skillQueue.Stop();
+    if (typeof ocrRunner.Close === 'function') await ocrRunner.Close();
     await serverClosed;
     database.Close();
     process.exit(0);

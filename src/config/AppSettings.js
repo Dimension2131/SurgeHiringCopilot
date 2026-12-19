@@ -163,6 +163,12 @@ function LoadEnvironment(source, overrides) {
   if (!/^[A-Za-z][A-Za-z0-9_]*(\+[A-Za-z][A-Za-z0-9_]*){0,7}$/.test(tesseractLang)) {
     throw new Error('TESSERACT_LANG must be language codes joined by +, such as eng or eng+sin+tam.');
   }
+  // OCR engine. npm (default) needs no installed programs: pages are drawn and read by npm packages, so it works the
+  // same on a laptop, on QA machines and on a host such as Railway. native uses pdftoppm and Tesseract programs on the path.
+  const ocrEngine = (env.OCR_ENGINE || 'npm').trim().toLowerCase();
+  if (!['npm', 'native'].includes(ocrEngine)) throw new Error('OCR_ENGINE must be npm or native.');
+  // Optional folder of Tesseract .traineddata(.gz) files for the npm engine. Blank uses the bundled English data.
+  const tesseractLangPath = (env.TESSERACT_LANG_PATH || '').trim();
   // Optional local virus scan (ClamAV). Off by default; when on, a file that cannot be scanned goes to a person.
   const malwareScanEnabled = ReadBooleanSetting(env.ENABLE_LOCAL_MALWARE_SCAN, false, 'ENABLE_LOCAL_MALWARE_SCAN');
   const emailMode = (env.EMAIL_MODE || 'ethereal').toLowerCase();
@@ -207,6 +213,8 @@ function LoadEnvironment(source, overrides) {
       cvOcrMinPageChars,
       cvExtractionTimeoutMs,
       tesseractLang,
+      ocrEngine,
+      tesseractLangPath,
       malwareScanEnabled,
       clamscanPath: env.CLAMSCAN_PATH || 'clamscan',
       pdftoppmPath: env.PDFTOPPM_PATH || 'pdftoppm',

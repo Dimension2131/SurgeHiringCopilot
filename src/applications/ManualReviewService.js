@@ -26,7 +26,8 @@ async function RenderPage(filePath, page, pdftoppm) {
   }
 }
 
-function CreateManualReviewService({ store, vacancyStore, extractionStore, pdftoppmPath = 'pdftoppm', maxPages = 30 }) {
+// renderer is an optional async (filePath, page) => PNG bytes. Without it I fall back to the pdftoppm program.
+function CreateManualReviewService({ store, vacancyStore, extractionStore, pdftoppmPath = 'pdftoppm', maxPages = 30, renderer = null }) {
   // Only an open vacancy's CV that was set aside for a person, and is still retained, can be reviewed.
   function Load(applicationId) {
     const application = store.FindApplication(applicationId);
@@ -82,7 +83,7 @@ function CreateManualReviewService({ store, vacancyStore, extractionStore, pdfto
     if (loaded.application.mimeType !== PdfMimeType || !Number.isInteger(page) || page < 1 || page > maxPages) return Refuse(404, 'That page was not found.');
     store.RecordView(applicationId, actorId, reasonCode, page);
     try {
-      return { ok: true, status: 200, image: await RenderPage(loaded.application.storagePath, page, pdftoppmPath) };
+      return { ok: true, status: 200, image: renderer ? await renderer(loaded.application.storagePath, page) : await RenderPage(loaded.application.storagePath, page, pdftoppmPath) };
     } catch (error) {
       return Refuse(422, 'That page could not be drawn.');
     }

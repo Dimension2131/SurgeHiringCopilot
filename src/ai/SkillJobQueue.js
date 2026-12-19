@@ -639,6 +639,9 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     const deadline = Date.now() + maxWaitMs;
     while (!IsStopped && Date.now() < deadline) {
       await RunWorker();
+      // A finished job asks the worker to wake itself on the next turn (for example, extraction hands over to
+      // assessment). I let that turn happen before deciding that nothing is left, so the hand-over is not missed.
+      await new Promise((resolve) => setImmediate(resolve));
       if (ActiveJobs.size > 0) {
         await Promise.allSettled([...ActiveJobs.values()]);
         continue;
