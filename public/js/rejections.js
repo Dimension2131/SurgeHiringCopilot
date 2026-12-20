@@ -121,7 +121,7 @@
     // With nothing to act on, I show only the sentence, never an empty tick box or buttons.
     controls.hidden = !(result.status === 200 && result.data && result.data.applications.length);
     if (result.status !== 200 || !result.data) {
-      status.textContent = 'I could not load the list. Please refresh.';
+      Surge.ShowRetryableError(status, 'I could not load the list.', LoadPending);
       return;
     }
     result.data.applications.forEach(AddApplication);
@@ -167,5 +167,5 @@
   });
   overrideButton.addEventListener('click', () => SendDecision('override', overrideButton));
 
-  LoadPending().catch(() => { status.textContent = 'I could not load the list. Please refresh.'; });
+  LoadPending().catch(() => { Surge.ShowRetryableError(status, 'I could not load the list.', LoadPending); });
 })();

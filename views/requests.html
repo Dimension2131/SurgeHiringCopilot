@@ -23,6 +23,7 @@
   </header>
 
   <main class="workspace wide">
+    <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a id="crumb-home" href="/app">Home</a></li><li><a id="crumb-section" class="back-link" href="/requests" aria-current="page">Job requisitions</a></li><li id="crumb-detail" hidden><span id="crumb-detail-title" aria-current="page"></span></li></ol></nav>
     <div class="page-heading">
       <h1 id="page-title" tabindex="-1">Job requisitions</h1>
       <button type="button" id="new-request" class="primary inline" hidden>New job requisition</button>
@@ -34,7 +35,7 @@
     <section id="list-view" aria-label="Job requisitions">
       <div class="skeleton-list" aria-hidden="true"><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div></div>
       <p id="empty-state" class="empty" hidden></p>
-      <div class="table-wrap">
+      <div class="table-wrap sticky-head">
         <table id="request-table" hidden>
           <thead>
             <tr>
@@ -53,7 +54,7 @@
     </section>
 
     <section id="form-view" aria-label="Job requisition form" hidden>
-      <p><a id="form-back" class="button-link secondary-link" href="#">Back to job requisitions</a></p>
+      <p><a id="form-back" class="button-link secondary-link back-link" href="/requests">Back to job requisitions</a></p>
       <h2 id="form-title"></h2>
       <p id="form-intro" class="lead"></p>
       <form id="request-form" novalidate autocomplete="off">
@@ -173,7 +174,7 @@
     </section>
 
     <section id="detail-view" aria-label="Job requisition details" hidden>
-      <p><a class="button-link secondary-link" href="#">Back to job requisitions</a></p>
+      <p><a id="detail-back" class="button-link secondary-link back-link" href="/requests">Back to job requisitions</a></p>
       <div class="detail-heading">
         <h2 id="detail-title"></h2>
         <span id="detail-status" class="badge"></span>
@@ -244,7 +245,7 @@
           <div class="candidate-preview-top"><div><p class="eyebrow">CANDIDATE VIEW</p><h2 id="candidate-preview-title">Vacancy page preview</h2></div><button type="button" id="close-candidate-preview" class="ghost small">Close</button></div>
           <article class="candidate-preview-page">
             <p class="preview-brand">__BRAND_CAREERS_FULL__</p><p id="candidate-preview-location" class="hint"></p>
-            <h1 id="candidate-preview-job-title"></h1><div id="candidate-preview-body" class="candidate-preview-body"></div>
+            <h3 id="candidate-preview-job-title"></h3><div id="candidate-preview-body" class="candidate-preview-body"></div>
             <button type="button" class="primary inline" disabled>Apply for this role</button>
             <p class="hint">Preview only — applications are not submitted from this screen.</p>
           </article>

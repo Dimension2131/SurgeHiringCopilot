@@ -27,6 +27,7 @@
     <div class="page-heading"><h1 id="rejections-title">Rejection approvals</h1></div>
     <p class="lead">Nobody is rejected until you confirm it. Override to keep an application in the process.</p>
     <p id="rejections-status" class="hint" role="status">Loading…</p>
+    <div class="skeleton-list" aria-hidden="true" data-skeleton-until="rejections-status"><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div></div>
     <div id="rejections-controls" hidden>
     <div class="account-filters">
       <div class="field"><label for="rejections-search">Search</label><input id="rejections-search" type="search" autocomplete="off" placeholder="Candidate, job title or reason"></div>
@@ -52,6 +53,7 @@
       <p class="lead">Read the interview scores, then record one final decision. You can withdraw it only until HR sends the outcome to the candidate.</p>
       <section id="ai-progress" data-ai-progress data-progress-types="OUTCOME_DRAFT" aria-label="AI progress" hidden></section>
       <p id="decisions-status" class="hint" role="status">Loading…</p>
+      <div class="skeleton-list" aria-hidden="true" data-skeleton-until="decisions-status"><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div></div>
       <div id="decisions-list"></div>
     </section>
   </main>

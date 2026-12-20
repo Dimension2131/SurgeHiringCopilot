@@ -51,6 +51,13 @@
   const assessmentQueueButton = document.getElementById('screening-retry-failed');
   const assessmentQueueStatus = document.getElementById('screening-queue-status');
   const assessmentQueueAction = document.getElementById('screening-queue-action');
+  const activityStrip = document.getElementById('screening-activity');
+  const activityReason = document.getElementById('screening-activity-reason');
+  const activityRoot = document.getElementById('ai-progress');
+  let progressCounts = { active: 0, waitingRetry: 0, failed: 0 };
+  let activityReasonKey = '';
+  let vacancyHandlersBound = false;
+  let popStateBound = false;
   let latestRequestNumber = 0;
   let revealReasons = [];
   let canSendTestEmail = false;
@@ -93,6 +100,33 @@
   function ShowError(message) {
     errorBox.textContent = message || '';
     errorBox.hidden = !message;
+  }
+
+  // I show a load failure with a Retry button that runs the same load again.
+  function ShowLoadError(message, retry) {
+    Surge.ShowRetryableError(errorBox, message, retry);
+  }
+
+  // I keep the AI activity strip folded under the queue, and open it myself when something needs attention: work that is
+  // running or queued, work waiting to retry, or assessments that failed. I say why next to the title. If HR folds it
+  // again, I leave it folded until the reason changes.
+  function UpdateActivityStrip() {
+    const queued = currentQueueStats ? (Number(currentQueueStats.queued) || 0) : 0;
+    const running = currentQueueStats ? (Number(currentQueueStats.running) || 0) : 0;
+    const failed = Math.max(currentQueueStats ? (Number(currentQueueStats.failed) || 0) : 0, progressCounts.failed);
+    const working = Math.max(queued + running, progressCounts.active);
+    const waiting = progressCounts.waitingRetry;
+    const parts = [];
+    if (working > 0) parts.push(working + (working === 1 ? ' assessment is running or queued' : ' assessments are running or queued'));
+    if (waiting > 0) parts.push(waiting + (waiting === 1 ? ' is waiting to retry' : ' are waiting to retry'));
+    if (failed > 0) parts.push(failed + (failed === 1 ? ' has failed' : ' have failed'));
+    const key = working + '/' + waiting + '/' + failed;
+    activityReason.textContent = parts.join(' · ');
+    activityStrip.classList.toggle('needs-attention', parts.length > 0);
+    if (key !== activityReasonKey) {
+      activityReasonKey = key;
+      if (parts.length > 0) activityStrip.open = true;
+    }
   }
 
   // I show or hide the loading message and tell assistive technology the list is busy.
@@ -240,6 +274,7 @@
         : 'No failed assessments to retry';
       assessmentQueueButton.disabled = retryable === 0;
     }
+    UpdateActivityStrip();
     return true;
   }
 
@@ -575,6 +610,36 @@
     summaryLine.textContent = loadedApplications.length ? 'Showing ' + shownCount + ' of ' + loadedApplications.length + ' applications' : '';
   }
 
+  // Filters live in the address (?vacancy=3&status=SHORTLISTED&ties=1&q=12), so a reload or a shared link brings them back.
+  // They change often, so I replace the address instead of adding history entries.
+  let addressFiltersToApply = null;
+
+  function WriteAddress() {
+    Surge.PageState.Replace({
+      vacancy: picker.value,
+      status: activeStageKey === AllStagesFilterKey ? '' : activeStageKey,
+      ties: showTiedOnly ? '1' : '',
+      q: searchBox.value.trim(),
+    });
+  }
+
+  // I read the filters from an address once, and apply them after the vacancy's list has loaded and been reset.
+  function ReadFiltersFromAddress(params) {
+    const status = params.get('status') || '';
+    return {
+      status: StageFilters.some((filter) => filter.key === status) ? status : AllStagesFilterKey,
+      ties: params.get('ties') === '1',
+      q: (params.get('q') || '').slice(0, 100),
+    };
+  }
+
+  function ApplyFilterValues(values) {
+    activeStageKey = values.status;
+    showTiedOnly = values.ties;
+    searchBox.value = values.q;
+    searchText = values.q.trim().toLowerCase();
+  }
+
   // I put every filter back to its starting point.
   function ResetFilters() {
     activeStageKey = AllStagesFilterKey;
@@ -585,6 +650,7 @@
 
   // I draw the cards that pass the filters, or an explanation when none do.
   function DrawApplicationList() {
+    WriteAddress();
     rankedSection.replaceChildren();
     cardElements.clear();
     if (!loadedApplications.length) {
@@ -671,6 +737,7 @@
     loadedApplications = data.rankedApplications;
     manualReviewCount = data.applicationsNeedingManualReview.length;
     if (!keepFilters) ResetFilters();
+    if (addressFiltersToApply) { ApplyFilterValues(addressFiltersToApply); addressFiltersToApply = null; }
     searchBox.disabled = false;
     manualList.replaceChildren();
     DrawApplicationList();
@@ -709,10 +776,13 @@
     if (thisRequestNumber !== latestRequestNumber) return;
     SetLoading(false);
     if (result.status !== 200 || !result.data) {
-      ShowError((result.data && result.data.error) || 'I could not load the applications. Please try again.');
+      ShowLoadError((result.data && result.data.error) || 'I could not load the applications. Please try again.', () => LoadApplications(vacancyId, keepFilters));
       return;
     }
     ShowApplications(result.data, Boolean(keepFilters));
+    const chosen = picker.selectedOptions && picker.selectedOptions[0] ? picker.selectedOptions[0].textContent : '';
+    Surge.SetCrumbDetail(chosen);
+    Surge.PageState.SetTitle(chosen);
   }
 
   // I fill the picker with the open vacancies and load the first one.
@@ -720,7 +790,7 @@
     const result = await Surge.GetJson('/api/screening/vacancies');
     if (result.status !== 200 || !result.data) {
       SetLoading(false);
-      ShowError((result.data && result.data.error) || 'I could not load the open vacancies. Please try again.');
+      ShowLoadError((result.data && result.data.error) || 'I could not load the open vacancies. Please try again.', RetryLoadVacancies);
       return;
     }
     const vacancies = result.data.vacancies;
@@ -729,6 +799,8 @@
       rankedSection.appendChild(MakeTextElement('p', 'hint', 'There are no open vacancies to screen yet.'));
       return;
     }
+    ShowError('');
+    if (picker.options.length) picker.replaceChildren();
     vacancies.forEach((vacancy) => {
       const option = document.createElement('option');
       option.value = String(vacancy.id);
@@ -736,8 +808,42 @@
       picker.appendChild(option);
     });
     picker.disabled = false;
-    picker.addEventListener('change', () => LoadApplications(picker.value, false));
+    // A vacancy named in the address wins when it is still open; otherwise the first one shows, as before.
+    const params = Surge.PageState.Read();
+    const wanted = params.get('vacancy');
+    if (wanted && Array.from(picker.options).some((option) => option.value === wanted)) {
+      picker.value = wanted;
+      addressFiltersToApply = ReadFiltersFromAddress(params);
+    }
+    if (!vacancyHandlersBound) {
+      vacancyHandlersBound = true;
+      picker.addEventListener('change', () => LoadApplications(picker.value, false));
+    }
+    // Back or Forward onto another state of this page: show the vacancy and filters that the address now names.
+    if (!popStateBound) Surge.PageState.OnPopState((query) => {
+      const vacancy = query.get('vacancy');
+      if (vacancy && vacancy !== picker.value && Array.from(picker.options).some((option) => option.value === vacancy)) {
+        picker.value = vacancy;
+        addressFiltersToApply = ReadFiltersFromAddress(query);
+        LoadApplications(picker.value, false);
+      } else {
+        ApplyFilterValues(ReadFiltersFromAddress(query));
+        DrawApplicationList();
+      }
+    });
+    popStateBound = true;
     await LoadApplications(picker.value, false);
+  }
+
+  // I run the vacancy load again for the Retry button and show the loading line while it runs.
+  async function RetryLoadVacancies() {
+    SetLoading(true, 'Loading open vacancies…');
+    try {
+      await LoadVacancies();
+    } catch (error) {
+      SetLoading(false);
+      ShowLoadError('I could not load the screening list. Please try again.', RetryLoadVacancies);
+    }
   }
 
   BuildFilterChips();
@@ -761,8 +867,13 @@
     DrawApplicationList();
   });
   ShowUnavailableManagers().catch(() => ShowError('I could not check the hiring managers.'));
+  activityRoot.addEventListener('surge:progress-rendered', (event) => {
+    const detail = event.detail || {};
+    progressCounts = { active: Number(detail.active) || 0, waitingRetry: Number(detail.waitingRetry) || 0, failed: Number(detail.failed) || 0 };
+    UpdateActivityStrip();
+  });
   LoadVacancies().catch(() => {
     SetLoading(false);
-    ShowError('I could not load the screening list. Please try again.');
+    ShowLoadError('I could not load the screening list. Please try again.', RetryLoadVacancies);
   });
 })();

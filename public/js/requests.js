@@ -191,9 +191,10 @@
     formView.hidden = view !== formView;
     detailView.hidden = view !== detailView;
     document.getElementById('new-request').hidden = !(view === listView && signedInUser && signedInUser.abilities.createRequests);
+    if (view === listView) { Surge.SetCrumbDetail(''); Surge.PageState.SetTitle(''); }
     pageTitle.focus();
     if (view && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && typeof view.animate === 'function') {
-      view.animate([{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 170, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' });
+      view.animate([{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 170, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
     }
   }
 
@@ -453,10 +454,37 @@
       return;
     }
     if (result.status !== 200) {
-      ShowPageError('Something went wrong loading the job requisitions. Please refresh the page.');
+      Surge.ShowRetryableError(pageError, 'Something went wrong loading the job requisitions.', Surge.IsRetryableStatus(result.status) ? RetryShowList : null);
       return;
     }
     RenderList(result.data.requests);
+  }
+
+  // I run the list load again from the Retry button. A second failure draws its own message, so I never throw.
+  async function RetryShowList() {
+    try {
+      await ShowList();
+    } catch (error) {
+      Surge.ShowRetryableError(pageError, "We couldn't reach the server.", RetryShowList);
+    }
+  }
+
+  // The same for the detail view of one requisition.
+  async function RetryShowDetail(id) {
+    try {
+      await ShowDetail(id);
+    } catch (error) {
+      Surge.ShowRetryableError(pageError, "We couldn't reach the server.", () => RetryShowDetail(id));
+    }
+  }
+
+  // I run the first page load again from the Retry button: who is signed in, then the view the address names.
+  async function RetryStartPage() {
+    try {
+      if (await LoadSignedInUser()) await ShowViewForAddress();
+    } catch (error) {
+      Surge.ShowRetryableError(pageError, "We couldn't reach the server.", RetryStartPage);
+    }
   }
 
   // I fill the table with one row per requisition. The job title is a real link to the detail view, so it
@@ -519,7 +547,7 @@
       return;
     }
     if (result.status !== 200) {
-      ShowPageError('Something went wrong loading that job requisition. Please try again.');
+      Surge.ShowRetryableError(pageError, 'Something went wrong loading that job requisition.', Surge.IsRetryableStatus(result.status) ? () => RetryShowDetail(id) : null);
       return;
     }
     openRequest = result.data;
@@ -1250,6 +1278,8 @@
     const request = data.request;
     const actions = data.allowedActions;
     document.getElementById('detail-title').textContent = request.reference + ': ' + request.jobTitle;
+    Surge.SetCrumbDetail(request.reference + ': ' + request.jobTitle);
+    Surge.PageState.SetTitle(request.jobTitle);
     const badge = document.getElementById('detail-status');
     badge.className = BadgeClass(request.status);
     badge.textContent = request.statusLabel;
@@ -1326,7 +1356,9 @@
       : 'Tell HR who you need and why. You can edit the job requisition until HR opens it.';
     document.getElementById('form-submit').textContent = isResubmit ? 'Resubmit job requisition' : (request ? 'Save changes' : 'Submit job requisition');
     document.getElementById('comment-field').hidden = !request;
-    document.getElementById('form-back').href = request ? '#' + request.id : '#';
+    document.getElementById('form-back').href = request ? '/requests#' + request.id : '/requests';
+    Surge.SetCrumbDetail(request ? 'Edit ' + request.reference : 'New job requisition');
+    Surge.PageState.SetTitle(request ? 'Edit ' + request.reference : 'New job requisition');
     ClearFormErrors(RequestFormFields, 'form-error');
 
     RequestFormFields.forEach((name) => {
@@ -1489,8 +1521,19 @@
   reviewForm.addEventListener('submit', SubmitReviewForm);
   withdrawForm.addEventListener('submit', SubmitWithdrawForm);
   window.addEventListener('hashchange', ShowViewForAddress);
+  // The back links and the section crumb are real links to /requests, so they also work without scripts. With scripts I
+  // keep the page: I only move the #part, which opens the list (or the detail the form came from) and adds a history entry.
+  document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest ? event.target.closest('a.back-link') : null;
+    if (!link) return;
+    event.preventDefault();
+    const target = new URL(link.href, window.location.href);
+    if (target.hash === window.location.hash || (!target.hash && !window.location.hash)) { ShowViewForAddress().catch(() => {}); return; }
+    window.location.hash = target.hash;
+  });
 
   LoadSignedInUser()
     .then((signedIn) => (signedIn ? ShowViewForAddress() : null))
-    .catch(() => ShowPageError('Something went wrong loading this page. Please refresh.'));
+    .catch(() => Surge.ShowRetryableError(pageError, "We couldn't reach the server.", RetryStartPage));
 })();

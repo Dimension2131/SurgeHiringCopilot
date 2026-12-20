@@ -23,50 +23,69 @@
 
   <main class="workspace wide">
     <h1 id="page-title" tabindex="-1">My availability</h1>
-    <p class="lead">Add the times you cannot interview. You are not suggested or picked for an interview while you are busy. Only you can see this page.</p>
+    <p class="lead">Mark the hours you cannot interview. You are not suggested or picked for an interview while you are busy. Only you can see this page.</p>
     <p id="page-error" class="error" role="alert" hidden></p>
     <p id="page-status" role="status"></p>
     <p id="profile-notice" class="empty" hidden></p>
+    <p id="availability-loading" class="loading-message" role="status">Loading your availability…</p>
+    <div class="skeleton-list" aria-hidden="true" id="availability-skeleton"><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div><div class="skeleton-card"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line w90"></span><span class="skeleton-line w40"></span></div></div>
 
-    <div class="availability-layout">
-      <section class="panel-box" aria-labelledby="busy-title">
-        <h2 id="busy-title">Your busy time</h2>
-        <p id="busy-empty" class="hint" hidden>You have no busy time coming up.</p>
-        <div id="busy-table" class="table-wrap" hidden>
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Date</th>
-                <th scope="col">Time</th>
-                <th scope="col">Length</th>
-                <th scope="col">Actions</th>
-              </tr>
-            </thead>
-            <tbody id="busy-rows"></tbody>
-          </table>
+    <div id="availability-layout" class="availability-layout" hidden>
+      <section class="panel-box availability-calendar" aria-labelledby="calendar-title">
+        <div class="calendar-bar">
+          <div class="calendar-nav">
+            <button type="button" id="calendar-previous" class="ghost small" aria-label="Previous month">&lsaquo;</button>
+            <h2 id="calendar-title" class="calendar-title" aria-live="polite"></h2>
+            <button type="button" id="calendar-next" class="ghost small" aria-label="Next month">&rsaquo;</button>
+          </div>
         </div>
+        <div id="calendar-grid" class="calendar-grid" role="grid" aria-labelledby="calendar-title"></div>
+        <p class="hint calendar-note">Only working days can be chosen. The number under a day is how many hours you are busy.</p>
       </section>
 
-      <form id="availability-form" class="panel-box" novalidate autocomplete="off" hidden>
-        <h2>Add busy time</h2>
-        <div class="field">
-          <label for="busyDate">Date</label>
-          <select id="busyDate" aria-describedby="busyDate-error"></select>
-          <p id="busyDate-error" class="field-error" role="alert" hidden></p>
+      <section class="panel-box availability-day" aria-labelledby="day-title">
+        <h2 id="day-title" tabindex="-1"></h2>
+        <p id="day-hint" class="hint">Tap the first hour you are busy, then the last. Tap the first hour again to start over.</p>
+        <div id="hour-strip" class="hour-strip" role="group" aria-labelledby="day-title"></div>
+        <div id="selection-bar" class="selection-bar" hidden>
+          <p id="selection-text" role="status"></p>
+          <div class="button-row">
+            <button type="button" id="mark-busy-button" class="primary inline">Mark as busy</button>
+            <button type="button" id="clear-selection-button" class="ghost">Clear</button>
+          </div>
         </div>
-        <div class="field">
-          <label for="startTime">Starts at</label>
-          <select id="startTime" aria-describedby="startTime-error"></select>
-          <p id="startTime-error" class="field-error" role="alert" hidden></p>
-        </div>
-        <div class="field">
-          <label for="lengthHours">Length</label>
-          <select id="lengthHours" aria-describedby="lengthHours-error"></select>
-          <p id="lengthHours-error" class="field-error" role="alert" hidden></p>
-        </div>
-        <button type="submit" id="add-button" class="primary inline">Add busy time</button>
-      </form>
+        <ul id="day-blocks" class="busy-chips day-blocks"></ul>
+        <details id="exact-time" class="exact-time">
+          <summary>Enter an exact time</summary>
+          <form id="availability-form" novalidate autocomplete="off" hidden>
+            <div class="field">
+              <label for="busyDate">Date</label>
+              <select id="busyDate" aria-describedby="busyDate-error"></select>
+              <p id="busyDate-error" class="field-error" role="alert" hidden></p>
+            </div>
+            <div class="field">
+              <label for="startTime">Starts at</label>
+              <select id="startTime" aria-describedby="startTime-error"></select>
+              <p id="startTime-error" class="field-error" role="alert" hidden></p>
+            </div>
+            <div class="field">
+              <label for="lengthHours">Length</label>
+              <select id="lengthHours" aria-describedby="lengthHours-error"></select>
+              <p id="lengthHours-error" class="field-error" role="alert" hidden></p>
+            </div>
+            <button type="submit" id="add-button" class="primary inline">Add busy time</button>
+          </form>
+        </details>
+      </section>
     </div>
+
+    <section id="upcoming-section" class="panel-box availability-upcoming" aria-labelledby="busy-title" hidden>
+      <h2 id="busy-title">Your busy time</h2>
+      <p id="busy-empty" class="hint" hidden>You have no busy time coming up.</p>
+      <div id="busy-table" class="busy-upcoming" hidden>
+        <ul id="busy-rows" class="busy-days"></ul>
+      </div>
+    </section>
   </main>
 </body>
 </html>

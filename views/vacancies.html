@@ -43,12 +43,24 @@
           <input id="cv-file" name="cv" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-describedby="cv-file-hint" required>
           <div class="button-row"><button class="primary" type="submit">Submit application</button></div>
         </form>
+        <div id="application-upload" class="upload-status" hidden>
+          <progress id="application-progress" class="upload-progress" max="100" aria-label="CV upload progress"></progress>
+          <p id="application-progress-text" class="hint" role="status"></p>
+        </div>
       </section>
+      <div id="application-success" class="success-card" hidden>
+        <svg class="success-tick" viewBox="0 0 52 52" width="52" height="52" aria-hidden="true" focusable="false"><circle class="tick-ring" cx="26" cy="26" r="23" pathLength="1"></circle><path class="tick-mark" d="M15 27l8 8 14-16" pathLength="1"></path></svg>
+        <h3>Application received</h3>
+      </div>
       <p id="application-message" class="notice" role="status" hidden></p>
       <a id="application-status-link" class="button-link secondary-link" href="/applications" hidden>View my applications</a>
       <p id="application-error" class="error" role="alert" hidden></p>
       <div id="application-signin" class="application-signin" hidden><p class="hint">Sign in or create a candidate account to apply.</p><div class="button-row"><a class="button-link secondary-link" href="/">Sign in</a><a class="button-link primary-link" href="/register">Create candidate account</a></div></div>
-      <p id="application-verify" class="hint" hidden>Please verify your email address before applying.</p>
+      <div id="application-verify" class="application-verify" hidden>
+        <p class="hint">Please verify your email address before applying. We sent a link to your email when you registered.</p>
+        <div class="button-row"><button type="button" id="application-resend" class="ghost">Send a new link</button></div>
+        <p id="application-resend-message" class="hint" role="status" hidden></p>
+      </div>
     </section>
   </main>
 </body>

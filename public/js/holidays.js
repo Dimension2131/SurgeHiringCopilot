@@ -90,11 +90,29 @@
     return FormatIsoDate(viewYear, viewMonthIndex, 1);
   }
 
+  // The month on show is kept in the address (?month=2027-03), so a reload or a shared link opens the same month. The
+  // current month is the default and leaves the address clean. Changing month often must not fill the Back button.
+  function WriteMonthToAddress() {
+    const month = FormatIsoDate(viewYear, viewMonthIndex, 1).slice(0, 7);
+    const isCurrent = listing && listing.todayDate.slice(0, 7) === month;
+    Surge.PageState.Replace({ month: isCurrent ? '' : month });
+    Surge.PageState.SetTitle(isCurrent ? '' : MonthNames[viewMonthIndex] + ' ' + viewYear);
+  }
+
+  // I read ?month=YYYY-MM and give back the year and month index, or null when it is missing or not a real month.
+  function ReadMonthFromAddress(params) {
+    const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(params.get('month') || '');
+    if (!match) return null;
+    const year = Number(match[1]);
+    return year >= 2000 && year <= 2100 ? { year, monthIndex: Number(match[2]) - 1 } : null;
+  }
+
   // I show another month. Years run on from December to January, so the Year list may need a new entry.
   function ShowMonth(year, monthIndex) {
     const target = new Date(Date.UTC(year, monthIndex, 1));
     viewYear = target.getUTCFullYear();
     viewMonthIndex = target.getUTCMonth();
+    WriteMonthToAddress();
     RenderYearChoices();
     RenderCalendar();
     RenderMonthList();
@@ -150,7 +168,7 @@
       return;
     }
     if (result.status !== 200) {
-      Surge.ShowText(pageError, "We couldn't load the holidays. Please refresh the page.");
+      Surge.ShowRetryableError(pageError, "We couldn't load the holidays.", Surge.IsRetryableStatus(result.status) ? RetryLoadHolidays : null);
       return;
     }
     const isFirstLoad = listing === null;
@@ -165,7 +183,15 @@
       const today = ParseIsoDate(listing.todayDate);
       viewYear = today.year;
       viewMonthIndex = today.monthIndex;
+      const wanted = ReadMonthFromAddress(Surge.PageState.Read());
+      if (wanted) { viewYear = wanted.year; viewMonthIndex = wanted.monthIndex; }
       focusedDate = listing.todayDate;
+      WriteMonthToAddress();
+      // Back or Forward onto another month of this page: show the month the address now names.
+      Surge.PageState.OnPopState((query) => {
+        const month = ReadMonthFromAddress(query) || { year: Number(listing.todayDate.slice(0, 4)), monthIndex: Number(listing.todayDate.slice(5, 7)) - 1 };
+        if (month.year !== viewYear || month.monthIndex !== viewMonthIndex) ShowMonth(month.year, month.monthIndex);
+      });
     }
     RenderYearChoices();
     RenderCalendar();
@@ -425,10 +451,10 @@
   // I delete without asking "are you sure": the row leaves the table at once and a notice offers Undo for a few seconds.
   // The delete is only sent when that time is up, so Undo simply shows the row again.
   function DeleteWithUndo(holiday, row) {
-    row.hidden = true;
+    Surge.CollapseRow(row);
     if (editedHolidayId === holiday.id) StopEditing();
     Surge.ShowUndoNotice('Deleted ' + holiday.name + ' (' + holiday.holidayDate + ').', {
-      onUndo: () => { row.hidden = false; },
+      onUndo: () => { Surge.RestoreRow(row); },
       onCommit: async (options) => {
         const result = await Surge.SendJson('DELETE', '/api/holidays/' + holiday.id, {}, options);
         if (result.status !== 200) {
@@ -467,6 +493,15 @@
     }
   }
 
+  // I run the load again from the Retry button. A second failure draws its own message, so I never throw.
+  async function RetryLoadHolidays() {
+    try {
+      await LoadHolidays();
+    } catch (error) {
+      Surge.ShowRetryableError(pageError, "We couldn't reach the server.", RetryLoadHolidays);
+    }
+  }
+
   // I report a lost connection in words instead of failing silently.
   function ReportConnectionProblem() {
     Surge.ShowText(pageError, "We couldn't reach the server. Please check your connection and try again.");
@@ -489,5 +524,5 @@
     if (dayButton) ChooseDate(dayButton.dataset.date);
   });
   document.getElementById('signout').addEventListener('click', SignOut);
-  LoadHolidays().catch(ReportConnectionProblem);
+  LoadHolidays().catch(() => Surge.ShowRetryableError(pageError, "We couldn't reach the server.", RetryLoadHolidays));
 })();

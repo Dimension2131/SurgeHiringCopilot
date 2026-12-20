@@ -109,6 +109,50 @@ window.Surge = (function CreateSurgeHelpers() {
     element.hidden = false;
   }
 
+  // I show a load failure with a Retry button beside the message, so a page that could not load never ends on a bare red
+  // band. The element keeps its own id and role; I only fill it. I run retry() when the button is pressed and keep the
+  // button disabled until retry() finishes. If retry() has not drawn a new message by then, the load worked, so I hide
+  // the element. If it failed again, the page calls me (or its own error code) again and the band is redrawn.
+  function ShowRetryableError(element, message, retry) {
+    if (!element) return;
+    const wasHidden = element.dataset.retryWasHidden !== undefined ? element.dataset.retryWasHidden === 'true' : element.hidden;
+    element.dataset.retryWasHidden = String(wasHidden);
+    element.textContent = message;
+    element.hidden = false;
+    // A quiet status line reads as an error while it carries a failure; a real error band already does.
+    if (!element.classList.contains('error')) element.classList.add('load-failed');
+    if (typeof retry !== 'function') return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ghost small retry-button';
+    button.textContent = 'Retry';
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      button.textContent = 'Retrying…';
+      element.classList.remove('load-failed');
+      try {
+        await retry();
+      } catch (error) {
+        // The page's own failure path shows its message; nothing more to do here.
+      }
+      if (button.isConnected && element.contains(button)) {
+        button.disabled = false;
+        button.textContent = 'Retry';
+        element.hidden = wasHidden;
+        element.textContent = '';
+        delete element.dataset.retryWasHidden;
+      }
+    });
+    element.append(' ', button);
+  }
+
+  // A failed load is worth retrying when the server could not be reached or had a problem of its own. A refusal such as
+  // "not allowed" or "verify your email" will answer the same way again, so it gets no Retry button.
+  function IsRetryableStatus(status) {
+    const code = Number(status) || 0;
+    return code === 0 || code === 408 || code === 429 || code >= 500;
+  }
+
   // I clear an element's message and hide it again.
   function HideText(element) {
     element.textContent = '';
@@ -165,6 +209,21 @@ window.Surge = (function CreateSurgeHelpers() {
 
   // I run a piece of work while a button is switched off, then switch it back on. It stops a double click
   // from sending the same change twice. If there is no button (for example an older browser that does not say
+
+  // I send a fresh verification link for the signed-in candidate and report the server's own answer beside the button.
+  // The server limits this to three a hour, so a refusal is shown as written and the button is free again afterwards.
+  async function ResendVerification(button, messageElement) {
+    if (button) button.disabled = true;
+    try {
+      const sent = await PostJson('/api/auth/resend-verification', {});
+      const text = (sent.data && (sent.data.message || sent.data.error)) || 'Please try again later.';
+      ShowText(messageElement, text);
+    } catch (error) {
+      ShowText(messageElement, 'Could not reach the server. Please try again.');
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
   // which button submitted a form) the work simply runs.
   async function RunWithButtonDisabled(button, work) {
     const successesBefore = SuccessNoticeCount;
@@ -288,22 +347,62 @@ window.Surge = (function CreateSurgeHelpers() {
     StartTimer();
   }
 
-  // I put a whole number into an element. People who have not asked for less motion see it count up from zero in a
-  // quarter of a second; everyone else, and every screen reader, gets the final number straight away.
-  function CountUp(element, total) {
-    element.textContent = String(total);
+  // ---------- Rows that leave and come back (undo) ----------
+  // A deleted row does not vanish: it collapses over 200 ms, and Undo opens it again the same way. A table row cannot be
+  // squeezed to nothing in a table, so it fades instead. With reduced motion the row simply hides and shows. A new call
+  // cancels the one still running, so pressing Undo halfway through a collapse is safe. Either way the row ends up with
+  // the hidden attribute exactly where the page used to set it by hand.
+  const RowMotionMilliseconds = 200;
+  const RowMotionEase = 'cubic-bezier(0.23, 1, 0.32, 1)';
+  const RowMotions = new WeakMap();
+
+  function CanAnimateRow(row) {
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced || !Number.isInteger(total) || total < 2 || total > 100000 || !window.requestAnimationFrame) return;
-    const duration = 450;
-    const started = performance.now();
-    const Step = (now) => {
-      const progress = Math.min((now - started) / duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      element.textContent = String(progress < 1 ? Math.round(total * eased) : total);
-      if (progress < 1) window.requestAnimationFrame(Step);
+    return !reduced && typeof row.animate === 'function';
+  }
+
+  function StopRowMotion(row) {
+    const running = RowMotions.get(row);
+    if (running) { RowMotions.delete(row); running.cancel(); }
+  }
+
+  function CollapseRow(row) {
+    StopRowMotion(row);
+    if (!CanAnimateRow(row) || row.hidden) { row.hidden = true; return; }
+    const options = { duration: RowMotionMilliseconds, easing: RowMotionEase, fill: 'forwards' };
+    let motion;
+    if (row.tagName === 'TR') {
+      motion = row.animate([{ opacity: 1 }, { opacity: 0 }], options);
+    } else {
+      const height = row.getBoundingClientRect().height;
+      const closed = { height: '0px', opacity: 0, overflow: 'hidden', paddingTop: 0, paddingBottom: 0, marginTop: 0, marginBottom: 0, borderTopWidth: 0, borderBottomWidth: 0 };
+      motion = row.animate([{ height: height + 'px', opacity: 1, overflow: 'hidden' }, closed], options);
+    }
+    RowMotions.set(row, motion);
+    motion.onfinish = () => {
+      if (RowMotions.get(row) !== motion) return;
+      RowMotions.delete(row);
+      row.hidden = true;
+      motion.cancel();
     };
-    element.textContent = '0';
-    window.requestAnimationFrame(Step);
+  }
+
+  function RestoreRow(row) {
+    StopRowMotion(row);
+    const wasHidden = row.hidden;
+    row.hidden = false;
+    if (!wasHidden || !CanAnimateRow(row)) return;
+    const options = { duration: RowMotionMilliseconds, easing: RowMotionEase };
+    let motion;
+    if (row.tagName === 'TR') {
+      motion = row.animate([{ opacity: 0 }, { opacity: 1 }], options);
+    } else {
+      const height = row.getBoundingClientRect().height;
+      const closed = { height: '0px', opacity: 0, overflow: 'hidden', paddingTop: 0, paddingBottom: 0, marginTop: 0, marginBottom: 0, borderTopWidth: 0, borderBottomWidth: 0 };
+      motion = row.animate([closed, { height: height + 'px', opacity: 1, overflow: 'hidden' }], options);
+    }
+    RowMotions.set(row, motion);
+    motion.onfinish = () => { if (RowMotions.get(row) === motion) RowMotions.delete(row); };
   }
 
   // I show a notice with an Undo button for an action that can be taken back. The action is only really done when the time
@@ -372,14 +471,83 @@ window.Surge = (function CreateSurgeHelpers() {
     StartTimer();
   }
 
+  // ---------- Page state in the address ----------
+  // Filters, the chosen vacancy and the month on show live in the address (?key=value), so a reload brings them back and
+  // a link can carry them. Rules: ReplaceState for things that change often (filters, search), so the Back button is not
+  // flooded; PushState when a detail opens, so Back closes it; OnPopState re-applies the address after Back or Forward.
+  // Requests keeps its own #id routing, which already does the same job, and uses only SetTitle from here.
+  const PageState = (function CreatePageState() {
+    const baseTitle = typeof document !== 'undefined' ? document.title : '';
+
+    // I read the current query as plain text pairs.
+    function Read() {
+      return new URLSearchParams(window.location.search);
+    }
+
+    // I build the address with these keys set. An empty, null or undefined value removes the key, so the default state
+    // leaves the address clean. Keys I am not given are kept, and so is the #part.
+    function Build(values) {
+      const params = Read();
+      Object.keys(values).forEach((key) => {
+        const value = values[key];
+        if (value === null || value === undefined || value === '') params.delete(key);
+        else params.set(key, String(value));
+      });
+      const query = params.toString();
+      return window.location.pathname + (query ? '?' + query : '') + window.location.hash;
+    }
+
+    // I change the address without adding a history entry. A browser can refuse (a sandbox, a bad address), so I never throw.
+    function Replace(values) {
+      const address = Build(values);
+      if (address === window.location.pathname + window.location.search + window.location.hash) return;
+      try { window.history.replaceState(window.history.state, '', address); } catch (error) { /* the page still works without it */ }
+    }
+
+    // I add a history entry, so the Back button returns to the state before this one.
+    function Push(values) {
+      const address = Build(values);
+      if (address === window.location.pathname + window.location.search + window.location.hash) return;
+      try { window.history.pushState({ surgePageState: true }, '', address); } catch (error) { /* the page still works without it */ }
+    }
+
+    // I call the handler with the query whenever Back or Forward lands on a state of this page.
+    function OnPopState(handler) {
+      window.addEventListener('popstate', () => handler(Read()));
+    }
+
+    // I put a state name in front of the page's own title ("Data Analyst - Screening - Surge Hiring Copilot"). Calling it
+    // with nothing puts the original title back.
+    function SetTitle(prefix) {
+      const text = String(prefix || '').trim();
+      document.title = text ? text + ' - ' + baseTitle : baseTitle;
+    }
+
+    return { Read, Replace, Push, OnPopState, SetTitle };
+  })();
+
+  // I fill the last crumb of the breadcrumb ("Home > Screening > Data Analyst") and hide it again when there is no detail to
+  // name. The page's own section crumb is the current page while no detail shows, and a plain link up to it while one does.
+  function SetCrumbDetail(text) {
+    const section = document.getElementById('crumb-section');
+    const item = document.getElementById('crumb-detail');
+    const title = document.getElementById('crumb-detail-title');
+    if (!section || !item || !title) return;
+    const name = String(text || '').trim();
+    title.textContent = name;
+    item.hidden = !name;
+    if (name) section.removeAttribute('aria-current');
+    else section.setAttribute('aria-current', 'page');
+  }
+
   // I make the message box as soon as the page exists, because a live region has to be there before its first
   // message for screen readers to announce that message.
   if (document.body) FindOrCreateNoticeRegion();
   else document.addEventListener('DOMContentLoaded', FindOrCreateNoticeRegion, { once: true });
 
   return {
-    SendJson, PostJson, GetJson, GetCurrentUser, GoToSignIn, ShowText, HideText, SetUpPasswordToggle, SetUpEnterToAdvance,
-    SetUpBackButtonProtection, RunWithButtonDisabled, ShowSuccessNotice, ShowUndoNotice, CountUp, Brand,
+    SendJson, PostJson, GetJson, GetCurrentUser, GoToSignIn, ShowText, ShowRetryableError, IsRetryableStatus, HideText, SetUpPasswordToggle, SetUpEnterToAdvance,
+    SetUpBackButtonProtection, RunWithButtonDisabled, ResendVerification, ShowSuccessNotice, ShowUndoNotice, CollapseRow, RestoreRow, Brand, PageState, SetCrumbDetail,
   };
 })();
 
@@ -399,4 +567,26 @@ window.Surge = (function CreateSurgeHelpers() {
     });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', Link); else Link();
+})();
+
+// I take a loading skeleton away once the thing it stands in for has loaded: the element named in data-skeleton-until stops
+// saying "Loading…" (or gets its content). A page that never answers loses the skeleton after 15 seconds, so it cannot hang.
+(function WatchLoadingSkeletons() {
+  const WaitingText = 'Loading…';
+  function Watch(skeleton) {
+    const target = document.getElementById(skeleton.getAttribute('data-skeleton-until'));
+    const Finish = () => { skeleton.hidden = true; };
+    if (!target) { Finish(); return; }
+    let timer = null;
+    const observer = new MutationObserver(() => {
+      if (target.textContent.trim() === WaitingText) return;
+      observer.disconnect();
+      clearTimeout(timer);
+      Finish();
+    });
+    observer.observe(target, { childList: true, characterData: true, subtree: true });
+    timer = setTimeout(() => { observer.disconnect(); Finish(); }, 15000);
+  }
+  function Start() { document.querySelectorAll('[data-skeleton-until]').forEach(Watch); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', Start); else Start();
 })();

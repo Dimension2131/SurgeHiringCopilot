@@ -24,14 +24,9 @@
     </div>
   </header>
   <main class="workspace wide" aria-labelledby="screening-title">
+    <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a id="crumb-home" href="/app">Home</a></li><li><a id="crumb-section" href="/screening" aria-current="page">Screening</a></li><li id="crumb-detail" hidden><span id="crumb-detail-title" aria-current="page"></span></li></ol></nav>
     <div class="page-heading"><h1 id="screening-title">Screening</h1></div>
     <p class="lead">Applications are ranked from their CV evidence. Names stay hidden until a candidate is shortlisted. After that you can view their contact details by giving a reason, and every view is recorded.</p>
-    <section id="ai-progress" data-ai-progress data-progress-types="CV_ASSESSMENT,QUESTION_PACK" aria-label="AI progress" hidden></section>
-    <div class="screening-queue-tools" aria-label="AI assessment queue controls">
-      <button type="button" id="screening-retry-failed" class="primary inline" disabled>Checking assessment queue…</button>
-      <p id="screening-queue-status" class="hint" role="status" aria-live="polite">Checking assessment queue…</p>
-    </div>
-    <p id="screening-queue-action" class="hint" role="status" aria-live="polite"></p>
     <div class="filter-bar" id="screening-filters">
       <div class="filter-field">
         <label for="screening-vacancy">Open vacancy</label>
@@ -57,6 +52,15 @@
       <p class="hint">These CVs have no score and no rank. A person needs to read them.</p>
       <ul id="screening-manual-list" class="screening-manual-list"></ul>
     </section>
+    <details id="screening-activity" class="activity-strip">
+      <summary><span class="activity-strip-title">AI activity and failed assessments</span> <span id="screening-activity-reason" class="activity-strip-reason" role="status" aria-live="polite"></span></summary>
+      <section id="ai-progress" data-ai-progress data-progress-types="CV_ASSESSMENT,QUESTION_PACK" aria-label="AI progress" hidden></section>
+      <div class="screening-queue-tools" aria-label="AI assessment queue controls">
+        <button type="button" id="screening-retry-failed" class="primary inline" disabled>Checking assessment queue…</button>
+        <p id="screening-queue-status" class="hint" role="status" aria-live="polite">Checking assessment queue…</p>
+      </div>
+      <p id="screening-queue-action" class="hint" role="status" aria-live="polite"></p>
+    </details>
   </main>
 </body>
 </html>

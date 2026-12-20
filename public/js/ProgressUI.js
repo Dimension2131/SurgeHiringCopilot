@@ -167,11 +167,23 @@
     let stopped = false;
     let timer = null;
 
+    // I tell the page what the panel is showing, so a page that keeps the panel folded away can open it by itself when
+    // something is running, waiting to retry or failed.
+    function Announce(selected) {
+      if (typeof root.dispatchEvent !== 'function' || typeof globalObject.CustomEvent !== 'function') return;
+      const count = (statuses) => selected.filter((operation) => statuses.includes(operation.status)).length;
+      root.dispatchEvent(new globalObject.CustomEvent('surge:progress-rendered', {
+        bubbles: true,
+        detail: { active: count(['QUEUED', 'RUNNING']), waitingRetry: count(['WAITING_RETRY']), failed: count(['FAILED']) },
+      }));
+    }
+
     function Render() {
       const selected = SelectVisibleOperations(operations, allowedTypes);
       if (!selected.length && !firstLoad && !lastError) {
         root.hidden = true;
         root.replaceChildren();
+        Announce(selected);
         return;
       }
       root.hidden = false;
@@ -194,6 +206,7 @@
         panel.appendChild(CreateElement(documentObject, 'p', 'hint', 'No tracked AI activity for this area.'));
       }
       root.appendChild(panel);
+      Announce(selected);
     }
 
     function ScheduleNext() {

@@ -3,7 +3,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { ApplicationStatuses, GetCandidateApplicationStatusLabel } = require('../config/ApplicationWorkflow');
+const { ApplicationStatuses, GetCandidateApplicationStatusLabel, GetCandidateApplicationStage } = require('../config/ApplicationWorkflow');
 const { ClosureOutcomeLabels } = require('../config/OutcomeMessageRules');
 
 const { PdfMimeType, DocxMimeType, MinimumUsableCvCharacters } = require('./CvDocumentProcessor');
@@ -177,6 +177,7 @@ function CreateApplicationService({ applicationStore, vacancyStore, applicationQ
         seniority: application.seniority,
         location: application.location,
         statusLabel: ClosureOutcomeLabels[closureOutcomes.get(application.id)] || GetCandidateApplicationStatusLabel(application.status, heldApplicationIds.has(application.id)),
+        stage: GetCandidateApplicationStage(application.status, heldApplicationIds.has(application.id), Boolean(ClosureOutcomeLabels[closureOutcomes.get(application.id)])),
         submittedAt: application.submittedAt,
       })),
     };

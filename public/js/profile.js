@@ -146,9 +146,14 @@
     });
   }
 
-  const result = await Surge.GetJson('/api/profile');
+  let result;
+  try {
+    result = await Surge.GetJson('/api/profile');
+  } catch (error) {
+    result = { status: 0, data: null };
+  }
   if (result.status !== 200 || !result.data) {
-    Surge.ShowText(Find('profile-error'), 'Your profile could not be loaded. Refresh the page to try again.');
+    Surge.ShowRetryableError(Find('profile-error'), 'Your profile could not be loaded.', Surge.IsRetryableStatus(result.status) ? () => { window.location.reload(); return new Promise(() => {}); } : null);
     return;
   }
   const profile = result.data.profile;

@@ -114,8 +114,22 @@
     // I ask the server for the current pack.
     async function LoadPack() {
       const result = await Surge.GetJson(PackPath + application.applicationId);
-      if (result.status !== 200 || !result.data) { ShowMessage((result.data && result.data.error) || 'I could not load the question pack. Please try again.', true); return; }
+      if (result.status !== 200 || !result.data) {
+        ShowMessage('', true);
+        Surge.ShowRetryableError(message, (result.data && result.data.error) || 'I could not load the question pack.', Surge.IsRetryableStatus(result.status) ? RetryLoadPack : null);
+        return;
+      }
       TakePack(result.data);
+    }
+
+    // I run the load again from the Retry button. A second failure draws its own message, so I never throw.
+    async function RetryLoadPack() {
+      try {
+        await LoadPack();
+      } catch (error) {
+        ShowMessage('', true);
+        Surge.ShowRetryableError(message, 'I could not reach the server.', RetryLoadPack);
+      }
     }
 
     // I send one action and draw the answer, or show why it was refused.
@@ -190,7 +204,7 @@
       approveButton.title = isDirty ? 'Save your changes first.' : '';
     }
 
-    LoadPack();
+    RetryLoadPack();
     return panel;
   }
 
@@ -218,8 +232,24 @@
   // I load the interviewer's readable packs and draw them.
   async function LoadReadablePacks(container) {
     const result = await Surge.GetJson('/api/question-packs/mine');
-    if (result.status !== 200 || !result.data) { container.replaceChildren(MakeText('p', 'error', 'I could not load the question packs. Please refresh.')); return; }
+    if (result.status !== 200 || !result.data) {
+      const failure = MakeText('p', 'error', '');
+      container.replaceChildren(failure);
+      Surge.ShowRetryableError(failure, 'I could not load the question packs.', Surge.IsRetryableStatus(result.status) ? () => RetryLoadReadablePacks(container) : null);
+      return;
+    }
     DrawReadablePacks(container, result.data.packs);
+  }
+
+  // I run the load again from the Retry button. A second failure draws its own message, so I never throw.
+  async function RetryLoadReadablePacks(container) {
+    try {
+      await LoadReadablePacks(container);
+    } catch (error) {
+      const failure = MakeText('p', 'error', '');
+      container.replaceChildren(failure);
+      Surge.ShowRetryableError(failure, 'I could not reach the server.', () => RetryLoadReadablePacks(container));
+    }
   }
 
   Surge.QuestionPacks = { BuildHrPanel, LoadReadablePacks };

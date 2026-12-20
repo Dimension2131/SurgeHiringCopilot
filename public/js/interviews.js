@@ -301,7 +301,7 @@
     const result = await Surge.GetJson('/api/phase-completions');
     completeList.replaceChildren();
     if (result.status !== 200 || !result.data) {
-      status.textContent = 'I could not load the phases to complete. Please refresh.';
+      Surge.ShowRetryableError(status, 'I could not load the phases to complete.', LoadPhasesToComplete);
       return;
     }
     result.data.phases.forEach(AddPhaseToComplete);
@@ -519,16 +519,34 @@
     if (!bulkRows.length) AddText(bulkCandidates, 'p', 'Nothing is waiting to be booked.', 'hint');
   }
 
+  // The vacancy and phase chosen in "Plan several at once" live in the address (?vacancy=12&phase=2), so a reload keeps them.
+  let addressBulkChoice = Surge.PageState.Read();
+  function WriteBulkToAddress() {
+    Surge.PageState.Replace({ vacancy: bulkVacancy.value, phase: bulkPhase.value });
+  }
+
   // I refresh the phase list for the chosen vacancy.
   function DrawBulkPhases() {
     FillSelect(bulkPhase, bulkRows.filter((row) => String(row.requestId) === bulkVacancy.value), 'phasePosition', 'phaseName');
+    // On the first fill only, a phase named in the address wins when this vacancy still has it.
+    if (addressBulkChoice) {
+      const wantedPhase = addressBulkChoice.get('phase');
+      if (wantedPhase && Array.from(bulkPhase.options).some((option) => option.value === wantedPhase)) bulkPhase.value = wantedPhase;
+      addressBulkChoice = null;
+    }
     DrawBulkCandidates();
+    WriteBulkToAddress();
   }
 
   // I refresh the whole bulk form from the phases that can be booked. Two vacancies can share a title, so I add the number.
   function LoadBulkForm(phases) {
     bulkRows = phases.map((row) => Object.assign({ vacancyName: row.jobTitle + ' (#' + row.requestId + ')' }, row));
     FillSelect(bulkVacancy, bulkRows, 'requestId', 'vacancyName');
+    if (addressBulkChoice) {
+      const wantedVacancy = addressBulkChoice.get('vacancy');
+      if (wantedVacancy && Array.from(bulkVacancy.options).some((option) => option.value === wantedVacancy)) bulkVacancy.value = wantedVacancy;
+      else addressBulkChoice = null;
+    }
     DrawBulkPhases();
   }
 
@@ -562,7 +580,7 @@
   }
 
   bulkVacancy.addEventListener('change', DrawBulkPhases);
-  bulkPhase.addEventListener('change', DrawBulkCandidates);
+  bulkPhase.addEventListener('change', () => { DrawBulkCandidates(); WriteBulkToAddress(); });
   bulkCandidates.addEventListener('change', () => bulkAnswer.replaceChildren());
   document.getElementById('bulk-add-day').addEventListener('click', () => {
     if (bulkDay.value) chosenDays.add(bulkDay.value);
@@ -585,7 +603,7 @@
     bookableList.replaceChildren();
     bookingsList.replaceChildren();
     if (bookable.status !== 200 || bookings.status !== 200) {
-      status.textContent = 'I could not load the lists. Please refresh.';
+      Surge.ShowRetryableError(status, 'I could not load the lists.', LoadHrLists);
       return;
     }
     LoadBulkForm(bookable.data.phases);
@@ -625,7 +643,7 @@
     const result = await Surge.GetJson('/api/interviews/mine');
     mineList.replaceChildren();
     if (result.status !== 200 || !result.data) {
-      status.textContent = 'I could not load your interviews. Please refresh.';
+      Surge.ShowRetryableError(status, 'I could not load your interviews.', LoadMine);
       return;
     }
     result.data.bookings.forEach(AddMyBooking);
@@ -709,7 +727,7 @@
     const result = await Surge.GetJson('/api/interview-scores/mine');
     scoreList.replaceChildren();
     if (result.status !== 200 || !result.data) {
-      status.textContent = 'I could not load your interviews to score. Please refresh.';
+      Surge.ShowRetryableError(status, 'I could not load your interviews to score.', LoadScoreList);
       return;
     }
     result.data.interviews.forEach(AddInterviewToScore);
@@ -758,6 +776,6 @@
 
   // The skeleton in the page stands in for the lists until the first load has finished, whether it worked or not.
   const loadingSkeleton = document.querySelector('.skeleton-list');
-  Start().catch(() => { status.textContent = 'I could not load this page. Please refresh.'; })
+  Start().catch(() => { Surge.ShowRetryableError(status, 'I could not load this page.', Start); })
     .finally(() => { if (loadingSkeleton) loadingSkeleton.hidden = true; });
 })();

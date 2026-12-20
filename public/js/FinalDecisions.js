@@ -106,9 +106,9 @@
   // I withdraw a decision HR has not sent yet. The row leaves the list at once and a notice offers Undo; the withdrawal is only
   // sent when that time is up, so Undo just shows the row again and the server never heard about it.
   function WithdrawWithUndo(application, row) {
-    row.hidden = true;
+    Surge.CollapseRow(row);
     Surge.ShowUndoNotice('Decision withdrawn for ' + application.label + '.', {
-      onUndo: () => { row.hidden = false; },
+      onUndo: () => { Surge.RestoreRow(row); },
       onCommit: async (options) => {
         try {
           const result = await Surge.SendJson('POST', DecisionUrl + application.applicationId + '/withdraw', {}, options);
@@ -173,13 +173,22 @@
     const result = await Surge.GetJson(DecisionUrl);
     list.replaceChildren();
     if (result.status !== 200 || !result.data) {
-      status.textContent = 'I could not load the list. Please refresh.';
+      Surge.ShowRetryableError(status, 'I could not load the list.', Surge.IsRetryableStatus(result.status) ? RetryLoadList : null);
       return;
     }
     result.data.applications.forEach(AddApplication);
     (result.data.decidedApplications || []).forEach(AddDecidedApplication);
     const hasAnything = result.data.applications.length > 0 || (result.data.decidedApplications || []).length > 0;
     status.textContent = hasAnything ? '' : 'No candidate is waiting for a final decision.';
+  }
+
+  // I run the load again from the Retry button. A second failure draws its own message, so I never throw.
+  async function RetryLoadList() {
+    try {
+      await LoadList();
+    } catch (error) {
+      Surge.ShowRetryableError(status, 'I could not reach the server.', RetryLoadList);
+    }
   }
 
   async function Start() {
@@ -194,5 +203,5 @@
     await LoadList();
   }
 
-  Start().catch(() => { status.textContent = 'I could not load the list. Please refresh.'; });
+  Start().catch(() => Surge.ShowRetryableError(status, 'I could not reach the server.', RetryLoadList));
 })();

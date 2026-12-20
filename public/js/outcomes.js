@@ -157,7 +157,7 @@
     drafts.clear();
     ShowSelection();
     if (result.status !== 200 || !result.data) {
-      status.textContent = 'I could not load the list. Please refresh.';
+      Surge.ShowRetryableError(status, 'I could not load the list.', LoadList);
       return;
     }
     result.data.messages.forEach((message) => AddMessage(message, result.data.limits));
@@ -180,5 +180,5 @@
     SendSelected();
   });
 
-  LoadList().catch(() => { status.textContent = 'I could not load the list. Please refresh.'; });
+  LoadList().catch(() => { Surge.ShowRetryableError(status, 'I could not load the list.', LoadList); });
 })();

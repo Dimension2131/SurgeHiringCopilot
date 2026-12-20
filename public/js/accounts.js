@@ -148,6 +148,11 @@
   // I load the staff list and redraw the cards, keeping whatever is typed or chosen in the filters.
   async function LoadStaffList() {
     const result = await Surge.GetJson('/api/users');
+    if (result.status !== 200 || !result.data) {
+      const failure = new Error('The staff list could not be loaded.');
+      failure.status = result.status;
+      throw failure;
+    }
     choices = result.data;
     RenderCards();
   }
@@ -179,14 +184,33 @@
   roleFilter.addEventListener('change', RenderCards);
   statusFilter.addEventListener('change', RenderCards);
 
-  // I load the list first, then fill the drop-downs from the choices the server sent.
-  LoadStaffList().then(() => {
+  // I load the list first, then fill the drop-downs from the choices the server sent. A failed first load gets a
+  // Retry button (unless the server refused, which would answer the same way again); a later success hides the band.
+  async function StartAccountsPage() {
+    try {
+      await LoadStaffList();
+    } catch (error) {
+      message.hidden = false;
+      Surge.ShowRetryableError(document.getElementById('message-text'), error && error.status
+        ? "We couldn't load the accounts."
+        : "We couldn't reach the server.", !error || !error.status || Surge.IsRetryableStatus(error.status) ? RetryStartAccountsPage : null);
+      return;
+    }
+    message.hidden = true;
     FillSelect('role', choices.roles);
     roleFilter.append(...choices.roles.map(([value, label]) => new Option(label, value)));
     FillSelect('jobRoleId', choices.jobRoles, true);
     FillSelect('seniority', choices.seniorities, true);
-  }).catch(() => {
-    message.hidden = false;
-    Surge.ShowText(document.getElementById('message-text'), "We couldn't load the accounts. Please refresh.");
-  });
+  }
+
+  // I run the start-up again from the Retry button. A second failure draws its own message, so I never throw.
+  async function RetryStartAccountsPage() {
+    try {
+      await StartAccountsPage();
+    } catch (error) {
+      message.hidden = false;
+    }
+  }
+
+  StartAccountsPage();
 })();

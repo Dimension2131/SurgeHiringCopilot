@@ -47,6 +47,45 @@
     return Choices[(Choices.indexOf(current) + 1) % Choices.length];
   }
 
+  // I say whether a choice would put the page in dark colours right now.
+  function ChoiceIsDark(choice) {
+    return choice === 'dark' || (choice === 'auto' && Boolean(DeviceIsDark) && DeviceIsDark.matches);
+  }
+
+  // I run a theme change as a circle that grows from the button, where the browser can do it (document.startViewTransition,
+  // same page only). Without it, with reduced motion, or when the choice would not change the colours (Auto to Light on a
+  // light device), the change is simply instant. The change itself always runs, so nothing depends on the animation.
+  function ChangeWithReveal(change, origin, nextChoice) {
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const root = document.documentElement;
+    if (reduced || typeof document.startViewTransition !== 'function' || ChoiceIsDark(nextChoice) === (root.dataset.theme === 'dark')) {
+      change();
+      return;
+    }
+    const box = origin.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    const y = box.top + box.height / 2;
+    const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    let transition;
+    // The class switches off the page-switch names, so only the circle runs.
+    root.classList.add('theme-reveal');
+    try {
+      transition = document.startViewTransition(change);
+    } catch (error) {
+      root.classList.remove('theme-reveal');
+      change();
+      return;
+    }
+    const Clear = () => root.classList.remove('theme-reveal');
+    transition.finished.then(Clear, Clear);
+    transition.ready.then(() => {
+      root.animate(
+        { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)'] },
+        { duration: 320, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', pseudoElement: '::view-transition-new(root)' }
+      );
+    }).catch(() => {});
+  }
+
   Apply();
   // On Auto the page follows the device when it switches (for example at sunset), and other tabs follow a choice made here.
   if (DeviceIsDark) {
@@ -70,7 +109,10 @@
       button.textContent = Labels[choice];
       button.title = Hints[choice];
     }
-    button.addEventListener('click', () => { SetChoice(NextChoice()); Show(); });
+    button.addEventListener('click', () => {
+      const next = NextChoice();
+      ChangeWithReveal(() => { SetChoice(next); Show(); }, button, next);
+    });
     window.addEventListener('storage', Show);
     Show();
     return button;

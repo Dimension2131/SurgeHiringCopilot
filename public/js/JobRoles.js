@@ -43,7 +43,7 @@
       return;
     }
     if (result.status !== 200) {
-      Surge.ShowText(pageError, "We couldn't load the job roles. Please refresh the page.");
+      Surge.ShowRetryableError(pageError, "We couldn't load the job roles.", Surge.IsRetryableStatus(result.status) ? RetryLoadJobRoleList : null);
       return;
     }
     RenderJobRoleList(result.data.jobRoles);
@@ -106,6 +106,15 @@
     }
   }
 
+  // I run the load again from the Retry button. A second failure draws its own message, so I never throw.
+  async function RetryLoadJobRoleList() {
+    try {
+      await LoadJobRoleList();
+    } catch (error) {
+      Surge.ShowRetryableError(pageError, "We couldn't reach the server.", RetryLoadJobRoleList);
+    }
+  }
+
   // I sign out and go to the sign-in page even if the call fails.
   async function SignOut() {
     try {
@@ -119,5 +128,5 @@
   document.getElementById('signout').addEventListener('click', SignOut);
   LoadSignedInUser()
     .then((signedIn) => (signedIn ? LoadJobRoleList() : null))
-    .catch(() => Surge.ShowText(pageError, 'Something went wrong loading this page. Please refresh.'));
+    .catch(() => Surge.ShowRetryableError(pageError, "We couldn't reach the server.", RetryLoadJobRoleList));
 })();

@@ -26,4 +26,19 @@ function GetCandidateApplicationStatusLabel(status, isOutcomeHeld = false) {
   return CandidateApplicationStatusLabels[status] || CandidateApplicationStatusLabels.RECEIVED;
 }
 
-module.exports = { ApplicationStatuses, CandidateApplicationStatusLabels, GetCandidateApplicationStatusLabel };
+// I give the page the stage to draw on the candidate's timeline. It follows the same neutral rule as the label: a
+// shortlisted, rejection-recommended or held application is UNDER_REVIEW, so the timeline can never show a decision
+// early. A sent "position filled" or "vacancy withdrawn" message is CLOSED.
+const CandidateApplicationStages = Object.freeze({ RECEIVED: 'RECEIVED', UNDER_REVIEW: 'UNDER_REVIEW', HIRED: 'HIRED',
+  NOT_SELECTED: 'NOT_SELECTED', CLOSED: 'CLOSED' });
+
+function GetCandidateApplicationStage(status, isOutcomeHeld = false, isClosed = false) {
+  if (isClosed) return CandidateApplicationStages.CLOSED;
+  if (isOutcomeHeld) return CandidateApplicationStages.UNDER_REVIEW;
+  if (status === ApplicationStatuses.SHORTLISTED || status === ApplicationStatuses.REJECTION_RECOMMENDED) return CandidateApplicationStages.UNDER_REVIEW;
+  if (status === ApplicationStatuses.HIRED) return CandidateApplicationStages.HIRED;
+  if (status === ApplicationStatuses.NOT_SELECTED) return CandidateApplicationStages.NOT_SELECTED;
+  return CandidateApplicationStages.RECEIVED;
+}
+
+module.exports = { ApplicationStatuses, CandidateApplicationStatusLabels, GetCandidateApplicationStatusLabel, CandidateApplicationStages, GetCandidateApplicationStage };

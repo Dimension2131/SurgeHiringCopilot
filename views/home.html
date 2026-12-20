@@ -24,10 +24,20 @@
   <main class="workspace wide" aria-labelledby="welcome">
     <h1 id="welcome">Just a moment</h1>
     <p id="role-summary" class="lead"></p>
+    <p id="home-error" class="error" role="alert" hidden></p>
     <section id="verification-panel" class="notice" hidden><p>Your email is not verified yet. Verify it before applying for a role.</p><button type="button" id="resend-verification" class="primary">Resend verification email</button><p id="verification-message" role="status" hidden></p></section>
     <section id="candidate-actions" class="candidate-actions" aria-label="Candidate tasks" hidden>
       <a class="action-card" href="/vacancies"><span class="action-card-title">Browse vacancies</span><span>Explore open roles and submit an application.</span><span class="action-card-cta">Explore opportunities</span></a>
       <a class="action-card" href="/applications"><span class="action-card-title">My applications</span><span>Return to applications you have already submitted.</span><span class="action-card-cta">View application status</span></a>
+    </section>
+    <section id="attention" class="attention" aria-labelledby="attention-title" hidden>
+      <h2 id="attention-title">Needs your attention</h2>
+      <p id="attention-error" class="error" role="alert" hidden></p>
+      <ul id="attention-list" class="attention-list"></ul>
+      <div id="attention-empty" class="attention-empty" hidden>
+        <p><strong>You're all caught up.</strong> <span id="attention-empty-text">Nothing is waiting for you right now.</span></p>
+        <a id="attention-next" class="ghost small" href="/requests" hidden></a>
+      </div>
     </section>
     <ul id="account-counts" class="counts"></ul>
     <section id="overview" hidden>

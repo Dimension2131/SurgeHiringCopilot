@@ -19,6 +19,7 @@
   // (for example the session expired), I send the person back to the sign-in page. I ask the server instead of
   // trusting the browser, because the server is the only place that knows the person's real, current role.
   async function ShowSignedInUser() {
+    ['account-counts', 'status-counts', 'recent-rows', 'attention-list'].forEach((id) => document.getElementById(id).replaceChildren());
     const identity = await Surge.GetCurrentUser();
     if (identity.status === 401) {
       Surge.GoToSignIn();
@@ -32,17 +33,20 @@
     if (data.user.role === 'CANDIDATE' && !data.user.emailVerified) {
       const panel = document.getElementById('verification-panel');
       panel.hidden = false;
-      document.getElementById('resend-verification').addEventListener('click', async () => {
+      panel.dataset.bound = panel.dataset.bound || '';
+      if (!panel.dataset.bound) document.getElementById('resend-verification').addEventListener('click', async () => {
         const sent = await Surge.PostJson('/api/auth/resend-verification', {});
         Surge.ShowText(document.getElementById('verification-message'), sent.data.message || 'Please try again later.');
       });
+      panel.dataset.bound = 'yes';
     }
     if (data.user.role === 'CANDIDATE') {
       document.getElementById('candidate-actions').hidden = false;
     } else if (data.user.abilities.viewRequests) {
+      await ShowAttention(data.user);
       await ShowOverview();
-      if (data.user.role === 'HR_RECRUITER') await ShowWaitingDraftCount();
     } else if (data.user.abilities.manageAccounts) {
+      await ShowAttention(data.user);
       await ShowAccountCounts();
     } else {
       document.getElementById('nothing-yet').hidden = false;
@@ -57,6 +61,82 @@
     return element;
   }
 
+  // I build the "Needs your attention" list for staff. Each row comes from an endpoint another page already uses, links to
+  // the view where the work is done, and is left out when its count is zero. A source that cannot be read is reported
+  // once, with a Retry button, instead of being counted as zero.
+  async function ShowAttention(user) {
+    const section = document.getElementById('attention');
+    const list = document.getElementById('attention-list');
+    const errorLine = document.getElementById('attention-error');
+    const empty = document.getElementById('attention-empty');
+    const sources = [];
+    // Same visibility rules as the side menu, so a row only appears for a page this person can open.
+    if (user.role === 'PROJECT_LEADER') {
+      sources.push({ url: '/api/rejections/pending', href: '/rejections', Count: (data) => data.applications.length,
+        Label: (count) => (count === 1 ? 'Rejection waiting for your decision' : 'Rejections waiting for your decision') });
+    }
+    if (user.abilities.respondToInterviews && !user.abilities.bookInterviews) {
+      sources.push({ url: '/api/interviews/mine', href: '/interviews', Count: (data) => data.bookings.filter((booking) => booking.status === 'PENDING').length,
+        Label: (count) => (count === 1 ? 'Interview invitation to answer' : 'Interview invitations to answer') });
+    }
+    if (user.abilities.viewScreening) {
+      sources.push({ url: '/api/screening/assessment-queue', href: '/screening', Count: (data) => Number(data.queue.failed) || 0,
+        Label: (count) => (count === 1 ? 'Failed assessment to look at' : 'Failed assessments to look at') });
+    }
+    if (user.role === 'HR_RECRUITER') {
+      sources.push({ url: '/api/outcome-messages', href: '/outcomes', Count: (data) => data.messages.filter((message) => message.canSend).length,
+        Label: (count) => (count === 1 ? 'Outcome draft waiting to send' : 'Outcome drafts waiting to send') });
+    }
+    const rows = [];
+    let couldNotRead = false;
+    await Promise.all(sources.map(async (source) => {
+      try {
+        const result = await Surge.GetJson(source.url);
+        if (result.status !== 200 || !result.data) { couldNotRead = true; return; }
+        const count = source.Count(result.data);
+        if (count > 0) rows.push({ count, href: source.href, label: source.Label(count) });
+      } catch (error) {
+        couldNotRead = true;
+      }
+    }));
+    // Keep the rows in the order the sources are listed, not the order the answers arrived.
+    list.replaceChildren();
+    rows.forEach((row) => {
+      const item = CreateElement('li', 'attention-row', '');
+      const link = CreateElement('a', 'attention-link', '');
+      link.href = row.href;
+      link.append(CreateElement('span', 'attention-count', String(row.count)));
+      link.append(CreateElement('span', 'attention-label', row.label));
+      link.append(CreateElement('span', 'attention-go', 'Open'));
+      item.appendChild(link);
+      list.appendChild(item);
+    });
+    if (couldNotRead) {
+      Surge.ShowRetryableError(errorLine, 'Some items could not be checked, so this list may be incomplete.', async () => { await ShowAttention(user); });
+    } else {
+      errorLine.hidden = true;
+      errorLine.textContent = '';
+    }
+    const caughtUp = rows.length === 0 && !couldNotRead;
+    empty.hidden = !caughtUp;
+    if (caughtUp) {
+      const next = NextActionFor(user);
+      const nextLink = document.getElementById('attention-next');
+      nextLink.hidden = !next;
+      if (next) { nextLink.href = next.href; nextLink.textContent = next.label; }
+    }
+    section.hidden = false;
+  }
+
+  // I pick the one next action to offer when nothing is waiting, by role.
+  function NextActionFor(user) {
+    if (user.abilities.viewScreening) return { href: '/screening', label: 'Open screening' };
+    if (user.abilities.createRequests) return { href: '/requests', label: 'Raise a job requisition' };
+    if (user.abilities.respondToInterviews) return { href: '/interviews', label: 'Open interviews' };
+    if (user.abilities.viewRequests) return { href: '/requests', label: 'View job requisitions' };
+    return null;
+  }
+
   // I show the IT administrator how many staff accounts are in each state.
   async function ShowAccountCounts() {
     const users = (await Surge.GetJson('/api/users')).data.users;
@@ -67,24 +147,10 @@
     ];
     totals.forEach(([label, total]) => {
       const item = CreateElement('li', '', '');
-      const figure = CreateElement('strong', '', '');
-      Surge.CountUp(figure, total);
+      const figure = CreateElement('strong', '', String(total));
       item.append(figure, CreateElement('span', '', label));
       document.getElementById('account-counts').appendChild(item);
     });
-  }
-
-  // I show HR how many outcome drafts are ready to send, linked to the page that sends them.
-  async function ShowWaitingDraftCount() {
-    const result = await Surge.GetJson('/api/outcome-messages');
-    if (result.status !== 200) return;
-    const link = CreateElement('a', '', 'Outcome drafts waiting to send');
-    link.href = '/outcomes';
-    const item = CreateElement('li', '', '');
-    const figure = CreateElement('strong', '', '');
-    Surge.CountUp(figure, result.data.messages.filter((message) => message.canSend).length);
-    item.append(figure, link);
-    document.getElementById('account-counts').appendChild(item);
   }
 
   // I fill the home page with a count for each status in use and the five most recently updated requisitions.
@@ -99,8 +165,7 @@
     requests.forEach((request) => totals.set(request.statusLabel, (totals.get(request.statusLabel) || 0) + 1));
     totals.forEach((total, label) => {
       const item = CreateElement('li', '', '');
-      const figure = CreateElement('strong', '', '');
-      Surge.CountUp(figure, total);
+      const figure = CreateElement('strong', '', String(total));
       item.append(figure, CreateElement('span', '', label));
       document.getElementById('status-counts').appendChild(item);
     });
@@ -134,7 +199,13 @@
   }
 
   document.getElementById('signout').addEventListener('click', SignOut);
-  ShowSignedInUser().catch(() => {
-    document.getElementById('welcome').textContent = "We couldn't load your account details. Please refresh the page.";
-  });
+  // I load the page, and again when Retry is pressed. A failure keeps the welcome line and shows a Retry band.
+  function LoadHome() {
+    return ShowSignedInUser().catch(() => {
+      const welcome = document.getElementById('welcome');
+      if (welcome.textContent === 'Just a moment') welcome.textContent = 'Welcome';
+      Surge.ShowRetryableError(document.getElementById('home-error'), "We couldn't load your account details.", LoadHome);
+    });
+  }
+  LoadHome();
 })();
