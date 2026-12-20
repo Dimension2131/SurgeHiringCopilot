@@ -1,9 +1,5 @@
 'use strict';
 
-// I say which phases of an application's interview template are finished. In normal mode, an interviewer-run
-// phase is finished when every accepted panel member has scored every criterion. In Sprint 1 mode, scoring is
-// deliberately disabled, so HR confirms an interviewer-run phase after its full accepted panel's interview date
-// has passed. HR chat and Project Lead phases continue to use their existing completion rules.
 const { PhaseStates, CompletingRoles, PhaseStateReasons, PhaseProgressMessages } = require('../config/PhaseProgressRules');
 const { CanCompleteInterviewPhases } = require('../config/InterviewPermissions');
 const { FindCriteriaForPhase } = require('../config/InterviewCriteriaSets');
@@ -14,29 +10,23 @@ const { Roles } = require('../config/Roles');
 const { FormatCompanyDate } = require('../holidays/HolidayService');
 const { AnonymousLabelPrefix } = require('../applications/ScreeningService');
 
-// I say whether a value is a whole number above zero. I use it for every id that arrives from a browser.
 function IsPositiveInteger(value) {
   return Number.isInteger(value) && value > 0;
 }
 
-// I use one response shape for the expected failures.
 function Refuse(status, error, fields) {
   return { ok: false, status, error, fields };
 }
 
-// I turn a list of unfinished phases into one sentence part, like "HR chat (not marked completed)".
 function DescribeUnfinishedPhases(phases) {
   return phases.map((phase) => phase.name + ' (' + PhaseStateReasons[phase.state] + ')').join(', ');
 }
 
 function CreatePhaseProgressService({ progressStore, scoreStore, vacancyStore, logger, interviewFeedbackEnabled = true, getCurrentTime = () => new Date() }) {
-  // I work out today's date in the company's time zone.
   function FindTodayDate() {
     return FormatCompanyDate(getCurrentTime());
   }
 
-  // I say whether every criterion of an accepted interviewer-run phase has a score. A phase with no stored criteria
-  // sets, or whose sets are missing from the vacancy rubric, can never be scored, and I say so separately.
   function FindScoringState(context, phase, booking, rubric) {
     const found = FindCriteriaForPhase(rubric, scoreStore.ListPhaseSets(context.templateId, phase.position));
     if (!found.ok || found.criteria.length === 0) return PhaseStates.CRITERIA_NOT_SET;
@@ -44,8 +34,6 @@ function CreatePhaseProgressService({ progressStore, scoreStore, vacancyStore, l
     return found.criteria.every((criterion) => savedCriterionIds.includes(criterion.id)) ? PhaseStates.DONE : PhaseStates.NOT_SCORED;
   }
 
-  // I work out the state of an interviewer-run phase when interviewer feedback is disabled. The complete panel
-  // must have accepted, and the scheduled date must have passed, before HR can confirm that the phase happened.
   function FindUnscoredInterviewerPhaseState(phase, liveBookings, completedPositions) {
     const members = liveBookings.filter((row) => row.phasePosition === phase.position);
     if (members.length === 0) return PhaseStates.NOT_BOOKED;
@@ -57,8 +45,6 @@ function CreatePhaseProgressService({ progressStore, scoreStore, vacancyStore, l
     return PhaseStates.AWAITING_COMPLETION;
   }
 
-  // I work out the state of one interviewer-run phase from its live bookings. In feedback mode every member must
-  // also score every criterion; in Sprint 1 mode HR confirms completion after the scheduled date instead.
   function FindInterviewerPhaseState(context, phase, liveBookings, completedPositions, rubric) {
     if (!interviewFeedbackEnabled) return FindUnscoredInterviewerPhaseState(phase, liveBookings, completedPositions);
     const members = liveBookings.filter((row) => row.phasePosition === phase.position);
@@ -68,7 +54,6 @@ function CreatePhaseProgressService({ progressStore, scoreStore, vacancyStore, l
     return members.map((member) => FindScoringState(context, phase, member, rubric)).find((state) => state !== PhaseStates.DONE) || PhaseStates.DONE;
   }
 
-  // I give every template phase of an application a state, in template order.
   function DescribePhases(context) {
     const liveBookings = progressStore.ListLiveBookings(context.applicationId);
     const completedPositions = progressStore.ListCompletions(context.applicationId).map((row) => row.phasePosition);
@@ -82,16 +67,12 @@ function CreatePhaseProgressService({ progressStore, scoreStore, vacancyStore, l
     });
   }
 
-  // I list the phases of an application that are not finished, optionally only those before a given position.
-  // An application I cannot find has none, so I return null for it and the caller says "not found".
   function FindUnfinishedPhases(applicationId, beforePosition) {
     const context = IsPositiveInteger(applicationId) ? progressStore.FindProgressContext(applicationId) : null;
     if (!context) return null;
     return DescribePhases(context).filter((phase) => phase.state !== PhaseStates.DONE && (beforePosition === undefined || phase.position < beforePosition));
   }
 
-  // I say who can confirm a phase. HR and the assigned Project Lead retain their existing unscored-phase roles.
-  // When feedback is switched off, HR confirms interviewer-run phases after the accepted booking date has passed.
   function CanCompleteKind(user, context, phase) {
     if (phase.interviewerKind === InterviewerKinds.SAME_JOB_ROLE_NEXT_LEVEL) {
       return !interviewFeedbackEnabled && user.role === Roles.HR_RECRUITER;
@@ -101,8 +82,6 @@ function CreatePhaseProgressService({ progressStore, scoreStore, vacancyStore, l
     return requiredRole !== Roles.PROJECT_LEADER || context.hiringManagerId === user.id;
   }
 
-  // I list the first unfinished phase each person can confirm. HR sees every application; a Project Lead sees only
-  // the requisitions that name them. Scored phases appear here only in Sprint 1 mode, after their interview date.
   function ListPhasesToComplete(user) {
     if (!CanCompleteInterviewPhases(user.role)) return Refuse(403, PhaseProgressMessages.NO_ACCESS);
     const managerFilter = user.role === Roles.PROJECT_LEADER ? user.id : null;
@@ -118,7 +97,6 @@ function CreatePhaseProgressService({ progressStore, scoreStore, vacancyStore, l
     return { ok: true, status: 200, phases };
   }
 
-  // I check the two ids in a request to mark a phase completed.
   function FindIdProblems(body) {
     const fields = {};
     if (!IsPositiveInteger(body.applicationId)) fields.applicationId = PhaseProgressMessages.CHOOSE_APPLICATION;
@@ -126,9 +104,6 @@ function CreatePhaseProgressService({ progressStore, scoreStore, vacancyStore, l
     return fields;
   }
 
-  // I mark a phase completed. I check the person, the phase, the application's stage and the earlier phases, then
-  // save all in one unit. In Sprint 1 mode an interviewer-run phase can be completed by HR only after its full panel
-  // has accepted and its scheduled interview date has passed; no score or feedback is collected.
   function MarkPhaseCompleted(user, body) {
     if (!CanCompleteInterviewPhases(user.role)) return Refuse(403, PhaseProgressMessages.NO_ACCESS);
     const input = body || {};

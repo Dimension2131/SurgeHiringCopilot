@@ -2,12 +2,6 @@
 
 const { Roles } = require('./Roles');
 
-// These are the made-up staff I seed for each job role: the Project Lead first, then three Leads, three Seniors,
-// three Juniors and one Intern, so the "one level above" rule always has several people to choose from and a
-// busy or absent person does not leave a gap. Project Management has no lead here because project.lead in
-// DemoAccounts.js already is its Project Lead. I kept every name from the earlier rosters, so a database seeded
-// before only gains people and never ends up with a second set of the same ones. A username is firstname.lastname,
-// so no first name and last name pair may appear twice (tests/PhaseR1c.test.js checks it).
 const Teams = [
   { jobRoleName: 'Software Engineering', projectLead: 'Sajith Ekanayake', leads: ['Ishara Bandara', 'Meera Nadarajah', 'Chaminda Jayasinghe'], seniors: ['Tharushi Fernando', 'Ravi Chandran', 'Nadeesha Peiris'], juniors: ['Kavindi Silva', 'Arjun Kumar', 'Tharindu Wickramasinghe'], interns: ['Nimal Perera'] },
   { jobRoleName: 'Quality Assurance', projectLead: 'Hiruni Senanayake', leads: ['Chamod Herath', 'Roshan Abeysekera', 'Sumudu Karunanayake'], seniors: ['Farhan Nizar', 'Priya Ratnam', 'Rizwan Hussain'], juniors: ['Kiran Selvam', 'Amaya Gunasekara', 'Ayesha Mansoor'], interns: ['Sanduni Wickrama'] },
@@ -23,13 +17,11 @@ const Teams = [
   { jobRoleName: 'Technical Writing', projectLead: 'Sanjaya Ranatunga', leads: ['Ayomi Delgoda', 'Faizal Bakeer', 'Chandima Welamedage'], seniors: ['Nelum Kuruppu', 'Reshan Abeygunawardena', 'Sabrina Jifry'], juniors: ['Thanuja Pathirage', 'Yudhika Sandanayake', 'Mihiran Wickremaratne'], interns: ['Samadhi Kariyawasam'] },
 ];
 
-// I turn one person into an account like the demo ones: the username is firstname.lastname.
 function BuildSeedAccount(fullName, role, jobRoleName, seniority) {
   const [firstName, lastName] = fullName.split(' ');
   return { username: (firstName + '.' + lastName).toLowerCase(), firstName, lastName, displayName: fullName, role, jobRoleName, seniority };
 }
 
-// I list every account for one job role, most senior first.
 function BuildTeamAccounts(team) {
   const BuildEmployees = (names, seniority) => names.map((name) => BuildSeedAccount(name, Roles.EMPLOYEE, team.jobRoleName, seniority));
   return [

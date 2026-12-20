@@ -1,7 +1,5 @@
 'use strict';
 
-// I wire up the candidate sign-up page: the form, the live password checklist, the "passwords match" check
-// and the server's error messages. It runs as soon as the page loads.
 (function SetUpRegisterPage() {
   const form = document.getElementById('register-form');
   const submitButton = document.getElementById('submit');
@@ -16,8 +14,6 @@
   });
   const checklistItems = Array.from(document.querySelectorAll('#password-requirements li'));
 
-  // These four checks copy rules in src/util/InputValidation.js, so the checklist can tick them off while the
-  // person types. The server checks them again, and also refuses common passwords, which I only say when it happens.
   const PasswordRequirements = {
     length: (password) => password.length >= 8 && password.length <= 128,
     letter: (password) => /\p{L}/u.test(password),
@@ -29,9 +25,6 @@
   Surge.SetUpEnterToAdvance(form);
   Surge.SetUpBackButtonProtection({ signedInPage: false });
 
-  // I tick off each line of the checklist that the current password already satisfies, and I update the hidden
-  // text for screen readers. This is what tells the person exactly what is still missing, instead of one vague
-  // error. An empty password shows nothing ticked.
   function UpdatePasswordChecklist() {
     const password = inputs.password.value;
     checklistItems.forEach((item) => {
@@ -42,8 +35,6 @@
     });
   }
 
-  // I compare the two password boxes while the person types in the second one, and tell them straight away if
-  // they do not match yet, so they do not have to submit to find out.
   function UpdateConfirmMatch() {
     if (inputs.confirm.value === '' || inputs.confirm.value === inputs.password.value) {
       Surge.HideText(messages.confirm);
@@ -54,22 +45,16 @@
     }
   }
 
-  // Removes the red error under one field. I call it as soon as the person edits that field, so an old
-  // error never stays on screen after they have started fixing the problem.
   function ClearFieldError(name) {
     Surge.HideText(messages[name]);
     inputs[name].removeAttribute('aria-invalid');
   }
 
-  // Clears the summary error and every field error. I call it at the start of each submit so only
-  // fresh problems are shown.
   function ClearErrors() {
     Surge.HideText(errorBox);
     fields.forEach(ClearFieldError);
   }
 
-  // I show the server's message under each field that has a problem and move the cursor to the first one, so
-  // the person knows where to start fixing things.
   function ShowFieldErrors(errors) {
     let firstInvalid = null;
     fields.forEach((name) => {
@@ -84,9 +69,6 @@
     }
   }
 
-  // I run this when the form is submitted: I make sure the two passwords match, send the details to the
-  // server and either move to the sign-in page or show what needs fixing. The button is disabled while waiting
-  // so a double click cannot create two accounts.
   async function SubmitRegistration(event) {
     event.preventDefault();
     ClearErrors();

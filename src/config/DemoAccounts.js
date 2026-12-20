@@ -2,9 +2,6 @@
 
 const { Roles } = require('./Roles');
 
-// These are the made-up accounts I create when DEMO_MODE=true for signing in and trying the app. They
-// all share the password from DEMO_SHARED_PASSWORD in .env, so no password is written in code. The Project
-// Leader also gets a staff profile, because they are Project Management's Project Lead.
 const DemoAccounts = Object.freeze([
   { username: 'it.admin', firstName: 'Ruwan', lastName: 'Dias', displayName: 'IT Administrator Demo', role: Roles.IT_ADMIN },
   { username: 'project.lead', firstName: 'Anjali', lastName: 'Mendis', displayName: 'Project Leader Demo', role: Roles.PROJECT_LEADER, jobRoleName: 'Project Management', seniority: 'LEAD' },

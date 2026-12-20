@@ -1,6 +1,5 @@
 'use strict';
 
-// I serve read-only progress. There is no route that lets a browser create or change an operation.
 const express = require('express');
 const { RequireSignedInApi } = require('./AccessGuards');
 

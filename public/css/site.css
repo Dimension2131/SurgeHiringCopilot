@@ -1,7 +1,3 @@
-/* Surge Hiring Copilot - sign-in and workspace styles.
-   Colours come from the Surge scenario sheet: a strong red on white. Shared tokens, the app shell, buttons, inputs,
-   tables, dialogs, toasts, scrollbars and the custom dropdown are defined here and used by every page. */
-/* ---------- Fonts (self-hosted in /fonts; the security policy keeps fontSrc to this site only) ---------- */
 @font-face { font-family: "Space Grotesk"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/space-grotesk-latin-500-normal.woff2") format("woff2"); }
 @font-face { font-family: "Space Grotesk"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/space-grotesk-latin-700-normal.woff2") format("woff2"); }
 @font-face { font-family: "Inter"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/inter-latin-400-normal.woff2") format("woff2"); }
@@ -9,9 +5,7 @@
 @font-face { font-family: "Inter"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/inter-latin-600-normal.woff2") format("woff2"); }
 @font-face { font-family: "Inter"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/inter-latin-700-normal.woff2") format("woff2"); }
 
-/* ---------- Design tokens ---------- */
 :root {
-  /* Palette: the Surge red on white, a near-black ink, cool greys. */
   --red: #c81f26;
   --red-dark: #a3171d;
   --red-on-dark: #ee4b52;
@@ -33,7 +27,6 @@
   --slate-dark: #6b7482;
   --slate-on-dark: #4a505b;
 
-  /* Type: Space Grotesk for headings, Inter for everything else. */
   --font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --font-display: "Space Grotesk", "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --text-xs: 0.75rem;
@@ -44,7 +37,6 @@
   --text-2xl: 1.75rem;
   --text-3xl: 2.25rem;
 
-  /* Spacing scale and shape. */
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -53,8 +45,6 @@
   --space-6: 2rem;
   --radius: 0.5rem;
   --radius-lg: 0.625rem;
-  /* Motion curves. Strong ease-out for anything that appears or answers a press; ease-in-out for things that move on screen;
-     the drawer curve for sheets. Never ease-in on UI, never transition: all. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
@@ -66,7 +56,6 @@
   --topbar-height: 3.5rem;
   color-scheme: light;
 
-  /* Text reds (lighter in the dark theme), tints, and the status badge colours. */
   --red-ink: #c81f26;
   --red-ink-strong: #a3171d;
   --weekend-wash: rgb(241 243 246 / 55%);
@@ -116,8 +105,6 @@
   --warn-line: #efdcae;
 }
 
-/* Dark theme. Theme.js sets data-theme="dark" on <html> before the page paints: the person's choice, or the device's
-   when they left it on Auto. Every page loads Theme.js; the canvas animations read the theme through window.SurgeTheme. */
 :root[data-theme="dark"] {
   color-scheme: dark;
   --ink: #e7e9ed;
@@ -212,7 +199,6 @@ a { color: var(--red-ink-strong); font-weight: 600; text-underline-offset: 0.18e
 
 .wordmark { font-family: var(--font-display); font-weight: 700; font-size: var(--text-2xl); letter-spacing: -0.03em; color: var(--red-ink); line-height: 1; }
 
-/* ---------- Sign-in and sign-up layout ---------- */
 .auth-layout {
   min-height: 100vh;
   display: grid;
@@ -289,7 +275,6 @@ input[aria-invalid="true"] { border-color: var(--error); }
   font-weight: 600;
 }
 .error { color: var(--error); background: var(--error-wash); border-color: var(--bad-line); }
-/* The leading mark is decoration (the words carry the message), so it has no spoken text. */
 .error::before { content: "!" / ""; display: inline-grid; place-items: center; width: 1.15rem; height: 1.15rem; margin-right: 0.55rem; font-size: var(--text-xs); font-weight: 800; line-height: 1; color: var(--paper); background: var(--error); border-radius: 50%; vertical-align: 0.05em; }
 .load-failed { color: var(--error); font-weight: 600; }
 .load-failed .ghost.retry-button { width: auto; margin: 0 0 0 0.5rem; vertical-align: middle; }
@@ -328,14 +313,12 @@ button { font: inherit; cursor: pointer; border-radius: var(--radius); transitio
 .aside + .aside { margin-top: 0.5rem; }
 .muted { color: var(--muted); }
 
-/* ---------- Password checklist ---------- */
 .requirements { margin: 0.5rem 0 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--muted); }
 .requirements li { display: flex; gap: 0.5rem; align-items: baseline; margin-top: 0.2rem; }
 .requirements li::before { content: "\25CB"; flex: none; width: 1rem; text-align: center; }
 .requirements li.met { color: var(--ink); }
 .requirements li.met::before { content: "\2713"; color: var(--tick-ink); font-weight: 700; }
 
-/* Text that screen readers announce but sighted people do not need to see. */
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -348,7 +331,6 @@ button { font: inherit; cursor: pointer; border-radius: var(--radius); transitio
   border: 0;
 }
 
-/* ---------- Workspace ---------- */
 .topbar {
   display: flex;
   flex-wrap: wrap;
@@ -380,7 +362,6 @@ button { font: inherit; cursor: pointer; border-radius: var(--radius); transitio
   border-radius: var(--radius-lg);
 }
 
-/* ---------- Hiring requests ---------- */
 .workspace.wide { max-width: 68rem; }
 h2 { margin: 0 0 0.75rem; font-size: var(--text-lg); line-height: 1.3; font-weight: 700; letter-spacing: -0.015em; }
 h3 { margin: 2rem 0 0.6rem; font-size: var(--text-base); font-weight: 700; letter-spacing: -0.01em; }
@@ -425,8 +406,6 @@ tbody tr:last-child td { border-bottom: 0; }
 @media (hover: hover) and (pointer: fine) { tbody tr:hover td { background: var(--surface-soft); } }
 td.number, th.number { text-align: right; }
 
-/* Status badges: muted semantic colours. Green = open or successful, amber = waiting or needs attention, red = rejected
-   or withdrawn, grey = ordinary, slate = in progress. */
 .badge { display: inline-block; padding: 0.1rem 0.55rem; border-radius: 0.375rem; font-size: var(--text-xs); font-weight: 600; line-height: 1.5; white-space: nowrap; border: 1px solid transparent; }
 .badge { transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease; }
 .badge-submitted { background: var(--neutral-bg); color: var(--neutral-ink); border-color: var(--neutral-line); }
@@ -438,11 +417,9 @@ td.number, th.number { text-align: right; }
 .badge-approved { background: var(--ok-bg); color: var(--ok-ink); border-color: var(--ok-line); }
 .badge-filled { background: var(--filled-bg); color: var(--filled-ink); border-color: var(--filled-line); }
 .badge-withdrawn { background: var(--bad-bg); color: var(--bad-ink); border-color: var(--bad-line); }
-/* The withdraw button: a red outline so a final, can't-undo step stands out from ordinary buttons. */
 .ghost.danger { color: var(--error); border-color: var(--danger-line); }
 @media (hover: hover) and (pointer: fine) { .ghost.danger:hover:not(:disabled) { background: var(--error-wash); border-color: var(--error); } }
 .ghost.danger:disabled { opacity: 0.5; cursor: not-allowed; }
-/* A checkbox with its sentence next to it, used to confirm withdrawing. */
 .check { display: flex; align-items: center; gap: 0.5rem; margin: 0.75rem 0; font-weight: 400; }
 
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 1rem 1.5rem; margin: 0 0 1.5rem; }
@@ -468,8 +445,6 @@ summary { cursor: pointer; font-weight: 600; margin-bottom: 0.6rem; }
 .history-time { font-size: var(--text-sm); color: var(--muted); }
 .history-note { margin-top: 0.35rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* ---------- App shell: dark sidebar, compact top bar, page ---------- */
-/* Checkboxes and radios must not pick up the full-width text box styling above. */
 input[type="checkbox"], input[type="radio"] { width: 1.1rem; height: 1.1rem; padding: 0; margin: 0; flex: none; accent-color: var(--red); }
 
 .app-page { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100vh; height: 100dvh; overflow: hidden; background: var(--wash); }
@@ -495,7 +470,6 @@ input[type="checkbox"], input[type="radio"] { width: 1.1rem; height: 1.1rem; pad
 .counts li { min-width: 10rem; padding: 0.85rem 1.1rem; color: var(--muted); font-size: var(--text-sm); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); }
 .counts strong { display: block; color: var(--ink); font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
 
-/* The sidebar carries the wordmark on wide screens, so the top bar only shows it on narrow ones. */
 @media (min-width: 52.0625rem) {
   .signed-in-shell .topbar .wordmark { display: none; }
 }
@@ -510,7 +484,6 @@ input[type="checkbox"], input[type="radio"] { width: 1.1rem; height: 1.1rem; pad
   .sidebar-link[aria-current="page"]::before { left: 0.6rem; right: 0.6rem; top: auto; bottom: 0; width: auto; height: 3px; border-radius: 3px 3px 0 0; }
 }
 
-/* ---------- Small screens ---------- */
 @media (max-width: 52rem) {
   .auth-layout { grid-template-columns: 1fr; min-height: 0; }
   .statement { gap: 1.5rem; padding-bottom: 1.75rem; }
@@ -520,9 +493,6 @@ input[type="checkbox"], input[type="radio"] { width: 1.1rem; height: 1.1rem; pad
   .field-row { grid-template-columns: 1fr; }
 }
 
-/* Reduced motion keeps the meaning and drops the movement: nothing travels, scales, rotates or slides, but colour and opacity
-   still change, briefly, so a state change is not a hard cut. Every keyframe animation that moves lives inside a
-   prefers-reduced-motion: no-preference block or is switched off by its own reduced rule (skeleton, skill reveal, progress bar). */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;
@@ -532,7 +502,6 @@ input[type="checkbox"], input[type="radio"] { width: 1.1rem; height: 1.1rem; pad
   }
 }
 
-/* ---------- Tables with buttons, pop-ups and messages ---------- */
 .app-page td { vertical-align: middle; }
 .app-page .workspace:has(#rows) { max-width: none; }
 .actions { display: flex; gap: 0.5rem; white-space: nowrap; }
@@ -540,12 +509,10 @@ input[type="checkbox"], input[type="radio"] { width: 1.1rem; height: 1.1rem; pad
 @starting-style { .toast { opacity: 0; transform: translateY(8px); } }
 dialog { max-width: 26rem; padding: 1.5rem; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); }
 dialog::backdrop { background: rgb(23 25 29 / 0.5); }
-/* A dialog is occasional, so it may arrive: it fades in and settles from 97%. It stays centred, and closing is instant. */
 dialog { transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
 dialog::backdrop { transition: opacity 200ms var(--ease-out); }
 @starting-style { dialog[open] { opacity: 0; transform: scale(0.97); } dialog[open]::backdrop { opacity: 0; } }
 
-/* ---------- HR skill review ---------- */
 .skill-row { display: grid; grid-template-columns: minmax(10rem, 1fr) 9rem 5rem auto auto auto; gap: 0.45rem; align-items: center; margin: 0.55rem 0; }
 .skill-row input, .skill-row select { min-width: 0; width: 100%; }
 .app-page .compact { min-width: 2.2rem; padding: 0.35rem 0.55rem; }
@@ -554,7 +521,6 @@ dialog::backdrop { transition: opacity 200ms var(--ease-out); }
 @media (max-width: 52rem) { .skill-row { grid-template-columns: minmax(0, 1fr) minmax(7rem, 0.7fr) 4rem; } .skill-row button { min-height: 2.25rem; } }
 
 
-/* I keep candidate application forms and status cards consistent with the existing panels. */
 .application-panel {
   margin-top: 28px;
   padding: 22px;
@@ -568,7 +534,6 @@ dialog::backdrop { transition: opacity 200ms var(--ease-out); }
 .application-status { display: inline-block; margin: 4px 0 10px; padding: 6px 10px; border-radius: 999px; background: var(--status-bg); color: var(--status-ink); font-weight: 600; }
 
 
-/* I keep the live advert output and preview readable without treating generated text as markup. */
 .advert-progress {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -584,7 +549,6 @@ dialog::backdrop { transition: opacity 200ms var(--ease-out); }
 .advert-progress { border: 1px solid var(--line); border-radius: var(--radius); }
 
 
-/* ---------- Accessible navigation and candidate workspace actions ---------- */
 .topbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; }
 .button-link { display: inline-flex; align-items: center; justify-content: center; min-height: var(--control-height); padding: 0.55rem 1rem; border: 1px solid transparent; border-radius: var(--radius); font-weight: 600; line-height: 1.2; text-align: center; text-decoration: none; }
 .primary-link { color: #fff; background: var(--red); border-color: var(--red); }
@@ -609,7 +573,6 @@ input[type="checkbox"], input[type="radio"] { min-height: 1.1rem; }
 }
 
 
-/* I keep navigation immediate; the browser View Transition API was aborting on rapid page changes. */
 .detail-heading + .facts { margin-top: 1rem; }
 #detail-view > p:first-child { margin: 0 0 1.1rem; }
 #detail-view > p:first-child .button-link { margin-bottom: 0.25rem; }
@@ -636,7 +599,6 @@ input[type="checkbox"], input[type="radio"] { min-height: 1.1rem; }
 #rubric-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
 .rubric-summary-line { margin: 0 0 0.75rem; }
 
-/* Rubric screen: collapsible groups of collapsible rows. Both are real <details>, so they work with the keyboard. */
 details.rubric-group { max-width: none; margin: 0; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--paper); }
 details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--line-soft); }
 .rubric-group > summary, .rubric-row > summary { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.75rem; margin: 0; list-style: none; cursor: pointer; }
@@ -644,10 +606,8 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .rubric-group > summary { min-height: 3rem; padding: 0.6rem 1rem 0.6rem 2.5rem; border-radius: var(--radius-lg); }
 .rubric-row > summary { min-height: 2.75rem; padding: 0.5rem 1rem 0.5rem 2.5rem; font-weight: 500; }
 .rubric-group > summary:focus-visible, .rubric-row > summary:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
-/* The arrow is drawn with two borders. It points right when closed and down when open. */
 .rubric-group > summary::before, .rubric-row > summary::before { content: ""; position: absolute; left: 1.05rem; top: 50%; width: 0.45rem; height: 0.45rem; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: translateY(-50%) rotate(-45deg); }
 .rubric-group[open] > summary::before, .rubric-row[open] > summary::before { transform: translateY(-65%) rotate(45deg); }
-/* A row's closed line can wrap on a phone, so its arrow stays level with the first line instead of the middle. */
 .rubric-row > summary::before { top: 1.375rem; }
 @media (prefers-reduced-motion: no-preference) { .rubric-group > summary::before, .rubric-row > summary::before { transition: transform 120ms var(--ease-out); } }
 .rubric-group-name { font-family: var(--font-display); font-size: var(--text-lg); font-weight: 700; }
@@ -662,8 +622,6 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .rubric-chips[hidden] { display: none; }
 .rubric-chips-label { margin-right: 0.15rem; color: var(--muted); font-size: var(--text-xs); font-weight: 600; }
 .phase-chip { max-width: 100%; padding: 0.15rem 0.55rem; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); font-size: var(--text-xs); font-weight: 600; overflow-wrap: anywhere; }
-/* The real select stays hidden in the page when the custom dropdown is on. I leave it out of the full-width rule below,
-   because that rule used to beat the 1px size and made the page scroll sideways on phones. */
 .rubric-row-body input, .rubric-row-body select:not(.select-menu-native) { min-width: 0; width: 100%; }
 .rubric-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(12rem, 1fr) minmax(10rem, 0.8fr); gap: 0.75rem; align-items: end; }
 .rubric-field { min-width: 0; }
@@ -681,9 +639,6 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 @media (max-width: 40rem) { .rubric-fields, .rubric-score-grid { grid-template-columns: 1fr; } .rubric-field:first-child { grid-column: auto; } .rubric-row-body { padding-left: 1rem; padding-right: 0.85rem; } }
 
 
-/* ---------- Login-only code-to-RASH artwork ----------
-   Everything here is scoped to .login-page (set on the sign-in page's <body>). It used to be unscoped, so
-   it also restyled the register page, which shares the .auth-layout and .statement classes. */
 .login-page .auth-layout { min-height: 100vh; min-height: 100dvh; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
 .login-page .statement { position: relative; min-width: 0; min-height: 100vh; min-height: 100dvh; padding: clamp(1.75rem, 4vw, 3.75rem); overflow: hidden; isolation: isolate; background: var(--paper); }
 .login-page .login-artwork { position: absolute; inset: 6.5rem 0 1.5rem; overflow: hidden; isolation: isolate; background: radial-gradient(ellipse at 50% 54%, rgb(197 31 43 / .055), transparent 66%); }
@@ -698,7 +653,6 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 }
 @media (prefers-reduced-motion: reduce) { .login-page .artwork-glow { display: none; } }
 
-/* Screening page: ranked, anonymised applications. */
 .screening-row { max-width: 60rem; border: 1px solid var(--line); border-radius: var(--radius); padding: 0.25rem 1rem 0.75rem; background: var(--paper); }
 .screening-row summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; min-height: 2.75rem; padding-top: 0.4rem; }
 .screening-row summary:focus-visible { outline: 3px solid var(--red-dark); outline-offset: 2px; }
@@ -719,17 +673,14 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 #screening-vacancy { max-width: 100%; margin-bottom: 1rem; }
 .screening-not-selected { opacity: 0.7; }
 
-/* Holidays page: plain groups of checkboxes, without the browser's default boxed border. */
 #blocking-form fieldset, #holiday-form fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
 
-/* ---------- Avatar and account menu (every signed-in page, every role) ---------- */
 .avatar-button { display: inline-flex; align-items: center; justify-content: center; width: 2.5rem; height: 2.5rem; min-height: 2.5rem; padding: 0; font-family: var(--font-display); font-size: var(--text-base); font-weight: 700; letter-spacing: 0.02em; line-height: 1; color: #fff; background: var(--red); border: 2px solid var(--paper); border-radius: 50%; box-shadow: 0 0 0 1px var(--line); }
 .avatar-button:not(:disabled) { min-height: 2.5rem; }
 @media (hover: hover) and (pointer: fine) { .avatar-button:hover { background: var(--red-dark); } }
 .avatar-button:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--line), var(--ring); }
 .avatar-button[aria-expanded="true"] { box-shadow: 0 0 0 1px var(--line), var(--ring); }
 .avatar-panel { position: absolute; z-index: 30; top: calc(100% + 0.6rem); right: 0; width: min(18rem, calc(100vw - 2rem)); padding: 0.5rem; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); }
-/* The account menu opens from the avatar: a short fade and a settle from the top-right corner. It closes at once. */
 .avatar-panel { transform-origin: top right; transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out); }
 @starting-style { .avatar-panel { opacity: 0; transform: scale(0.97) translateY(-4px); } }
 .avatar-identity { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0.5rem 0.75rem; }
@@ -743,7 +694,6 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .avatar-item[aria-current="page"] { font-weight: 600; }
 .avatar-item:focus-visible, .avatar-panel .ghost:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; box-shadow: none; }
 
-/* ---------- Themed scrollbars: thin, muted slate thumb, transparent track ---------- */
 * { scrollbar-width: thin; scrollbar-color: var(--slate) transparent; }
 *::-webkit-scrollbar { width: 10px; height: 10px; }
 *::-webkit-scrollbar-track, *::-webkit-scrollbar-corner { background: transparent; }
@@ -752,7 +702,6 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .sidebar { scrollbar-color: var(--slate-on-dark) transparent; }
 .sidebar::-webkit-scrollbar-thumb { background: var(--slate-on-dark); background-clip: padding-box; }
 
-/* ---------- Shared custom dropdown (devices with a mouse; the real <select> stays in the page, hidden) ---------- */
 .select-menu-native { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; padding: 0; overflow: hidden; opacity: 0; pointer-events: none; }
 .select-menu-trigger { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; width: 100%; min-width: 0; height: var(--control-height); padding: 0 0.75rem; color: var(--ink); text-align: left; background: var(--paper); border: 1px solid var(--field-line); border-radius: var(--radius); }
 @media (hover: hover) and (pointer: fine) { .select-menu-trigger:hover:not(:disabled) { border-color: var(--muted); } }
@@ -770,9 +719,6 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .select-menu-option[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
 .select-menu-group { padding: 0.5rem 0.65rem 0.2rem; color: var(--muted); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.04em; }
 
-/* ---------- Button variants ----------
-   Primary: .primary (red). Secondary: .ghost (white, thin border). Tertiary: .tertiary (text only).
-   Destructive: .ghost.danger (restrained red outline). All share one height, radius and focus ring. */
 .tertiary { padding: 0 0.6rem; height: var(--control-height); font-weight: 600; color: var(--red-ink-strong); background: transparent; border: 1px solid transparent; }
 @media (hover: hover) and (pointer: fine) { .tertiary:hover:not(:disabled) { background: var(--red-wash); } }
 .tertiary:focus-visible { outline: none; box-shadow: var(--ring); }
@@ -790,7 +736,6 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
   .button-row > .primary.inline, .button-row > .ghost { flex: 1 1 auto; }
 }
 
-/* ---------- Profile page and avatar photo ---------- */
 .profile-card h3 { margin: 1.25rem 0 0.5rem; font-size: var(--text-base); }
 #candidate-account .hint { margin-bottom: 1rem; }
 .profile-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem 1.5rem; margin: 1.25rem 0 0; }
@@ -807,7 +752,6 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .profile-card + h2 { margin-top: 2rem; }
 .profile-card ~ #password-form { margin-top: 0; }
 
-/* ---------- Approval queues ---------- */
 .queue-section { max-width: 62rem; margin-top: 1.5rem; padding: 1.5rem; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); }
 .queue-section .page-heading h1 { font-size: var(--text-xl); }
 .queue-section input[type="text"] { max-width: 36rem; }
@@ -818,7 +762,6 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 #rejections-controls .button-row { margin: 0; }
 #rejections-list .screening-row > label { display: flex; align-items: center; gap: 0.5rem; margin: 0.5rem 0; }
 
-/* ---------- Staff account cards ---------- */
 .account-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 0 1rem; margin-top: 1rem; }
 .account-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); gap: 1rem; margin: 0.5rem 0 0; padding: 0; list-style: none; }
 .account-card { display: flex; flex-direction: column; gap: 1rem; min-width: 0; padding: 1.25rem; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); }
@@ -834,17 +777,14 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .account-card .actions { flex-wrap: wrap; margin-top: auto; }
 @media (max-width: 40rem) { .account-filters { grid-template-columns: 1fr; } }
 
-/* ---------- Sign-up: the artwork stays put and only the form side scrolls ---------- */
 @media (min-width: 52.0625rem) {
   .register-page .auth-layout { height: 100vh; height: 100dvh; min-height: 0; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
   .register-page .panel { justify-content: flex-start; min-height: 0; overflow-y: auto; }
   .register-page .panel-inner { flex: none; margin-block: auto; }
 }
 
-/* ---------- Holidays: past rows ---------- */
 .past-row td { color: var(--muted); background: var(--wash); }
 
-/* ---------- Success notifications (Surge.ShowSuccessNotice): bottom right, closes after 6 seconds ---------- */
 .notice-region { --notice-accent: var(--ok-ink); position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 60; display: flex; flex-direction: column; gap: 0.5rem; width: min(24rem, calc(100vw - 2.5rem)); pointer-events: none; }
 .surge-notice { display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.75rem 0.5rem 0.75rem 0.9rem; pointer-events: auto; background: var(--paper); border: 1px solid color-mix(in srgb, var(--notice-accent) 45%, var(--line)); border-radius: var(--radius); box-shadow: var(--shadow-md); transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
 @starting-style { .surge-notice { opacity: 0; transform: translateY(8px); } }
@@ -856,13 +796,11 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 @media (pointer: coarse) { .surge-notice-close { width: 2.75rem; height: 2.75rem; min-height: 2.75rem; } }
 @media (max-width: 40rem) { .notice-region { right: 0.75rem; left: 0.75rem; bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)); width: auto; } }
 
-/* ---------- Holidays: calendar on the left, form and blocking types stacked on the right ---------- */
 .holidays-layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(18rem, 1fr); gap: 1.5rem; align-items: start; margin-top: 1.25rem; }
 .holidays-layout .panel-box { margin-top: 0; max-width: none; }
 .holidays-side { display: grid; gap: 1.5rem; min-width: 0; }
 @media (max-width: 62rem) { .holidays-layout { grid-template-columns: minmax(0, 1fr); } }
 
-/* My availability: the list of busy time on the left, the form to add some on the right; one column on narrow screens. */
 .availability-layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(18rem, 1fr); gap: 1.5rem; align-items: start; margin-top: 1.25rem; }
 .availability-layout .panel-box { margin-top: 0; max-width: none; }
 @media (max-width: 62rem) { .availability-layout { grid-template-columns: minmax(0, 1fr); } }
@@ -908,7 +846,6 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
   .calendar-day.is-blocking::after { background: var(--red); }
 }
 
-/* ---------- Holidays: chips for holiday types, switches for blocking types ---------- */
 .chip-group { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .chip { position: relative; display: inline-flex; margin: 0; font-weight: 600; }
 .chip .chip-input { position: absolute; width: 1px; height: 1px; opacity: 0; }
@@ -931,17 +868,12 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .switch .switch-input:disabled + .switch-track { opacity: 0.5; }
 @media (pointer: coarse) { .switch { padding: 0.8rem 0; } }
 
-/* ---------- Screening and Interviews: cards, filter bar and card buttons ----------
-   These classes belong to the Screening and Interviews pages only. The older .screening-row class is still used by
-   Rejections, Outcomes and Final decisions, so I left it alone and gave these two pages their own card classes. */
 .screening-page .lead, .interviews-page .lead { max-width: 46rem; font-size: var(--text-base); }
 .section-title { margin: 2rem 0 0.75rem; font-size: var(--text-lg); }
 
-/* One size for every button that sits inside a card, so primary, secondary and destructive buttons line up. */
 :is(.app-card, .iv-card, .booking-row, .manager-alert, .filter-bar) :is(.primary, .ghost, .tertiary).small { width: auto; height: 2.25rem; min-height: 2.25rem; margin: 0; padding: 0 0.9rem; font-size: var(--text-sm); white-space: nowrap; }
 @media (pointer: coarse) { :is(.app-card, .iv-card, .booking-row, .manager-alert, .filter-bar) :is(.primary, .ghost, .tertiary).small { height: 2.75rem; min-height: 2.75rem; } }
 
-/* Filter bar: vacancy and search on one line, status chips underneath. */
 .filter-bar { display: grid; grid-template-columns: minmax(14rem, 1.6fr) minmax(10rem, 1fr); gap: 0.9rem 1rem; align-items: end; margin: 1.25rem 0 1rem; padding: 1rem 1.25rem; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); }
 .filter-field label { margin-bottom: 0.3rem; }
 .filter-bar #screening-vacancy { max-width: 100%; margin: 0; }
@@ -966,10 +898,8 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .manager-alert-controls select, .manager-alert-controls .select-menu-trigger { width: auto; min-width: 14rem; }
 .screening-tie-hint { margin: 0 0 0.75rem; }
 
-/* Application cards: rank, name, chips and scores on one row, with the buttons you need on the right. */
 .app-list { display: grid; gap: 0.75rem; }
 .app-card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
-/* A stage tints the whole card; the stage chip in the card says it in words, so colour is never the only sign. */
 .app-card.is-shortlisted { background: var(--ok-bg); border-color: var(--ok-line); }
 .app-card.is-pending { background: var(--warn-bg); border-color: var(--warn-line); }
 .app-card.is-closed { background: var(--surface-soft); }
@@ -1033,13 +963,11 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 }
 @media (max-width: 30rem) { .rank-tile { width: 3rem; height: 3rem; } .app-card-main { padding: 0.9rem 1rem; } .score-item { width: 100%; } }
 
-/* Manual-review group on the Screening page: each CV is its own small card with an amber tint. */
 .screening-page #screening-manual { margin-top: 2rem; }
 .screening-page #screening-manual h2:focus { outline: none; }
 .screening-page .screening-manual-list { display: grid; gap: 0.5rem; margin: 0.75rem 0 0; }
 .screening-page .screening-manual-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.75rem; padding: 0.75rem 1rem; background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: var(--radius); }
 
-/* Interview cards: the same card look as the screening list, with date and time side by side. */
 .interviews-page #bookable-list, .interviews-page #bookings-list, .interviews-page #mine-list, .interviews-page #score-list, .interviews-page #messages-list { display: grid; gap: 0.75rem; }
 .interviews-page #bookable-list { grid-template-columns: repeat(auto-fill, minmax(min(23rem, 100%), 1fr)); align-items: start; }
 .interviews-page #bookable-list > p, .interviews-page #bookings-list > p, .interviews-page #mine-list > p, .interviews-page #score-list > p, .interviews-page #messages-list > p { grid-column: 1 / -1; margin: 0; }
@@ -1057,7 +985,6 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .iv-answer p { margin: 0; }
 .iv-suggestion { display: grid; gap: 0.6rem; padding: 0.85rem 1rem; background: var(--red-wash); border: 1px solid var(--bad-line); border-radius: var(--radius); }
 .iv-suggestion p { margin: 0; font-weight: 600; }
-/* The interviewer picker HR opens to choose a person by hand. */
 .iv-picker { display: grid; gap: 0.6rem; }
 .iv-picker-search { width: 100%; max-width: 22rem; }
 .iv-picker-list { display: grid; grid-auto-rows: max-content; gap: 0.4rem; max-height: 18rem; overflow-y: auto; }
@@ -1115,7 +1042,6 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .iv-suggestion { background: var(--surface-soft); border-color: var(--line); }
 .interviews-page #mine-list, .interviews-page #score-list { margin-top: 0.75rem; }
 .iv-field .select-menu-trigger, .iv-field > select { max-width: 14rem; }
-/* The candidate ticks in bulk planning. */
 .iv-bulk-list { display: grid; gap: 0.35rem; margin: 0; padding: 0; border: 0; min-width: 0; max-height: 14rem; overflow-y: auto; }
 .iv-bulk-list legend { font-size: var(--text-sm); font-weight: 600; }
 .iv-bulk-list label { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-weight: 400; }
@@ -1125,7 +1051,6 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 #rejections-list { align-items: start; }
 .reject-mode { margin: 0.75rem 0; padding: 0; border: 0; min-width: 0; }
 
-/* Question pack: HR's panel under a shortlisted card, and the interviewer's read-only list. */
 .question-pack { display: grid; gap: 0.75rem; }
 .question-pack-item { display: grid; gap: 0.5rem; padding: 0.75rem; border: 1px solid var(--field-line); border-radius: 0.5rem; }
 .question-pack-field { display: grid; gap: 0.25rem; font-size: var(--text-sm); }
@@ -1136,12 +1061,10 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .question-pack-read summary { cursor: pointer; font-weight: 600; }
 .question-pack-read li { margin: 0.75rem 0; }
 .question-pack-question { margin: 0.25rem 0 0; }
-/* Screening page: retry eligible failed AI assessments without leaving the HR workspace. */
 .screening-queue-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem 1rem; margin: 1rem 0 0.25rem; }
 .screening-queue-tools .hint { margin: 0; }
 #screening-queue-action { min-height: 1.25rem; margin: 0 0 0.75rem; }
 
-/* Manual review panel */
 .screening-page .manual-panel { flex-basis: 100%; display: grid; gap: 0.75rem; min-width: 0; }
 .manual-panel fieldset { border: 1px solid var(--line); border-radius: var(--radius); display: grid; gap: 0.4rem; min-width: 0; }
 .manual-panel .manual-field { display: grid; gap: 0.2rem; }
@@ -1149,8 +1072,6 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .manual-viewer img { display: block; max-width: 100%; margin-bottom: 0.75rem; border: 1px solid var(--line); }
 .manual-viewer pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* ---------- Shared persistent AI progress ---------- */
-/* Home: what needs doing, as rows that link straight to the work. */
 .attention { margin: 1.5rem 0; }
 .attention h2 { margin: 0 0 0.75rem; }
 .attention-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
@@ -1165,7 +1086,6 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 @media (pointer: coarse) { .attention-link { min-height: 3rem; } .attention-empty .ghost.small { height: 2.75rem; min-height: 2.75rem; } }
 @media (hover: hover) and (pointer: fine) { .attention-link:hover { border-color: var(--ink); } }
 
-/* The Screening queue comes first; AI activity and failed assessments fold away underneath and open themselves when needed. */
 details.activity-strip { max-width: none; margin: 1.5rem 0 1rem; padding: 0 1rem; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); }
 details.activity-strip.needs-attention { background: var(--warn-bg); border-color: var(--warn-line); }
 .activity-strip > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; min-height: 2.75rem; margin: 0; padding: 0.6rem 0; }
@@ -1218,21 +1138,14 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   .ai-progress-bar.is-indeterminate { width: 45%; animation: none; }
 }
 
-/* ======================================================================================================================
-   Overhaul, phase 1: undo instead of "are you sure", press feedback, skeleton loaders, and a phone-first bottom bar.
-   Everything that moves is wrapped in prefers-reduced-motion: no-preference; the reduced rule above keeps only colour and opacity.
-   ====================================================================================================================== */
 
-/* ---------- Press feedback: a button visibly gives under the finger, then comes back ---------- */
 @media (prefers-reduced-motion: no-preference) {
   button, .button-link, .sidebar-link, a.primary, a.ghost, a.tertiary { transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease, transform 160ms var(--ease-out); }
   .action-card, .attention-link { transition: border-color 120ms ease, box-shadow 120ms ease, transform 160ms var(--ease-out); }
   :is(button, .button-link, .sidebar-link, a.primary, a.ghost, a.tertiary):not(:disabled):active { transform: scale(0.97); }
-  /* Whole cards are bigger than buttons, so they give a little less. */
   :is(.action-card, .attention-link):active { transform: scale(0.98); }
 }
 
-/* ---------- Undo notice: the action looks done at once, and one tap takes it back ---------- */
 .surge-notice-undo { --notice-accent: var(--ink); position: relative; align-items: center; overflow: hidden; }
 .surge-notice-undo::before { content: none; }
 .surge-notice-action { flex: none; min-height: 2rem; padding: 0 0.75rem; font-size: var(--text-sm); font-weight: 700; color: var(--red-ink); background: transparent; border: 0; border-radius: var(--radius); }
@@ -1243,8 +1156,6 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
 @media (prefers-reduced-motion: reduce) { .surge-notice-timer { display: none; } }
 @media (pointer: coarse) { .surge-notice-action { min-height: 2.75rem; padding: 0 1rem; } }
 
-/* ---------- Skeleton loaders: the shape of what is coming, in the place it will appear ---------- */
-/* The loading sentence stays for screen readers. When a page script hides it, the skeleton that follows it goes too. */
 .loading-message[hidden] ~ .skeleton-list { display: none; }
 .skeleton-list { display: grid; gap: 1rem; margin: 1rem 0 1.5rem; }
 .skeleton-list[hidden] { display: none; }
@@ -1259,7 +1170,6 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
 }
 @keyframes surge-skeleton { to { background-position: 0 0; } }
 
-/* ---------- Phone layout: the menu becomes a bottom bar of icons, with a sheet for the links that do not fit ---------- */
 .sidebar-more, .sidebar-sheet, .sidebar-scrim, .sidebar-label-short { display: none; }
 @media (max-width: 52rem) {
   .sidebar { order: 3; position: relative; z-index: 40; overflow: visible; padding: 0.25rem 0.25rem calc(0.25rem + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--sidebar-hover); }
@@ -1281,14 +1191,12 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   .sidebar-sheet-link > span { white-space: normal; }
   .app-page .notice-region { bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)); }
 }
-/* The More sheet rises out of the bar it belongs to and the scrim fades in behind it; both close at once. */
 @media (max-width: 52rem) {
   .sidebar-sheet { transform-origin: bottom center; transition: opacity 200ms var(--ease-drawer), transform 200ms var(--ease-drawer); }
   .sidebar-scrim { transition: opacity 200ms var(--ease-out); }
   @starting-style { .sidebar-sheet { opacity: 0; transform: translateY(10px); } .sidebar-scrim { opacity: 0; } }
 }
 
-/* ---------- 404 page: a cloud of squares spelling the word ---------- */
 .notfound-page { min-height: 100vh; min-height: 100dvh; background: var(--wash); }
 .notfound-main { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; text-align: center; }
 .notfound-main .lead { max-width: 34rem; margin: 0; }
@@ -1298,25 +1206,18 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
 .notfound-hint { margin: 1rem 0 0; max-width: 28rem; }
 
 
-/* ======================================================================================================================
-   Overhaul, phase 2: job requisitions. The list becomes cards on a phone, the form is grouped, and the list has a skeleton.
-   ====================================================================================================================== */
 
-/* The skeleton goes as soon as the table, the empty message or an error is showing. */
 #list-view:has(#request-table:not([hidden])) .skeleton-list,
 #list-view:has(#empty-state:not([hidden])) .skeleton-list,
 .workspace:has(#page-error:not([hidden])) #list-view .skeleton-list { display: none; }
 
-/* Form: four short groups instead of twelve fields in a row. Same fields, same order, same ids. */
 .form-group { min-width: 0; margin: 0 0 1.75rem; padding: 0; border: 0; }
 .form-group > legend { float: left; width: 100%; margin: 0 0 0.9rem; padding: 0 0 0.5rem; font-family: var(--font-display); font-size: var(--text-lg, 1.125rem); font-weight: 700; letter-spacing: -0.01em; border-bottom: 1px solid var(--line); }
 .form-group > legend + * { clear: both; }
 
-/* A phone keeps the submit buttons in reach however far down the form the person has scrolled. */
 @media (max-width: 40rem) {
   #request-form .button-row { position: sticky; bottom: -3rem; z-index: 5; margin: 0 -1rem; padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom, 0px)); background: var(--wash); border-top: 1px solid var(--line); }
 
-  /* List: each requisition is a card. The title is the big tap target, and the whole card opens it. */
   #list-view .table-wrap { max-height: none; margin-top: 1rem; overflow: visible; background: transparent; border: 0; border-radius: 0; }
   #request-table, #request-table tbody { display: block; min-width: 0; }
   #request-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
@@ -1339,13 +1240,11 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   #request-table tr:active { transform: scale(0.99); }
 }
 
-/* The form's heading, intro and first group get room to breathe (the back link used to sit hard against the text above it). */
 #form-view > p:first-child { margin: 1.25rem 0 1rem; }
 #form-view > h2 { margin: 0 0 0.5rem; }
 #form-view > .lead { margin: 0 0 1.75rem; }
 
 
-/* ---------- Requisition detail: compact on a phone, history folded, the irreversible form marked as such ---------- */
 .history-section { max-width: 46rem; margin-top: 2rem; }
 .history-section > summary { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; font-family: var(--font-display); font-size: var(--text-lg); font-weight: 700; letter-spacing: -0.01em; cursor: pointer; list-style: none; }
 .history-section > summary::-webkit-details-marker { display: none; }
@@ -1366,7 +1265,6 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   .detail-heading { gap: 0.4rem 0.75rem; }
   .detail-heading h2 { font-size: var(--text-xl); line-height: 1.25; }
   .history li { padding: 0.55rem 0 0.55rem 0.85rem; }
-  /* The advert buttons: edit actions in pairs, the one that goes live on its own row at the end. */
   #vacancy-panel > .button-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
   #vacancy-panel > .button-row > button { width: 100%; }
   #vacancy-panel > .button-row > #draft-advert { order: 1; }
@@ -1381,51 +1279,40 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   #review-form .button-row > #proceed { order: -1; }
 }
 
-/* ---------- My applications (candidate): readable messages, a status chip, and the interview date up front ---------- */
 .application-card h2, .application-card h3 { margin: 0 0 0.35rem; line-height: 1.25; overflow-wrap: anywhere; }
 .application-card h2 { font-size: var(--text-xl); }
 .application-card h3 { font-size: var(--text-lg); }
 .application-card p { margin: 0.35rem 0 0; }
 .application-card .hint { margin-top: 0.2rem; }
 .application-status { display: inline-flex; align-items: center; min-height: 1.75rem; margin: 0.6rem 0 0.2rem; padding: 0.1rem 0.75rem; font-size: var(--text-sm); font-weight: 700; background: var(--wash); border: 1px solid var(--line); border-radius: 999px; }
-/* A message is plain text with line breaks (greeting, paragraph, sign-off); without this they run together on one line. */
 #messages-list p, #interviews-list p { white-space: pre-line; overflow-wrap: anywhere; }
 #messages-list article p:not(.hint) { max-width: 60ch; line-height: 1.55; }
 #interviews-list h3 + p { font-weight: 600; }
 
-/* ======================================================================================================================
-   Overhaul, phase 3: Screening on a phone. Same ids and markup; only layout, touch size and a little feedback change.
-   ====================================================================================================================== */
 
-/* A panel that opens under a card eases in. The card does not jump, and nothing moves for people who ask for less motion. */
 @media (prefers-reduced-motion: no-preference) {
   .app-card-panel:not([hidden]) { animation: surge-panel-in 160ms var(--ease-out); }
   .app-card-details[open] > .evidence-grid { animation: surge-panel-in 160ms var(--ease-out); }
 }
 @keyframes surge-panel-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
 
-/* The open evidence summary is a full-width tap target on any touch screen. */
 @media (pointer: coarse) { .app-card-details > summary { min-height: 2.75rem; } }
 
 @media (max-width: 40rem) {
-  /* Queue tools: one compact panel instead of a loose button and a loose sentence. */
   .screening-queue-tools { display: grid; gap: 0.5rem; margin: 0.75rem 0 0.25rem; padding: 0.85rem 1rem; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); }
   .screening-queue-tools .primary.inline { width: 100%; min-height: 2.75rem; height: auto; padding: 0.5rem 1rem; white-space: normal; }
   #screening-queue-action:empty { display: none; }
 
-  /* Filter bar: the status chips scroll sideways in one row (with a fade at the edge) instead of wrapping onto four lines. */
   .filter-chip-row { gap: 0.5rem; }
   .filter-chips { flex-wrap: nowrap; width: 100%; min-width: 0; margin: 0 -0.25rem; padding: 0.15rem 1.5rem 0.15rem 0.25rem; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 1.5rem), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 1.5rem), transparent); }
   .filter-chips::-webkit-scrollbar { display: none; }
   .filter-chip { flex: none; height: 2.75rem; scroll-snap-align: start; white-space: nowrap; }
   .filter-bar input[type="search"], .filter-bar .select-menu-trigger, .filter-bar select { min-height: 2.75rem; }
 
-  /* Reassign-manager alert: the picker and its button each get a full row. */
   .manager-alert-controls { display: grid; grid-template-columns: minmax(0, 1fr); }
   .manager-alert-controls select, .manager-alert-controls .select-menu-trigger { width: 100%; min-width: 0; }
   .manager-alert-controls .primary.small { width: 100%; }
 
-  /* Card: rank and name on top, two scores side by side, then the actions as full-width touch targets. */
   .app-card-main { gap: 0.75rem 0.85rem; padding: 0.9rem 0.9rem 0.85rem; }
   .app-card-name { font-size: var(--text-base); }
   .score-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 1rem; margin-top: 0.6rem; }
@@ -1438,7 +1325,6 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   .app-card-details > summary { min-height: 2.75rem; padding: 0.7rem 0.9rem; }
   .evidence-grid { padding: 0.25rem 0.9rem 1rem; }
 
-  /* Forms that open under a card: fields and buttons use the whole width. */
   .panel-fields { max-width: none; }
   .panel-fields :is(input, select, .select-menu-trigger) { min-height: 2.75rem; }
   .panel-buttons { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -1446,15 +1332,11 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   .app-card-panel .screening-contact .small { width: 100%; height: 2.75rem; min-height: 2.75rem; }
   .screening-contact a { display: inline-block; padding: 0.4rem 0; }
 
-  /* Needs manual review: the Review button goes under the sentence, full width. */
   .screening-page .screening-manual-list li { padding: 0.75rem 0.9rem; }
   .screening-page .screening-manual-list li > button { flex: 1 1 100%; min-height: 2.75rem; }
   .screening-page .manual-panel fieldset { padding: 0.75rem; }
 }
 
-/* ======================================================================================================================
-   Overhaul, phase 3: Interviews on a phone. The skeleton shows until the first load has finished (Interviews.js hides it).
-   ====================================================================================================================== */
 .skeleton-list[hidden] { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   .interviews-page .iv-suggestion, .interviews-page .iv-picker, .interviews-page .booking-extra > * { animation: surge-panel-in 160ms var(--ease-out); }
@@ -1464,13 +1346,11 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
 @media (max-width: 40rem) {
   .interviews-page .iv-card { padding: 0.9rem; }
   .interviews-page .iv-card-title { font-size: var(--text-base); }
-  /* Date and start time share a row; panel size and the bulk-planning selects take a full row. */
   .interviews-page .iv-card:not(#bulk-card) .iv-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .interviews-page .iv-card:not(#bulk-card) .iv-fields > :nth-child(n+3) { grid-column: 1 / -1; }
   .interviews-page .iv-field > :is(input, select, .select-menu-trigger) { max-width: none; width: 100%; min-height: 2.75rem; }
   .interviews-page #bulk-card > .iv-field > input { max-width: none; }
 
-  /* Buttons on a card: full width, one per row (two for Accept and Decline), 44px high. */
   .interviews-page :is(.iv-card-actions, .booking-actions) { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); width: 100%; }
   .interviews-page :is(.iv-card, .booking-row) :is(.primary, .ghost, .tertiary).small { width: 100%; height: 2.75rem; min-height: 2.75rem; white-space: normal; line-height: 1.2; }
   .interviews-page .iv-card > :is(.primary, .ghost).small, .interviews-page .iv-suggestion .primary.small, .interviews-page #bulk-answer > .primary { justify-self: stretch; }
@@ -1479,11 +1359,9 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   .interviews-page .booking-extra { max-width: none; }
   .interviews-page .booking-extra :is(input, .select-menu-trigger) { min-height: 2.75rem; }
 
-  /* Panel members: name and status on one line, the member's buttons underneath at full width. */
   .interviews-page .panel-member-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); width: 100%; margin-left: 0; }
   .interviews-page .panel-member .small { width: 100%; height: 2.75rem; min-height: 2.75rem; }
 
-  /* Interviewer picker: a wide search box and a list that scrolls in the page, not in a small box. */
   .iv-picker-search { max-width: none; min-height: 2.75rem; }
   .iv-picker-list { max-height: 22rem; }
   .iv-choice { min-height: 2.75rem; padding: 0.65rem 0.8rem; }
@@ -1491,12 +1369,7 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   .iv-bulk-list input { width: 1.25rem; height: 1.25rem; flex: none; }
 }
 
-/* ======================================================================================================================
-   Overhaul, phase 3: the smaller pages on a phone (Job roles, Staff accounts, Rejections, Outcomes, Final decisions,
-   Availability, Home, Profile). CSS only: no markup, id or script changes.
-   ====================================================================================================================== */
 @media (max-width: 40rem) {
-  /* ----- Tables that become cards: Job roles and My availability. The header row stays for screen readers. ----- */
   #job-role-table, #busy-table table { min-width: 0; }
   #job-role-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .table-wrap:has(#job-role-table) { max-height: none; margin-top: 1rem; overflow: visible; background: transparent; border: 0; border-radius: 0; }
@@ -1509,10 +1382,8 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   #busy-rows > tr > td:nth-child(2) { grid-column: 1; color: var(--muted); }
   #busy-rows > tr > td:nth-child(3) { grid-column: 2; grid-row: 1 / span 2; justify-self: end; font-weight: 600; }
   :is(#job-role-rows, #busy-rows) > tr > td:last-child .small { width: 100%; height: 2.75rem; min-height: 2.75rem; }
-  /* Availability: the form to add time comes first, because it is what people come here to do. */
   .availability-layout > #availability-form { order: -1; }
 
-  /* ----- Home ----- */
   .counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; margin: 1.25rem 0 1.5rem; }
   .counts li { min-width: 0; padding: 0.75rem 0.9rem; }
   #overview .table-wrap > table { min-width: 0; }
@@ -1521,7 +1392,6 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   .action-card { min-height: 0; padding: 1.1rem; }
   #verification-panel .primary { width: 100%; }
 
-  /* ----- Staff accounts ----- */
   .page-heading > .primary.inline { min-height: 2.75rem; }
   .account-card { padding: 1rem; }
   .account-card .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1529,7 +1399,6 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   .account-card .actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   .app-page .toast { left: 0.75rem; right: 0.75rem; bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)); max-width: none; }
 
-  /* ----- Approval queues: Rejections, Outcomes, Final decisions ----- */
   .queue-section { margin-top: 1rem; padding: 1rem; }
   .queue-section input[type="text"] { max-width: none; }
   #rejections-controls, #decisions-list { justify-items: stretch; }
@@ -1542,7 +1411,6 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   #rejections-list .screening-row > label { min-height: 2.75rem; font-weight: 600; }
   .screening-row details > summary { display: flex; align-items: center; min-height: 2.75rem; }
 
-  /* Outcomes: the "select all" and "send selected" bar stays in view while HR works down the drafts. */
   #outcomes-bulk:not([hidden]) { position: sticky; top: -1.75rem; z-index: 5; display: grid; gap: 0.25rem; margin: 0 -0.25rem 0.75rem; padding: 0.5rem 0.75rem 0.75rem; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
   #outcomes-bulk .button-row { margin: 0; }
   #outcomes-bulk .button-row > .primary { width: 100%; min-height: 2.75rem; margin: 0; }
@@ -1550,7 +1418,6 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   #outcomes-list .screening-row input[type="text"], #outcomes-list .screening-row textarea { max-width: none; }
   #outcomes-list .screening-row > button:not(.primary):not(.ghost) { width: 100%; min-height: 2.75rem; margin-top: 0.5rem; }
 
-  /* ----- Profile ----- */
   .profile-details { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem 1rem; }
   .photo-row { align-items: center; gap: 1rem; }
   .photo-row > div { flex: 1 1 12rem; min-width: 0; }
@@ -1564,13 +1431,9 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   #user-form .button-row { display: grid; grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 40rem) {
-  /* The two Outcomes buttons have no style class in the script, so they get the quiet button look here. */
   #outcomes-list .screening-row > button:not(.primary):not(.ghost) { font-weight: 600; color: var(--ink); background: var(--paper); border: 1px solid var(--field-line); }
 }
 
-/* ======================================================================================================================
-   Overhaul, phase 3: candidate pages on a phone (Vacancies, a vacancy's advert and application form, My applications).
-   ====================================================================================================================== */
 #vacancy-title:focus { outline: none; }
 @media (max-width: 40rem) {
   #vacancy-list > .panel-box { margin-top: 0.75rem; padding: 1rem; }
@@ -1594,10 +1457,6 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
 .application-panel input[type="file"]::file-selector-button { min-height: 2rem; margin-right: 0.75rem; padding: 0 0.9rem; font: inherit; font-weight: 600; color: var(--ink); background: var(--wash); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
 .application-panel label[for="cv-file"] { margin-top: 0.75rem; }
 
-/* ======================================================================================================================
-   Overhaul, phase 3: sign-in, sign-up and the password pages on a phone. The artwork shrinks so the form starts higher,
-   and shrinks more on a short screen, where the on-screen keyboard leaves little room.
-   ====================================================================================================================== */
 @media (max-width: 40rem) {
   .login-page .statement { min-height: 15rem; height: 15rem; padding: 1.25rem 1.25rem 0; }
   .login-page .login-artwork { inset: 3.25rem -.75rem 0; }
@@ -1613,7 +1472,6 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   .login-page .login-artwork { inset: 3rem -.75rem 0; }
 }
 
-/* ---------- Holidays on a phone: the month's list becomes cards, and the calendar controls get touch size ---------- */
 @media (max-width: 40rem) {
   .holiday-calendar .table-wrap > table { min-width: 0; }
   #month-table { margin-top: 1rem; overflow: visible; background: transparent; border: 0; border-radius: 0; }
@@ -1638,29 +1496,22 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   #holiday-form input { min-height: 2.75rem; }
 }
 
-/* ---------- Touch size for the avatar button (every signed-in page) and stand-alone links on the auth pages ---------- */
 @media (pointer: coarse) { .avatar-button, .avatar-button:not(:disabled) { width: 2.75rem; height: 2.75rem; min-height: 2.75rem; } }
 @media (max-width: 40rem) {
   .auth-page .aside a, .auth-page .panel-inner > p > a.button-link, .auth-page .panel-inner a[href="/"] { padding-top: 0.6rem; padding-bottom: 0.6rem; }
 }
 
-/* ---------- Spacing on the small auth pages and the no-access page ---------- */
 .auth-page .panel-inner > p:not([class]) + form { margin-top: 1rem; }
 .auth-page .panel-inner > #confirm-hint { margin-bottom: 1rem; }
 .workspace > .wordmark + #page-title { margin-top: 0.75rem; }
 #page-title ~ .placeholder { margin-bottom: 1.25rem; }
 
-/* ======================================================================================================================
-   Overhaul, polish: small touches of motion. All of it is off for people who ask for less motion.
-   ====================================================================================================================== */
 .app-page .topbar.is-scrolled { box-shadow: 0 1px 0 var(--line), 0 6px 14px -8px rgb(23 25 29 / 22%); }
 @media (prefers-reduced-motion: no-preference) {
   .app-page .topbar { transition: box-shadow 160ms ease; }
   .filter-chip { transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 160ms var(--ease-out); }
   .filter-chip-count { transition: background-color 140ms ease, color 140ms ease; }
 
-  /* The public vacancy list is browsed now and then and draws once, so its cards rise in one after another. My applications is
-     opened often and Home is a working screen, so neither animates its content in. */
   #vacancy-list > .panel-box { animation: surge-rise 240ms var(--ease-out) both; }
   #vacancy-list > :nth-child(2) { animation-delay: 40ms; }
   #vacancy-list > :nth-child(3) { animation-delay: 80ms; }
@@ -1669,32 +1520,26 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
 }
 @keyframes surge-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 
-/* ---------- Polish, part 2: a tick on the button that just saved, and panels that open and close smoothly ---------- */
 button.is-saved::after { content: "\2713"; content: "\2713" / ""; display: inline-block; margin-left: 0.5rem; font-weight: 700; }
 button.ghost.is-saved::after { color: var(--tick-ink); }
 @media (prefers-reduced-motion: no-preference) {
   button.is-saved::after { animation: surge-tick 260ms var(--ease-out) both; }
-  /* Plain read-only panels glide open and shut. Browsers that do not know ::details-content just open and close at once.
-     The rubric panels are left out: they hold drop-downs, and clipping would cut those off. */
   :root { interpolate-size: allow-keywords; }
   details:not(.rubric-group):not(.rubric-row)::details-content { block-size: 0; overflow: clip; transition: block-size 150ms var(--ease-out), content-visibility 150ms allow-discrete; }
   details:not(.rubric-group):not(.rubric-row)[open]::details-content { block-size: auto; transition-duration: 200ms; }
 }
 @keyframes surge-tick { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }
 
-/* ---------- Dark theme: the theme button in the avatar menu ---------- */
 button.avatar-item { font: inherit; font-weight: 500; cursor: pointer; }
 @media (pointer: coarse) {
   .avatar-item, .avatar-panel .ghost { min-height: 2.75rem; }
 }
 
-/* ---------- Theme button on pages without the avatar menu (sign-in, password pages, 404) ---------- */
 .theme-float { position: fixed; z-index: 30; top: 0.75rem; right: 0.75rem; display: inline-flex; align-items: center; min-height: 2.25rem; padding: 0.25rem 0.85rem; font: inherit; font-size: var(--text-sm); font-weight: 500; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow-sm); cursor: pointer; }
 @media (hover: hover) and (pointer: fine) { .theme-float:hover { background: var(--wash); } }
 .theme-float:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 @media (pointer: coarse) { .theme-float { min-height: 2.75rem; } }
 
-/* ---------- Ways home: wordmark link, sidebar brand link, breadcrumb, public theme button ---------- */
 .wordmark-link, .sidebar-brand-link { color: inherit; text-decoration: none; border-radius: var(--radius); }
 .sidebar-brand-link { display: flex; align-items: center; gap: 0.4rem; width: 100%; min-height: inherit; }
 .wordmark-link:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
@@ -1716,23 +1561,16 @@ button.avatar-item { font: inherit; font-weight: 500; cursor: pointer; }
   #public-career-nav > * { flex: 1 1 auto; justify-content: center; padding-inline: 0.5rem; font-size: var(--text-sm); white-space: nowrap; }
 }
 
-/* ---------- Theme switch: a circle grows from the button (Theme.js starts the view transition and animates the clip) ---------- */
 html.theme-reveal::view-transition-old(root), html.theme-reveal::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 html.theme-reveal::view-transition-old(root) { z-index: 1; }
 html.theme-reveal::view-transition-new(root) { z-index: 2; }
 
-/* ---------- Page switching: only the page body changes; the top bar and menu stay on screen until the swap ----------
-   Cross-document view transitions (the browser keeps the old page on screen until the new one has painted). Browsers without
-   them simply navigate as before. Names are off while the theme circle runs, so the two never meet, and off under reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
   @view-transition { navigation: auto; }
   html:not(.theme-reveal) .app-page .topbar { view-transition-name: topbar; }
   html:not(.theme-reveal) .app-page .sidebar { view-transition-name: sidebar; }
   html:not(.theme-reveal) .app-page .workspace { view-transition-name: workspace; }
   html:not(.theme-reveal)::view-transition-old(root), html:not(.theme-reveal)::view-transition-new(root) { animation-duration: 160ms; animation-timing-function: var(--ease-out); }
-  /* The bars are the same on every page: the old picture stays until the swap, so the name and menu never blink. The menu is built
-     by SideMenu.js after the sign-in check, so it is not there yet when the new page first paints; a highlight that glides between
-     pages needs the menu drawn from a cached role first (open item). */
   ::view-transition-old(topbar), ::view-transition-old(sidebar) { animation: none; }
   ::view-transition-new(topbar), ::view-transition-new(sidebar) { display: none; }
   ::view-transition-old(workspace) { animation: surge-page-out 90ms var(--ease-out) both; }
@@ -1741,11 +1579,9 @@ html.theme-reveal::view-transition-new(root) { z-index: 2; }
   @keyframes surge-page-in { from { opacity: 0; transform: translateY(6px); } }
 }
 
-/* ---------- Tables that can grow long keep their column names in view ---------- */
 .table-wrap.sticky-head { max-height: min(70vh, 42rem); overflow: auto; }
 .sticky-head thead th { position: sticky; top: 0; z-index: 2; box-shadow: 0 1px 0 var(--line); }
 
-/* ---------- Candidate journey: timeline, empty states, upload progress, success tick ---------- */
 .empty-state { justify-content: space-between; }
 .empty-state h2 { margin: 0 0 0.25rem; font-size: var(--text-lg); line-height: 1.25; }
 .timeline { list-style: none; margin: 0.9rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
@@ -1782,7 +1618,6 @@ html.theme-reveal::view-transition-new(root) { z-index: 2; }
   .tick-mark { transition: stroke-dashoffset 300ms var(--ease-out) 300ms; }
 }
 
-/* ---------- My availability: month calendar, hour strip for the chosen day, and the days coming up ---------- */
 .availability-layout[hidden], .availability-upcoming[hidden], .busy-upcoming[hidden] { display: none; }
 .availability-calendar .calendar-day { min-height: 3.75rem; }
 .availability-calendar .calendar-day.is-off { color: var(--muted); cursor: default; background: var(--wash); }

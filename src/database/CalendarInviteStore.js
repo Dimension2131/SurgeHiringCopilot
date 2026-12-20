@@ -1,6 +1,5 @@
 'use strict';
 
-// I remember who was sent a calendar invite, so that a cancellation goes only to those people and carries the same id.
 function CreateCalendarInviteStore(db) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS calendar_invites (' +
@@ -26,18 +25,15 @@ function CreateCalendarInviteStore(db) {
   };
 
   return {
-    // I save one sent invite.
     InsertInvite(invite) {
       statements.insert.run(invite.userId, invite.applicationId, invite.phasePosition, invite.uid, invite.summary,
         invite.interviewDate, invite.startTime, invite.durationMinutes);
     },
 
-    // I list every invite one person has had for one application phase, oldest first.
     ListInvites(userId, applicationId, phasePosition) {
       return statements.list.all(userId, applicationId, phasePosition).map((row) => Object.assign({}, row));
     },
 
-    // I mark one invite as no longer in force.
     CloseInvite(inviteId) {
       statements.close.run(inviteId);
     },

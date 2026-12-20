@@ -3,17 +3,14 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
-// I remove expired CV files only from the private application upload folder and leave the application record intact.
 function CreateApplicationRetentionService({ applicationStore, uploadDirectory, questionPackStore, summaryStore, logger }) {
   const UploadRoot = path.resolve(uploadDirectory) + path.sep;
 
-  // I check every stored path against the private upload folder before deleting a file.
   function IsPrivateUploadPath(filePath) {
     const resolved = path.resolve(filePath);
     return resolved.startsWith(UploadRoot);
   }
 
-  // I delete the original CV first, then clear extracted text and the anonymised profile in one database transaction.
   async function PurgeExpired() {
     const expired = applicationStore.ListExpiredCvArtifacts();
     let deleted = 0;
@@ -33,9 +30,7 @@ function CreateApplicationRetentionService({ applicationStore, uploadDirectory, 
           });
         }
         applicationStore.DeleteCvArtifacts(item.id);
-        // A question pack is built from the CV evidence, so it goes when the CV-derived data goes.
         if (questionPackStore) questionPackStore.DeletePack(item.id);
-        // An interview summary is written from interviewers' notes about the candidate, so it goes with the CV-derived data too.
         if (summaryStore) summaryStore.DeleteForApplication(item.id);
         deleted += 1;
       } catch (error) {

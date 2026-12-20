@@ -1,10 +1,6 @@
 'use strict';
 
-// I keep the SQL for the outcome message templates here. A template is a saved subject and message that HR can copy
-// into an outcome draft. It is only ever text to copy: nothing here sends anything or touches a draft. Every value goes
-// in as a bound parameter.
 
-// I copy a database row into the shape the service uses.
 function ConvertRowToTemplate(row) {
   if (!row) return undefined;
   return {
@@ -13,12 +9,10 @@ function ConvertRowToTemplate(row) {
   };
 }
 
-// I say whether SQLite refused a write because the name is already used. Names are unique ignoring letter case.
 function IsDuplicateNameError(error) {
   return Boolean(error) && /UNIQUE constraint failed: outcome_message_templates\.name/.test(String(error.message));
 }
 
-// I create the table on first run and return the operations on it.
 function CreateOutcomeTemplateStore(db) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS outcome_message_templates (' +
@@ -44,17 +38,14 @@ function CreateOutcomeTemplateStore(db) {
   };
 
   return {
-    // I list every template, by name.
     ListTemplates() {
       return statements.list.all().map(ConvertRowToTemplate);
     },
 
-    // I find one template by id.
     FindById(id) {
       return ConvertRowToTemplate(statements.find.get(id));
     },
 
-    // I save a new template. If the name is taken I answer { ok: false, reason: 'duplicate' } rather than throwing.
     CreateTemplate({ name, subject, body }, userId) {
       try {
         const result = statements.insert.run(name, subject, body, userId, userId);
@@ -65,7 +56,6 @@ function CreateOutcomeTemplateStore(db) {
       }
     },
 
-    // I change a template. The answer says if the name is taken by another template or the template is gone.
     UpdateTemplate(id, { name, subject, body }, userId) {
       try {
         const result = statements.update.run(name, subject, body, userId, id);
@@ -76,7 +66,6 @@ function CreateOutcomeTemplateStore(db) {
       }
     },
 
-    // I delete a template. Drafts that were filled from it keep their text, because they only ever held a copy.
     DeleteTemplate(id) {
       return Number(statements.remove.run(id).changes) === 1;
     },

@@ -1,6 +1,5 @@
 'use strict';
 
-// I run the Job roles page here, where HR adds job roles and hides or shows them.
 (function SetUpJobRolesPage() {
   const pageError = document.getElementById('page-error');
   const form = document.getElementById('job-role-form');
@@ -10,7 +9,6 @@
 
   Surge.SetUpBackButtonProtection({ signedInPage: true });
 
-  // I build elements with textContent, so anything a person typed is shown as text and never run as code.
   function CreateElement(tag, className, text) {
     const element = document.createElement(tag);
     if (className) {
@@ -22,7 +20,6 @@
     return element;
   }
 
-  // I put the name and role in the top bar. If nobody is signed in I go to the sign-in page and return false.
   async function LoadSignedInUser() {
     const result = await Surge.GetCurrentUser();
     if (result.status === 401) {
@@ -34,7 +31,6 @@
     return true;
   }
 
-  // I load all job roles, hidden ones too. If this person may not manage them, I send them home.
   async function LoadJobRoleList() {
     Surge.HideText(pageError);
     const result = await Surge.GetJson('/api/job-roles/manage');
@@ -49,7 +45,6 @@
     RenderJobRoleList(result.data.jobRoles);
   }
 
-  // I draw one row per job role. I write the status in words so it does not depend on colour.
   function RenderJobRoleList(jobRoles) {
     const rows = document.getElementById('job-role-rows');
     rows.replaceChildren();
@@ -71,7 +66,6 @@
     });
   }
 
-  // I hide or show a job role. Requisitions that already use it keep it.
   async function ToggleJobRole(jobRole) {
     const result = await Surge.PostJson('/api/job-roles/' + jobRole.id + '/active', { isActive: !jobRole.isActive });
     if (result.status === 200) {
@@ -82,7 +76,6 @@
     }
   }
 
-  // I send the new name, then refresh the list or show what is wrong under the box.
   async function SubmitNewJobRole(event) {
     event.preventDefault();
     Surge.HideText(nameError);
@@ -106,7 +99,6 @@
     }
   }
 
-  // I run the load again from the Retry button. A second failure draws its own message, so I never throw.
   async function RetryLoadJobRoleList() {
     try {
       await LoadJobRoleList();
@@ -115,7 +107,6 @@
     }
   }
 
-  // I sign out and go to the sign-in page even if the call fails.
   async function SignOut() {
     try {
       await Surge.PostJson('/api/auth/logout', {});

@@ -7,12 +7,9 @@ const nodemailer = require('nodemailer');
 const { BuildCalendarFile } = require('./CalendarFile');
 const { CalendarSettings } = require('../config/CalendarRules');
 
-// I create one mail sender for the selected mode. Ethereal is a safe preview inbox; Gmail mode rewrites every
-// destination before SMTP sees it; off mode deliberately sends nothing.
 function CreateEmailService(config, logger) {
   let transportPromise;
 
-  // I prepare the transport only when a message is actually needed, so EMAIL_MODE=off needs no credentials.
   async function GetTransport() {
     if (!transportPromise) {
       transportPromise = (async () => {
@@ -33,7 +30,6 @@ function CreateEmailService(config, logger) {
     return transportPromise;
   }
 
-  // I send a message only after checking the configured mode and, for Gmail testing, rewriting its recipient.
   async function Send({ to, redirectUsername, subject, text, html, invite }) {
     if (config.emailMode === 'off') {
       logger.LogInfo('Email is disabled; message was not sent.');
@@ -44,7 +40,6 @@ function CreateEmailService(config, logger) {
       ? config.gmailRedirectBase.replace('{username}', encodeURIComponent(redirectUsername || String(to).split('@')[0]))
       : to;
     const mail = { from: setup.from, to: recipient, subject, text, html: html || BuildMessageEmail({ subject, text }) };
-    // The invite names the person's own address even when delivery is redirected, and the sender as organiser.
     if (invite) {
       const bracketed = /<([^>]+)>/.exec(setup.from);
       mail.icalEvent = { filename: CalendarSettings.FILE_NAME, method: invite.method,

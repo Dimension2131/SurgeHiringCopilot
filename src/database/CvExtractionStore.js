@@ -4,9 +4,6 @@ const { RunInTransaction } = require('./Transactions');
 const { NotDeferredCondition } = require('./JobSchedule');
 const { CreateSecurityFlagStore } = require('./SecurityFlagStore');
 
-// One row per application whose CV is read by the worker. It holds the state of that work and a diagnostics record
-// with counts and names only: never CV text, never a person's name. It is a side table, so the applications table
-// and its CHECK rules stay exactly as they were.
 function EnsureExtractionTable(db) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS application_extractions (' +
@@ -38,7 +35,6 @@ function ReadJson(text, fallback) {
 function CreateCvExtractionStore(db) {
   EnsureExtractionTable(db);
   const securityFlags = CreateSecurityFlagStore(db);
-  // A job that was running when the server stopped goes back in the queue.
   db.exec("UPDATE application_extractions SET status = 'QUEUED', updated_at = datetime('now') WHERE status = 'RUNNING';");
 
   const statements = {
@@ -73,7 +69,6 @@ function CreateCvExtractionStore(db) {
   }
 
   return {
-    // I claim the oldest queued extraction that is not waiting for a retry.
     ClaimNextExtraction() {
       return RunInTransaction(db, () => {
         const row = statements.next.get();
@@ -86,7 +81,6 @@ function CreateCvExtractionStore(db) {
       const row = statements.findFile.get(applicationId);
       return row ? Object.assign({}, row) : null;
     },
-    // The CV was read and has enough text: I save the text and queue the AI assessment in one step.
     CompleteExtraction(job, result) {
       return RunInTransaction(db, () => {
         if (Number(statements.saveText.run(result.text, job.applicationId).changes) === 0) return { ok: false, reason: 'unavailable' };
@@ -96,7 +90,6 @@ function CreateCvExtractionStore(db) {
         return { ok: true };
       });
     },
-    // The CV cannot be assessed automatically. A person must read it, and HR sees the specific reason.
     SendToManualReview(job, { category, reason, text, diagnostics, securityFindings }) {
       return RunInTransaction(db, () => {
         if (typeof text === 'string') statements.saveText.run(text, job.applicationId);
@@ -106,7 +99,6 @@ function CreateCvExtractionStore(db) {
         return { ok: true };
       });
     },
-    // A temporary failure: the job goes back to QUEUED and the shared schedule decides when it runs again.
     RequeueExtraction(job, category, message) {
       statements.requeue.run(category || null, Truncate(message), job.applicationId);
     },
@@ -116,7 +108,6 @@ function CreateCvExtractionStore(db) {
     ListSecurityFlags(applicationId) {
       return securityFlags.List(applicationId);
     },
-    // I return the diagnostics record for one application: counts and names only.
     GetDiagnostics(applicationId) {
       const row = statements.find.get(applicationId);
       if (!row) return null;

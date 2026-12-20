@@ -1,7 +1,5 @@
 'use strict';
 
-// Read only durable queue state for an existing progress subject. The reader deliberately returns identifiers,
-// statuses and retry times only; it never reads prompts, CV text, candidate names or provider payloads.
 function CreateProgressQueueStateReader({ db, summaryStatusReader = null, now = Date.now }) {
   const queries = {
     skills: db.prepare('SELECT id, status FROM ai_jobs WHERE request_id = ? ORDER BY id DESC LIMIT 1'),

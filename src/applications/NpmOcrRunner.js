@@ -5,11 +5,7 @@ const path = require('node:path');
 const { CvFailureCategories, MakeCvExtractionError } = require('./CvExtractionErrors');
 const { RenderPdfPage, RotateCanvasClockwise, CheckRendererAvailable } = require('./PdfPageRenderer');
 
-// I am a drop-in replacement for OcrRunner.js (same GetStatus and OcrPage) that needs no installed program:
-// pages are drawn by pdfjs-dist + @napi-rs/canvas and read by tesseract.js (WebAssembly) with the English data
-// from the @tesseract.js-data/eng package. Nothing here ever logs or stores page text.
 
-// Only one page is read at a time in this process. OCR is CPU and memory heavy.
 let ExclusiveChain = Promise.resolve();
 function RunExclusive(work) {
   const run = ExclusiveChain.then(work, work);
@@ -17,13 +13,9 @@ function RunExclusive(work) {
   return run;
 }
 
-// A page whose reading is at least this confident (0 to 100) is accepted without trying other rotations.
 const DefaultGoodConfidence = 70;
-// A rotated reading must beat the upright one by this many points before I prefer it.
 const RotationMinimumGain = 10;
-// Fewer readable characters than this means a blank page: there is nothing to turn upright.
 const BlankPageCharacters = 5;
-// Tried in this order when the upright reading is poor. The number is how far the picture is turned clockwise.
 const RotationsToTry = [90, 270, 180];
 
 function ReadableCharacters(text) {
@@ -39,9 +31,6 @@ function GetBundledData() {
   }
 }
 
-// settings: language (such as eng), languagePath (a folder of .traineddata or .traineddata.gz files; blank uses the
-// bundled English data), commandTimeoutMs, pageLongestSidePixels, goodConfidence, idleStopMs (stop the engine after
-// this many idle milliseconds to free memory; 0 keeps it running until Close).
 function CreateNpmOcrRunner(settings = {}) {
   const language = settings.language || 'eng';
   const commandTimeoutMs = settings.commandTimeoutMs || 120000;
@@ -54,7 +43,6 @@ function CreateNpmOcrRunner(settings = {}) {
   let workerStarting = null;
   let idleTimer = null;
 
-  // I find which language files exist in the data folder. A folder must hold one kind (.gz or plain), not a mix.
   function ReadLanguageData() {
     const wanted = language.split('+').filter(Boolean);
     const installed = [];
@@ -68,9 +56,6 @@ function CreateNpmOcrRunner(settings = {}) {
     return { wanted, installed, gzip: gzipCount >= plainCount, isMixed: gzipCount > 0 && plainCount > 0 };
   }
 
-  // I report whether OCR can run and say exactly what is missing. The field names match the native runner's, so the
-  // start-up message and the OCR_UNAVAILABLE handling work unchanged: hasPdftoppm means "the page drawer loaded" and
-  // hasTesseract means "the OCR engine loaded".
   async function GetStatus() {
     const status = {
       engine: 'npm', language, hasPdftoppm: CheckRendererAvailable().ok, hasTesseract: true, installedLanguages: [], missingLanguages: [],
@@ -120,7 +105,6 @@ function CreateNpmOcrRunner(settings = {}) {
     if (current) await current.terminate().catch(() => { });
   }
 
-  // I start the OCR engine once and keep it for the next page, because starting it takes a few seconds.
   async function GetWorker() {
     if (worker) return worker;
     if (!workerStarting) {
@@ -138,7 +122,6 @@ function CreateNpmOcrRunner(settings = {}) {
     return workerStarting;
   }
 
-  // I read one picture, giving up when the time runs out. A stuck engine cannot be cancelled, so it is stopped.
   async function Recognise(png, deadlineAtMs) {
     const timeoutMs = RemainingMs(deadlineAtMs);
     const engine = await GetWorker();
@@ -163,8 +146,6 @@ function CreateNpmOcrRunner(settings = {}) {
     }
   }
 
-  // I read one page: draw it, read it upright, and when that reading is poor try turning it. rotation is how many
-  // degrees clockwise the page had to be turned to read upright (the same meaning as the native runner).
   async function OcrPage({ filePath, pageNumber, deadlineAtMs }) {
     await RequireReady();
     return RunExclusive(async () => {
@@ -181,7 +162,6 @@ function CreateNpmOcrRunner(settings = {}) {
           if (reading.confidence > best.confidence) best = Object.assign(reading, { rotation: degrees });
           if (best.confidence >= goodConfidence) break;
         }
-        // I only turn the page when the gain is clear; otherwise a merely poor scan stays as it was read.
         if (best.rotation !== 0 && best.confidence - upright.confidence < RotationMinimumGain) best = upright;
         return { text: best.text, rotation: best.rotation };
       } finally {
@@ -190,7 +170,6 @@ function CreateNpmOcrRunner(settings = {}) {
     });
   }
 
-  // I stop the OCR engine and free its memory. The server calls this when it shuts down.
   async function Close() {
     ClearIdleTimer();
     await StopWorker();

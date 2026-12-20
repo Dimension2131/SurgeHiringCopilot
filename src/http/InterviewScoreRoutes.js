@@ -3,13 +3,10 @@
 const express = require('express');
 const { RequireSignedInApi } = require('./AccessGuards');
 
-// I expose interview scoring: the booked interviewer's list, scoring sheet and save, and HR's read-only view.
-// I only check that someone is signed in and pass them to the service, which checks the role itself.
 function CreateInterviewScoreRouter({ scoreService }) {
   const router = express.Router();
   router.use(RequireSignedInApi);
 
-  // I send a service result back as it is.
   function SendResult(res, result) {
     return res.status(result.status).json(result.ok ? result : { error: result.error, fields: result.fields });
   }

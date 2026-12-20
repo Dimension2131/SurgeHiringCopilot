@@ -1,6 +1,5 @@
 'use strict';
 
-// I request a reset without showing whether an email belongs to an account.
 (function SetUpForgotPasswordPage() {
   const form = document.getElementById('forgot-form');
   const message = document.getElementById('message');

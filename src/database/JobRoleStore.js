@@ -1,12 +1,7 @@
 'use strict';
 
-// I keep the SQL for job roles (Software Engineering, UI/UX Design and so on) here. A job role is never
-// deleted, only hidden, because requisitions, templates and staff profiles point at it and must keep working.
-// Every value goes in through a bound ? parameter, like the other stores.
 const { DefaultJobRoles } = require('../config/DefaultJobRoles');
 
-// I create the job_roles table the first time the app runs. Names are unique ignoring capital letters, so
-// "design" and "Design" cannot both exist.
 function CreateJobRoleTable(db) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS job_roles (' +
@@ -18,14 +13,10 @@ function CreateJobRoleTable(db) {
   );
 }
 
-// SQLite returns special row objects; I copy each into an ordinary object (empty results stay undefined).
 function ConvertRowToObject(row) {
   return row ? Object.assign({}, row) : undefined;
 }
 
-// I create the table, add any starter job role that is missing, and return the operations the app needs. I look
-// each starter up by name on every start, so an older database gains the newer starters, and one HR hid or
-// added by hand under the same name is never duplicated or shown again.
 function CreateJobRoleStore(db) {
   CreateJobRoleTable(db);
 
@@ -46,30 +37,22 @@ function CreateJobRoleStore(db) {
   });
 
   return {
-    // I list the job roles people can choose from (the ones that are not hidden), in the order they were added.
     ListActive() {
       return statements.listActive.all().map(ConvertRowToObject);
     },
 
-    // I list every job role including hidden ones, for the page where job roles are managed.
     ListAll() {
       return statements.listAll.all().map(ConvertRowToObject);
     },
 
-    // I find a job role by id, but only if it is not hidden. I use it to make sure a job requisition is saved
-    // with a job role that really exists and is still on offer.
     FindActiveById(id) {
       return ConvertRowToObject(statements.findActiveById.get(id));
     },
 
-    // I find a job role by its exact name (capital letters ignored). The command-line tool and the demo
-    // accounts use it to set a person's job role from its name.
     FindByName(name) {
       return ConvertRowToObject(statements.findByName.get(name));
     },
 
-    // I add a new job role at the end of the list. A name that already exists (in any letters) comes back as
-    // { ok: false, reason: 'taken' } instead of an error, because trying to add a duplicate is a normal mistake.
     Add(name) {
       try {
         const info = statements.insert.run(name, Number(statements.nextSortOrder.get().next));
@@ -82,8 +65,6 @@ function CreateJobRoleStore(db) {
       }
     },
 
-    // I hide or show a job role. Hiding removes it from the dropdowns without breaking requisitions or staff
-    // that already use it. I return true if the job role was found.
     SetActive(id, isActive) {
       return Number(statements.setActive.run(isActive ? 1 : 0, id).changes) > 0;
     },

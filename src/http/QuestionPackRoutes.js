@@ -3,13 +3,10 @@
 const express = require('express');
 const { RequireSignedInApi } = require('./AccessGuards');
 
-// I expose the question pack: HR drafts, reads, saves, approves and deletes one per application, and an interviewer
-// lists the approved packs they may read. I only check that someone is signed in; the service checks the role.
 function CreateQuestionPackRouter({ packService }) {
   const router = express.Router();
   router.use(RequireSignedInApi);
 
-  // I send a service result back as it is.
   function SendResult(res, result) {
     return res.status(result.status).json(result.ok ? result : { error: result.error, fields: result.fields });
   }

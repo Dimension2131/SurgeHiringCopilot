@@ -1,6 +1,5 @@
 'use strict';
 
-// I render public vacancy information with textContent so advert text is never interpreted as HTML.
 (function InitialiseVacanciesPage() {
   const list = document.getElementById('vacancy-list');
   const detail = document.getElementById('vacancy-detail');
@@ -18,7 +17,6 @@
   let selectedVacancyId = null;
   let signedInUser = null;
 
-  // I add a vacancy card with its title, location and a link to the full advert.
   function AddVacancyCard(vacancy) {
     const card = document.createElement('article'); card.className = 'panel-box';
     const title = document.createElement('h2'); title.textContent = vacancy.jobTitle;
@@ -28,13 +26,11 @@
     card.append(title, meta, summary, link); list.appendChild(card);
   }
 
-  // I reuse the shared identity response, so the menu and vacancy page do not issue duplicate account requests.
   async function LoadSignedInUser() {
     const identity = await Surge.GetCurrentUser();
     signedInUser = identity.status === 200 && identity.data ? identity.data.user : null;
   }
 
-  // I show the right application action for the signed-in person without trusting the browser to enforce access.
   async function SetApplicationAccess(vacancyId) {
     if (!signedInUser) {
       applicationSignin.hidden = false;
@@ -62,7 +58,6 @@
     applicationPanel.hidden = false;
   }
 
-  // I show one vacancy without exposing requisition history, HR notes or rubric internals.
   async function ShowVacancy(id) {
     const result = await Surge.GetJson('/api/vacancies/' + encodeURIComponent(id));
     if (result.status !== 200 || !result.data || !result.data.vacancy) { Surge.ShowText(error, 'This vacancy is no longer available. Use Careers above to see the open vacancies.'); return; }
@@ -80,8 +75,6 @@
     document.getElementById('vacancy-title').focus();
   }
 
-  // I send the CV with XMLHttpRequest because fetch cannot report how much of an upload has left the browser. I resolve with
-  // {status, data} for any HTTP answer and reject when the network fails, the same shape Surge.GetJson gives its callers.
   function UploadCv(url, file, onProgress) {
     return new Promise((resolve, reject) => {
       const request = new XMLHttpRequest();
@@ -104,7 +97,6 @@
     });
   }
 
-  // I show how far the upload is. Once every byte has left, the server still reads the CV, so the line says so.
   function ShowUploadProgress(fraction) {
     uploadStatus.hidden = false;
     if (fraction >= 1) {
@@ -117,7 +109,6 @@
     uploadText.textContent = 'Uploading your CV… ' + percent + '%';
   }
 
-  // I show the one success moment: a tick that draws itself, then the words. The tick is static under reduced motion.
   function ShowApplicationReceived() {
     applicationForm.reset();
     applicationPanel.hidden = true;
@@ -130,8 +121,6 @@
     successCard.querySelector('h3').focus();
   }
 
-  // I send the chosen file and show the right result. The Retry button calls me again with the same file, so nothing is
-  // chosen twice. A refusal about the file itself (wrong type, too big, unreadable) gets no Retry: the same file would fail again.
   async function SendApplication(file) {
     Surge.HideText(applicationError);
     Surge.HideText(applicationMessage);
@@ -158,7 +147,6 @@
     }
   }
 
-  // I read the chosen file and hand it on. The server still checks the file's real signature.
   function SubmitApplication(event) {
     event.preventDefault();
     const file = document.getElementById('cv-file').files[0];
@@ -166,7 +154,6 @@
     return SendApplication(file);
   }
 
-  // I show a real empty state with the one thing a visitor can do: look again.
   function ShowNoVacancies() {
     const panel = document.createElement('div');
     panel.className = 'empty-results empty-state';
@@ -185,7 +172,6 @@
     list.replaceChildren(panel);
   }
 
-  // I load the public list and open a selected vacancy when the URL includes its id.
   async function LoadVacancies() {
     applicationForm.addEventListener('submit', SubmitApplication);
     try { await LoadSignedInUser(); } catch { signedInUser = null; }
@@ -203,7 +189,6 @@
     if (!result.data.vacancies.length) { ShowNoVacancies(); return; }
     result.data.vacancies.forEach(AddVacancyCard);
   }
-  // I load the list again for the Retry button. The form listener is added once, so I only repeat the list part.
   async function RetryLoadVacancies() {
     const loading = document.getElementById('vacancy-loading');
     if (loading) loading.hidden = false;

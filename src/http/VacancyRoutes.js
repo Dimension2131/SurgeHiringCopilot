@@ -3,7 +3,6 @@
 const express = require('express');
 const { RequireSignedInApi, RequireVerifiedCandidate } = require('./AccessGuards');
 
-// I validate a managed vacancy id once for every HR-only advert action.
 function ReadManagedVacancyId(req, res) {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) {
@@ -13,14 +12,12 @@ function ReadManagedVacancyId(req, res) {
   return id;
 }
 
-// I return a service result in the same safe shape for every HR-only vacancy route.
 function SendServiceResult(res, result) {
   const payload = Object.assign({}, result);
   delete payload.ok;
   return res.status(result.ok ? 200 : result.status).json(payload);
 }
 
-// I expose published vacancies publicly and keep advert, rubric and publishing actions behind HR checks.
 function CreateVacancyRouter({ vacancyService, applicationService, uploadCv }) {
   const router = express.Router();
   router.get('/', (req, res) => res.json(vacancyService.ListPublicVacancies()));
@@ -31,7 +28,6 @@ function CreateVacancyRouter({ vacancyService, applicationService, uploadCv }) {
     return result.ok ? res.json({ vacancy: result.vacancy }) : res.status(result.status).json({ error: result.error });
   });
   if (applicationService && uploadCv) {
-    // I accept uploads only after the candidate has signed in and verified their email address.
     router.post('/:id/applications', RequireSignedInApi, RequireVerifiedCandidate, uploadCv.single('cv'), async (req, res, next) => {
       const id = Number(req.params.id);
       if (!Number.isSafeInteger(id) || id < 1) {

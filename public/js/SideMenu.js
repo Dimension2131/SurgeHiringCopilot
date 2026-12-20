@@ -1,8 +1,5 @@
 'use strict';
 
-// I build one role-aware navigation menu for each page that uses the signed-in workspace shell, so people can always return
-// to their workspace and move between the tasks their role is allowed to use. I also turn the top bar's name, role and
-// Sign out button into the avatar menu that every signed-in person sees at the top right.
 const SvgNamespace = 'http://www.w3.org/2000/svg';
 
 (async function SetUpSideMenu() {
@@ -11,7 +8,6 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
   if (!main.id) main.id = 'main-content';
   main.tabIndex = -1;
 
-  // I add a keyboard-first shortcut on both public and signed-in careers pages.
   const skipLink = document.createElement('a');
   skipLink.className = 'skip-link';
   skipLink.href = '#main-content';
@@ -22,20 +18,15 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
   if (result.status !== 200 || !result.data || !result.data.user) return;
 
   const user = result.data.user;
-  // A signed-in person gets the avatar menu's theme button, so I remove the one in the public header, and the Home crumb
-  // and the brand go to their workspace.
   const publicThemeButton = document.querySelector('#public-career-nav #theme-toggle');
   if (publicThemeButton) publicThemeButton.remove();
   const homeCrumb = document.getElementById('crumb-home');
   if (homeCrumb) homeCrumb.setAttribute('href', '/app');
-  // I fill the shared identity area on every page, including Profile, where no page-specific script owns it.
   const userName = document.getElementById('user-name');
   const userRole = document.getElementById('user-role');
   if (userName) userName.textContent = user.displayName;
   if (userRole) userRole.textContent = user.roleLabel;
   const isCandidate = user.role === 'CANDIDATE';
-  // I keep the candidate journey separate from staff tools, while the server remains responsible for access.
-  // Profile is not listed here: it lives in the avatar menu for every role.
   const entries = isCandidate ? [
     { href: '/app', label: 'Workspace', short: 'Home', icon: 'home' },
     { href: '/vacancies', label: 'Browse vacancies', short: 'Vacancies', icon: 'search' },
@@ -53,7 +44,6 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
     { href: '/holidays', label: 'Holidays', icon: 'sun', show: user.abilities.manageHolidays },
   ].filter((entry) => entry.show);
 
-  // I draw simple line icons from these paths (24 by 24 grid) so the menu needs no image files.
   const IconStrokeWidth = '1.8';
   const IconPaths = {
     home: ['M3 10.5 12 3l9 7.5', 'M5 9.5V19a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9.5', 'M10 21v-6h4v6'],
@@ -68,7 +58,6 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
     more: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'],
     sun: ['M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0', 'M12 2v2', 'M12 20v2', 'M4.9 4.9l1.4 1.4', 'M17.7 17.7l1.4 1.4', 'M2 12h2', 'M20 12h2', 'M4.9 19.1l1.4-1.4', 'M17.7 6.3l1.4-1.4'],
   };
-  // I draw one line icon as an svg element from the path lists above.
   function BuildIcon(name) {
     const svgNamespace = SvgNamespace;
     const svg = document.createElementNS(svgNamespace, 'svg');
@@ -92,7 +81,6 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
   const menu = document.createElement('nav');
   menu.className = 'sidebar';
   menu.setAttribute('aria-label', 'Main navigation');
-  // I put the wordmark at the top of the dark sidebar; the top bar hides its own copy on wide screens.
   const brand = document.createElement('p');
   brand.className = 'sidebar-brand';
   const brandLink = document.createElement('a');
@@ -112,8 +100,6 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
   menu.appendChild(caption);
   const list = document.createElement('div');
   list.className = 'sidebar-items';
-  // On a phone the menu is a bottom bar. It fits four links and a More button, so a longer staff menu puts the rest in a sheet
-  // that opens above the bar. The sheet holds copies of the links; whichever copy is hidden by the layout is not read out.
   const MaximumBarLinks = 5;
   const hasOverflow = entries.length > MaximumBarLinks;
   const barLinkCount = hasOverflow ? MaximumBarLinks - 1 : entries.length;
@@ -122,7 +108,6 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
     link.className = 'sidebar-link' + (extraClass ? ' ' + extraClass : '');
     link.href = entry.href;
     link.appendChild(BuildIcon(entry.icon));
-    // The bar on a phone has room for one short word under each icon, so every link carries both labels and the layout shows one.
     const text = document.createElement('span');
     text.className = 'sidebar-label-long';
     text.textContent = entry.label;
@@ -135,7 +120,6 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
       link.appendChild(shortText);
       link.classList.add('has-short-label');
     }
-    // I expose the current location to assistive technology as well as showing it visually.
     if (window.location.pathname === entry.href) link.setAttribute('aria-current', 'page');
     return link;
   }
@@ -179,10 +163,6 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
   menu.appendChild(list);
   main.before(menu);
 
-  // I turn the top bar's identity area into the avatar menu: the circle with initials opens a panel with the name, role,
-  // email, Profile and Sign out. I move the existing elements into the panel instead of copying them, so their ids and
-  // every sign-out handler that is already attached keep working.
-  // I turn a display name into the one or two capital letters shown in the avatar circle.
   function BuildInitials(name) {
     const words = String(name || '').trim().split(/\s+/).filter(Boolean);
     if (!words.length) return '?';
@@ -190,7 +170,6 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
     const last = words.length > 1 ? Array.from(words[words.length - 1])[0] : '';
     return (first + last).toUpperCase();
   }
-  // I build the avatar circle and its panel once, and move the existing identity elements into the panel.
   function SetUpAvatarMenu() {
     const topbar = document.querySelector('.topbar');
     if (!topbar) return;
@@ -230,7 +209,6 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
     if (nameBlock) identityText.appendChild(nameBlock);
     const email = document.createElement('p');
     email.className = 'avatar-email';
-    // I let a long address wrap before the @ rather than in the middle of a word.
     const address = user.email || user.username || '';
     const atSign = address.indexOf('@');
     if (atSign > 0) email.append(address.slice(0, atSign), document.createElement('wbr'), address.slice(atSign));
@@ -253,14 +231,12 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
     who.append(button, panel);
     who.classList.add('avatar-ready');
 
-    // I show or hide the panel, keep aria-expanded true to what is on screen, and can send the keyboard back to the circle.
     function SetAvatarMenuOpen(open, returnFocus) {
       panel.hidden = !open;
       button.setAttribute('aria-expanded', String(open));
       if (!open && returnFocus) button.focus();
     }
     button.addEventListener('click', () => SetAvatarMenuOpen(panel.hidden, false));
-    // Escape closes the menu and puts the keyboard back on the circle; clicking elsewhere or tabbing out also closes it.
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && !panel.hidden) SetAvatarMenuOpen(false, true);
     });
@@ -273,7 +249,6 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
   }
   SetUpAvatarMenu();
 
-  // A candidate can change their name on the profile page, so I update the top bar without a reload.
   document.addEventListener('surge:name-changed', (event) => {
     const name = event.detail.displayName;
     const shownName = document.getElementById('user-name');
@@ -281,8 +256,6 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
     document.querySelectorAll('.avatar-button, .avatar-circle').forEach((circle) => { circle.textContent = BuildInitials(name); });
   });
 
-  // I put the person's photo over their initials in both circles, or take it away again. If the picture will
-  // not load, the initials underneath stay.
   function ShowAvatarPhoto(hasPhoto, version) {
     document.querySelectorAll('.avatar-button, .avatar-circle').forEach((circle) => {
       const previous = circle.querySelector('.avatar-photo');
@@ -297,10 +270,8 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
     });
   }
   ShowAvatarPhoto(user.hasPhoto, Date.now());
-  // The profile page tells me when the photo changes, so I do not need a page reload.
   document.addEventListener('surge:photo-changed', (event) => ShowAvatarPhoto(event.detail.hasPhoto, event.detail.version));
 
-  // I switch the public careers header to the signed-in account header when the candidate opens a public vacancy.
   const shellUser = document.getElementById('shell-user');
   if (shellUser) {
     shellUser.hidden = false;
@@ -310,7 +281,6 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
     if (productName) productName.textContent = 'Hiring Copilot';
   }
 
-  // I support the pages whose own scripts do not already own the sign-out action.
   const signOut = document.getElementById('shell-signout');
   if (signOut) {
     signOut.addEventListener('click', async () => {
@@ -326,8 +296,6 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
   document.body.classList.add('signed-in-shell');
 })().catch(() => {});
 
-// I give the top bar a soft shadow once the page underneath has scrolled, so it reads as sitting above the content.
-// The workspace is the thing that scrolls on these pages, not the window.
 (function SetUpTopbarShadow() {
   const topbar = document.querySelector('.topbar');
   const workspace = document.querySelector('.workspace');

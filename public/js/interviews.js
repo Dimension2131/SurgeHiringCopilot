@@ -1,7 +1,5 @@
 'use strict';
 
-// I show HR the interviews still to book and the bookings made, and I show an interviewer their own requests
-// to accept or decline. Everything from the server goes onto the page as text.
 (function InitialiseInterviewsPage() {
   const status = document.getElementById('interviews-status');
   const hrPanel = document.getElementById('hr-panel');
@@ -16,12 +14,9 @@
   let interviewFeedbackEnabled = false;
   Surge.SetUpBackButtonProtection({ signedInPage: true });
 
-  // I repeat the panel size limits of src/config/PanelRules.js, because the browser cannot load that file.
   const PanelSizeLimits = Object.freeze({ MINIMUM: 1, MAXIMUM: 4 });
-  // I name the booking statuses the server sends, so the new code below never writes a status as a bare word.
   const BookingStatusNames = Object.freeze({ PENDING: 'PENDING', ACCEPTED: 'ACCEPTED', DECLINED: 'DECLINED' });
 
-  // I add an element with plain text to a parent.
   function AddText(parent, tagName, text, className) {
     const element = document.createElement(tagName);
     element.textContent = text;
@@ -30,8 +25,6 @@
     return element;
   }
 
-  // I add a button that runs a piece of work with the button switched off while it runs. Without a style class it is
-  // a small primary button; the secondary and destructive buttons pass "ghost small" or "ghost small danger".
   function AddButton(parent, label, work, className) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -42,7 +35,6 @@
     return button;
   }
 
-  // I add a labelled input and return it.
   function AddField(parent, labelText, type) {
     const label = document.createElement('label');
     label.className = 'iv-field';
@@ -54,29 +46,24 @@
     return input;
   }
 
-  // I add a small coloured chip that shows a booking's status in lower case words, such as "pending".
   function AddBookingStatusChip(parent, bookingStatus) {
     const statusClass = 'badge badge-booking badge-booking-' + String(bookingStatus).toLowerCase();
     return AddText(parent, 'span', String(bookingStatus).toLowerCase(), statusClass);
   }
 
-  // I describe a booking's date, time and phase in one line.
   function DescribeBooking(booking) {
     return booking.label + ' · ' + booking.jobTitle + ' · ' + (booking.phaseName || 'Phase ' + booking.phasePosition) + ' · ' + booking.interviewDate + ' ' + booking.startTime;
   }
 
-  // I say what went wrong in the server's words.
   function ShowError(result) {
     status.textContent = (result.data && result.data.error) || 'I could not save that. Please try again.';
   }
 
-  // I put "and" before the last name of a list, so three people read "Ann, Bob and Cy".
   function JoinNames(names) {
     if (names.length < 2) return names.join('');
     return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
   }
 
-  // I add a drop-down for the panel size (1 to 4) with the size the Project Lead suggested already chosen, and return it.
   function AddPanelSizePicker(parent, suggestedPanelSize) {
     const label = document.createElement('label');
     label.className = 'iv-field';
@@ -89,12 +76,6 @@
     return select;
   }
 
-  // I draw the list of people HR may pick by hand: a search box and one button per person with their level, load and
-  // next free date. Someone who cannot take the chosen date and time is greyed out with the reason and cannot be
-  // clicked. HR ticks exactly options.maxPick people (one person replaces the earlier choice; for a bigger panel a click
-  // adds or removes a person), then a confirm button appears. The server checks everything again before it books.
-  // options holds: maxPick, describeSlot() (the date and time to show and send), confirmLabel, successNotice,
-  // noOneFreeMessage, submitChosen(interviewerIds, slot) (the call that books) and reloadPicker (draws a fresh list).
   function DrawInterviewerPicker(data, answer, options) {
     const picker = document.createElement('div');
     picker.className = 'iv-picker';
@@ -131,8 +112,6 @@
       return button;
     });
 
-    // I show who is chosen so far, and the confirm button once exactly the wanted number of people are chosen.
-    // I copy the date and time at the moment of choosing, so what the page shows is what is sent.
     function DrawConfirm(isFull) {
       choiceButtons.forEach((button, index) => {
         const isChosen = chosenIds.includes(data.choices[index].interviewerId);
@@ -153,7 +132,6 @@
         const booked = await options.submitChosen(chosenIds.slice(), chosenSlot);
         if (booked.status !== 201) {
           ShowError(booked);
-          // The list was out of date, so I draw a fresh one instead of leaving the old choice on screen.
           return options.reloadPicker();
         }
         Surge.ShowSuccessNotice(options.successNotice);
@@ -161,7 +139,6 @@
       });
     }
 
-    // I add or remove one person from the choice. When one person is wanted, a new click simply replaces the old choice.
     function ToggleChoice(choice) {
       const position = chosenIds.indexOf(choice.interviewerId);
       let isFull = false;
@@ -189,8 +166,6 @@
     answer.appendChild(picker);
   }
 
-  // I draw one phase HR can book as a card: who and what at the top, date, time and panel size side by side, then the
-  // suggested panel and the Book button once HR asks for it.
   function AddBookablePhase(phase) {
     const card = document.createElement('article');
     card.className = 'iv-card';
@@ -201,7 +176,6 @@
     AddText(head, 'span', phase.phaseName, 'badge badge-in-review');
     card.appendChild(head);
     if (phase.declinedCount > 0) AddText(card, 'p', phase.declinedCount + ' interviewer(s) declined this phase already. They are left out.', 'hint');
-    // I do not offer a date for a phase whose earlier phases are not finished, because the server would refuse it.
     if (phase.waitingFor) {
       AddText(card, 'p', 'Waiting for the earlier phases: ' + phase.waitingFor + '.', 'hint');
       bookableList.appendChild(card);
@@ -218,7 +192,6 @@
     answer.className = 'iv-answer';
     answer.setAttribute('aria-live', 'polite');
     const slot = () => ({ applicationId: phase.applicationId, phasePosition: phase.phasePosition, requestedDate: dateBox.value, startTime: timeBox.value });
-    // I read the panel size HR has chosen as a number.
     const ReadPanelSize = () => Number(sizeBox.value);
 
     const actions = document.createElement('div');
@@ -243,7 +216,6 @@
       });
       answer.appendChild(suggestionBox);
     }, 'ghost small');
-    // HR may also pick the people by hand instead of taking the suggestion: as many as the panel size says.
     const LoadPicker = async () => {
       answer.replaceChildren();
       const result = await Surge.PostJson('/api/interviews/choices', slot());
@@ -261,7 +233,6 @@
       });
     };
     const chooseButton = AddButton(actions, 'Choose interviewer', LoadPicker, 'ghost small');
-    // A new size makes an earlier suggestion or list out of date, so I clear it and name the button for the number of people.
     sizeBox.addEventListener('change', () => {
       answer.replaceChildren();
       chooseButton.textContent = ReadPanelSize() > PanelSizeLimits.MINIMUM ? 'Choose interviewers' : 'Choose interviewer';
@@ -271,8 +242,6 @@
     bookableList.appendChild(card);
   }
 
-  // I draw one unscored phase the signed-in person can mark completed, with its button. HR marks the HR chat and the
-  // Project Lead marks their final conversation; the server decides which of them this person may mark.
   function AddPhaseToComplete(phase) {
     const card = document.createElement('article');
     card.className = 'iv-card';
@@ -289,14 +258,12 @@
       if (result.status !== 200) ShowError(result);
       else Surge.ShowSuccessNotice('Phase marked completed.');
       await LoadPhasesToComplete();
-      // A finished phase can unlock the next one for booking, so HR's list is refreshed too.
       if (!hrPanel.hidden) await LoadHrLists();
     }, 'ghost small');
     card.appendChild(actions);
     completeList.appendChild(card);
   }
 
-  // I show the phases this person can mark completed, or one calm sentence when there are none.
   async function LoadPhasesToComplete() {
     const result = await Surge.GetJson('/api/phase-completions');
     completeList.replaceChildren();
@@ -308,12 +275,10 @@
     if (!result.data.phases.length) AddText(completeList, 'p', 'No phases are waiting to be marked completed.', 'hint');
   }
 
-  // I turn a saved time (stored in UTC) into Sri Lanka time, because that is the time everyone on this page works in.
   function FormatSavedTime(savedAt) {
     return new Date(savedAt).toLocaleString('en-GB', { timeZone: 'Asia/Colombo', dateStyle: 'medium', timeStyle: 'short' });
   }
 
-  // I add a button that shows HR the scores saved for one booking. HR can read them but not change them.
   function AddViewScoresButton(actions, extra, bookingId) {
     const answer = document.createElement('div');
     answer.className = 'iv-answer';
@@ -332,8 +297,6 @@
     extra.appendChild(answer);
   }
 
-  // I start one booking row: the description and status on the left, an empty action area on the right and an
-  // empty area underneath for anything that needs the full width. I return the pieces so the caller can fill them.
   function StartBookingRow(booking, parentList) {
     const row = document.createElement('section');
     row.className = 'booking-row is-' + String(booking.status).toLowerCase();
@@ -349,7 +312,6 @@
     return { row, info, actions, extra };
   }
 
-  // I draw one booking in HR's list, with a Cancel button while it is still live.
   function AddHrBooking(booking) {
     const { info, actions, extra } = StartBookingRow(booking, bookingsList);
     const meta = document.createElement('div');
@@ -369,12 +331,10 @@
     }
   }
 
-  // I say whether a booking is still live: waiting for an answer, or accepted.
   function IsLiveBooking(booking) {
     return booking.status === BookingStatusNames.PENDING || booking.status === BookingStatusNames.ACCEPTED;
   }
 
-  // I send one change to a live panel, show the server's refusal if there is one, and redraw HR's lists.
   async function ChangePanel(path, body, successMessage) {
     const result = await Surge.PostJson(path, body);
     if (result.status !== 200) ShowError(result);
@@ -382,7 +342,6 @@
     await LoadHrLists();
   }
 
-  // I draw one live member of a panel: the name, their answer, and the buttons HR may use on that person alone.
   function AddPanelMember(list, member, canRemove) {
     const item = document.createElement('li');
     item.className = 'panel-member';
@@ -391,7 +350,6 @@
     const memberActions = document.createElement('div');
     memberActions.className = 'panel-member-actions';
     item.appendChild(memberActions);
-    // The scores open underneath this member, so the actions are in place before the answer area is added.
     if (interviewFeedbackEnabled && member.status === BookingStatusNames.ACCEPTED) AddViewScoresButton(memberActions, item, member.bookingId);
     if (canRemove) {
       AddButton(memberActions, 'Remove', () => ChangePanel('/api/interviews/shrink',
@@ -400,7 +358,6 @@
     list.appendChild(item);
   }
 
-  // I draw one member who declined, so HR sees who left an empty seat and why. Nothing can be done to a declined member.
   function AddDeclinedMember(list, member) {
     const item = document.createElement('li');
     item.className = 'panel-member is-declined';
@@ -410,9 +367,6 @@
     list.appendChild(item);
   }
 
-  // I draw one live panel as one card: how many seats are filled, each member with their answer, an empty-seat line
-  // for every seat a decline left, and the buttons for the whole panel (Replace and Remove seat when a seat is empty,
-  // and Cancel). Replace opens the same picker as booking, at the panel's own date and time.
   function AddPanelCard(liveRows, declinedRows) {
     const members = liveRows.slice().sort((earlier, later) => earlier.bookingId - later.bookingId);
     const first = members[0];
@@ -426,7 +380,6 @@
 
     const list = document.createElement('ul');
     list.className = 'panel-members';
-    // The server refuses to remove the last member, and to remove anyone from a panel of one, so I do not offer it.
     const canRemoveMember = first.panelSize > PanelSizeLimits.MINIMUM && members.length > PanelSizeLimits.MINIMUM;
     members.forEach((member) => AddPanelMember(list, member, canRemoveMember));
     declinedRows.forEach((member) => AddDeclinedMember(list, member));
@@ -436,7 +389,6 @@
     const pickerArea = document.createElement('div');
     pickerArea.className = 'iv-answer';
     extra.appendChild(pickerArea);
-    // I open the picker for the empty seat. The server answers for the panel's own date and time, so I send no date.
     const LoadReplacementPicker = async () => {
       pickerArea.replaceChildren();
       const panel = { applicationId: first.applicationId, phasePosition: first.phasePosition };
@@ -464,8 +416,6 @@
       () => ChangePanel('/api/interviews/cancel/' + first.bookingId, {}, 'Booking cancelled.'), 'ghost small danger');
   }
 
-  // I draw HR's bookings: one card for each live panel, and the old one-row look for a phase that has no live panel
-  // any more (cancelled or declined bookings). Bookings arrive newest first, and I keep that order.
   function DrawHrBookings(bookings) {
     const groups = new Map();
     bookings.forEach((booking) => {
@@ -491,7 +441,6 @@
   const chosenDays = new Set();
   let bulkRows = [];
 
-  // I fill a dropdown with one option per different value, keeping the old choice when it is still there.
   function FillSelect(select, rows, valueKey, textKey) {
     const previous = select.value;
     const options = new Map(rows.map((row) => [String(row[valueKey]), row[textKey]]));
@@ -499,13 +448,11 @@
     if (options.has(previous)) select.value = previous;
   }
 
-  // I list the candidates of the chosen vacancy and phase. Those waiting for an earlier phase cannot be ticked.
   function DrawBulkCandidates() {
     bulkAnswer.replaceChildren();
     bulkCandidates.replaceChildren();
     AddText(bulkCandidates, 'legend', 'Candidates');
     const rowsOfPhase = bulkRows.filter((row) => String(row.requestId) === bulkVacancy.value && String(row.phasePosition) === bulkPhase.value);
-    // The panel size starts at the one the requisition suggests; HR may change it for the whole run.
     bulkPanelSize.value = String((rowsOfPhase[0] && rowsOfPhase[0].suggestedPanelSize) || PanelSizeLimits.MINIMUM);
     rowsOfPhase.forEach((row) => {
       const label = document.createElement('label');
@@ -519,16 +466,13 @@
     if (!bulkRows.length) AddText(bulkCandidates, 'p', 'Nothing is waiting to be booked.', 'hint');
   }
 
-  // The vacancy and phase chosen in "Plan several at once" live in the address (?vacancy=12&phase=2), so a reload keeps them.
   let addressBulkChoice = Surge.PageState.Read();
   function WriteBulkToAddress() {
     Surge.PageState.Replace({ vacancy: bulkVacancy.value, phase: bulkPhase.value });
   }
 
-  // I refresh the phase list for the chosen vacancy.
   function DrawBulkPhases() {
     FillSelect(bulkPhase, bulkRows.filter((row) => String(row.requestId) === bulkVacancy.value), 'phasePosition', 'phaseName');
-    // On the first fill only, a phase named in the address wins when this vacancy still has it.
     if (addressBulkChoice) {
       const wantedPhase = addressBulkChoice.get('phase');
       if (wantedPhase && Array.from(bulkPhase.options).some((option) => option.value === wantedPhase)) bulkPhase.value = wantedPhase;
@@ -538,7 +482,6 @@
     WriteBulkToAddress();
   }
 
-  // I refresh the whole bulk form from the phases that can be booked. Two vacancies can share a title, so I add the number.
   function LoadBulkForm(phases) {
     bulkRows = phases.map((row) => Object.assign({ vacancyName: row.jobTitle + ' (#' + row.requestId + ')' }, row));
     FillSelect(bulkVacancy, bulkRows, 'requestId', 'vacancyName');
@@ -550,7 +493,6 @@
     DrawBulkPhases();
   }
 
-  // I show the chosen days, each with a button that removes it.
   function DrawBulkDays() {
     bulkAnswer.replaceChildren();
     bulkDays.replaceChildren();
@@ -560,7 +502,6 @@
     });
   }
 
-  // I show the plan and the candidates who could not be placed, with one button to book the plan.
   function DrawBulkPlan(plan, request) {
     bulkAnswer.replaceChildren();
     plan.planned.forEach((item) => AddText(bulkAnswer, 'p', item.label + ': ' + (item.panelSize > PanelSizeLimits.MINIMUM ? 'Panel of ' + item.panelSize + ': ' : '')
@@ -573,7 +514,6 @@
       if (result.status !== 200 || !result.data) return ShowError(result);
       status.textContent = '';
       await LoadHrLists();
-      // The lists were just redrawn, which clears this area, so the results go in afterwards.
       bulkAnswer.replaceChildren();
       result.data.results.forEach((item) => AddText(bulkAnswer, 'p', item.label + (item.isBooked ? ': booked.' : ' not booked: ' + item.error), item.isBooked ? '' : 'hint'));
     });
@@ -597,7 +537,6 @@
     DrawBulkPlan(result.data, request);
   }));
 
-  // I reload both of HR's lists.
   async function LoadHrLists() {
     const [bookable, bookings] = await Promise.all([Surge.GetJson('/api/interviews/bookable'), Surge.GetJson('/api/interviews/bookings')]);
     bookableList.replaceChildren();
@@ -613,7 +552,6 @@
     if (!bookings.data.bookings.length) AddText(bookingsList, 'p', 'No bookings yet.', 'hint');
   }
 
-  // I draw one request for the interviewer, with Accept and Decline and an optional reason.
   function AddMyBooking(booking) {
     const { info, actions, extra } = StartBookingRow(booking, mineList);
     const meta = document.createElement('div');
@@ -638,7 +576,6 @@
     }
   }
 
-  // I reload the interviewer's list.
   async function LoadMine() {
     const result = await Surge.GetJson('/api/interviews/mine');
     mineList.replaceChildren();
@@ -648,11 +585,9 @@
     }
     result.data.bookings.forEach(AddMyBooking);
     if (!result.data.bookings.length) AddText(mineList, 'p', 'Nothing is waiting for you.', 'hint');
-    // An accepted answer can unlock a pack, so I reload the packs after the list.
     await Surge.QuestionPacks.LoadReadablePacks(document.getElementById('packs-list'));
   }
 
-  // I draw one criterion on the scoring sheet: its meaning, a score from 1 to 5, a note and a Save button.
   function AddCriterionEditor(parent, bookingId, criterion, sheet) {
     const section = document.createElement('section');
     section.className = 'iv-card';
@@ -700,7 +635,6 @@
     parent.appendChild(section);
   }
 
-  // I open the scoring sheet for one interview, with a row for each criterion of its phase.
   async function ShowScoringSheet(sheetArea, bookingId) {
     sheetArea.replaceChildren();
     const result = await Surge.GetJson('/api/interview-scores/mine/' + bookingId);
@@ -710,7 +644,6 @@
     result.data.criteria.forEach((criterion) => AddCriterionEditor(sheetArea, bookingId, criterion, result.data));
   }
 
-  // I draw one interview waiting for a score, with a button that opens its sheet.
   function AddInterviewToScore(interview) {
     const row = document.createElement('section');
     row.className = 'iv-card';
@@ -722,7 +655,6 @@
     scoreList.appendChild(row);
   }
 
-  // I reload the interviews that are ready to score.
   async function LoadScoreList() {
     const result = await Surge.GetJson('/api/interview-scores/mine');
     scoreList.replaceChildren();
@@ -734,7 +666,6 @@
     if (!result.data.interviews.length) AddText(scoreList, 'p', 'Nothing is ready to score yet.', 'hint');
   }
 
-  // I show the signed-in person's messages, newest first, as plain text.
   async function LoadMessages() {
     const result = await Surge.GetJson('/api/messages');
     messagesList.replaceChildren();
@@ -749,7 +680,6 @@
     if (!result.data.messages.length) AddText(messagesList, 'p', 'No messages yet.', 'hint');
   }
 
-  // I show the panel that fits the signed-in person, then load it. The server checks the role again on every call.
   async function Start() {
     const result = await Surge.GetCurrentUser();
     if (result.status === 401 || !result.data) return Surge.GoToSignIn();
@@ -774,7 +704,6 @@
     }
   }
 
-  // The skeleton in the page stands in for the lists until the first load has finished, whether it worked or not.
   const loadingSkeleton = document.querySelector('.skeleton-list');
   Start().catch(() => { Surge.ShowRetryableError(status, 'I could not load this page.', Start); })
     .finally(() => { if (loadingSkeleton) loadingSkeleton.hidden = true; });

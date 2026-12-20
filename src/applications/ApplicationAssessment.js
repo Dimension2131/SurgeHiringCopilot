@@ -5,10 +5,6 @@ const { IsCvAssessableCriterion } = require('./ApplicationScoring');
 const NoEvidenceMessage = 'No supporting evidence found in the CV';
 const MaximumProfileItems = 60;
 
-// Returns text reduced to what must agree between a CV and a model quotation: NFKC (ligatures, full-width forms), one
-// quote style, no soft hyphens, zero-width characters or bullet glyphs, lower case, and no hyphens or whitespace.
-// Why: models straighten curly quotes, swap en dashes for hyphens, repair hyphenation across line breaks and re-flow
-// whitespace, none of which changes what the CV says.
 function NormaliseEvidenceText(value) {
   return String(value === undefined || value === null ? '' : value)
     .normalize('NFKC')
@@ -25,13 +21,10 @@ function ContainsEvidence(sourceKey, quote) {
   return Boolean(quoteKey && sourceKey.includes(quoteKey));
 }
 
-// Returns true when the quote appears in the source after normalisation. The original quotation is kept for display.
 function HasExactEvidence(source, quote) {
   return ContainsEvidence(NormaliseEvidenceText(source), quote);
 }
 
-// Returns the cleaned anonymised profile item, or null when its quotation is missing from the CV or a field is not
-// backed by its own quotation.
 function CleanProfileItem(row, type, sourceKey) {
   if (!row || typeof row !== 'object' || typeof row.evidenceQuote !== 'string' || !ContainsEvidence(sourceKey, row.evidenceQuote)) return null;
   const quote = row.evidenceQuote.trim();
@@ -66,17 +59,12 @@ function CleanProfileItem(row, type, sourceKey) {
   return clean.standardName && clean.wording && quoted(clean.wording) && quoted(clean.yearsIfStated) ? clean : null;
 }
 
-// Validates a profile list one item at a time and keeps only items with verifiable CV evidence. Returns the kept
-// items and how many were dropped. Throws when the section is not a list or has more than MaximumProfileItems items.
 function ValidateProfileList(rows, type, sourceKey) {
   if (!Array.isArray(rows) || rows.length > MaximumProfileItems) throw new Error('The AI returned an invalid anonymised profile section.');
   const items = rows.map((row) => CleanProfileItem(row, type, sourceKey)).filter(Boolean);
   return { items, dropped: rows.length - items.length };
 }
 
-// Returns the index of the rubric criterion a judgement belongs to. An item with an integer id is matched by that id
-// (1-based position in the prompt's skill list); an item without one is matched by skillName, which older stored
-// results and test doubles use. Throws for an unknown or repeated skill.
 function FindCriterionIndex(item, criteria, taken) {
   if (Number.isInteger(item.id)) {
     const index = item.id - 1;
@@ -92,9 +80,6 @@ function FindCriterionIndex(item, criteria, taken) {
   return free;
 }
 
-// Accepts one judgement per CV-assessable rubric skill and replaces missing-skill wording with the agreed neutral
-// explanation. Profile items without verifiable evidence are dropped (counted in droppedProfileItems); a judgement
-// that is missing, repeated or lacks verifiable evidence rejects the whole assessment.
 function ValidateApplicationAssessment(value, cvText, rubric) {
   if (!value || typeof value !== 'object' || !value.profile || !Array.isArray(value.judgements)) {
     throw new Error('The AI returned an incomplete application assessment.');

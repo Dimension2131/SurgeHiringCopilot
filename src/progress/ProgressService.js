@@ -1,14 +1,11 @@
 'use strict';
 
-// I am the progress engine. Progress is only a record of the work: a refused or repeated update returns false
-// and never throws into the workflow that reported it.
 const { randomUUID } = require('crypto');
 const { ProgressStatuses: Status, FinishedStatuses, HeartbeatIntervalMs, StaleHeartbeatMs, StagePlans, CanViewOperation, ListViewableTypes } = require('../config/ProgressRules');
 
 const ErrorCodePattern = /^[A-Z0-9_]{1,60}$/;
 const SubjectTypePattern = /^[A-Z_]{1,40}$/;
 
-// What a person is told. Raw error messages are never stored, because they can quote private content.
 function DescribeError(status, errorCode) {
   if (!errorCode) return null;
   if (status === Status.MANUAL_REVIEW) return 'A person needs to complete this.';
@@ -42,7 +39,6 @@ function CreateProgressService({ progressStore, now = Date.now, logger, heartbea
     }
   }
 
-  // I return the unfinished operation for this subject if there is one, so a retry keeps its identity.
   function Create({ operationType, subjectType, subjectId, ownerId = null }) {
     if (!StagePlans[operationType]) throw new Error('Unknown operation type.');
     if (!SubjectTypePattern.test(subjectType) || !Number.isInteger(subjectId)) throw new Error('Invalid operation subject.');
@@ -53,8 +49,6 @@ function CreateProgressService({ progressStore, now = Date.now, logger, heartbea
     return id;
   }
 
-  // A worker starts at the real stage it is about to execute. A hand-off between two queues can continue the
-  // existing attempt; a scheduled retry starts a fresh attempt and keeps the previous event history.
   function Start(id, { stageKey = null, continuesPreviousAttempt = false } = {}) {
     return Apply(id, [Status.QUEUED, Status.WAITING_RETRY], 'STARTED', (operation, nowMs) => {
       const plan = StagePlans[operation.operationType] || [];
@@ -68,15 +62,12 @@ function CreateProgressService({ progressStore, now = Date.now, logger, heartbea
     });
   }
 
-  // One part of an operation can finish in one durable queue and continue in another (CV extraction then assessment).
-  // It is queued, not marked complete, and its identity and stage history remain intact.
   function HandOff(id) {
     return Apply(id, [Status.RUNNING], 'HANDED_OFF', (operation) => ({
       status: Status.QUEUED, nextRetryAtMs: null, completedUnits: null, totalUnits: null,
     }));
   }
 
-  // Stages only move forward.
   function EnterStage(id, stageKey) {
     return Apply(id, [Status.RUNNING], 'STAGE', (operation, nowMs) => {
       const index = StagePlans[operation.operationType].findIndex((stage) => stage.key === stageKey);
@@ -85,7 +76,6 @@ function CreateProgressService({ progressStore, now = Date.now, logger, heartbea
     });
   }
 
-  // Counted work inside the current stage, for example pages read out of pages found.
   function SetUnits(id, completed, total) {
     return Apply(id, [Status.RUNNING], null, (operation, nowMs) => {
       if (!Number.isInteger(completed) || !Number.isInteger(total) || total < 1 || completed < 0 || completed > total) return null;
@@ -106,14 +96,10 @@ function CreateProgressService({ progressStore, now = Date.now, logger, heartbea
     return Apply(id, [Status.RUNNING], 'RETRY_SCHEDULED', () => ({ status: Status.WAITING_RETRY, errorCode: Code(errorCode), nextRetryAtMs: Math.round(nextRetryAtMs) }));
   }
 
-  // The work stopped without finishing (shutdown or restart) and goes back to the queue.
   function Requeue(id) {
-    // Keep the interrupted stage index for the audit event; the next worker sets its actual starting stage.
     return Apply(id, [Status.RUNNING], 'INTERRUPTED', () => ({ status: Status.QUEUED, errorCode: 'INTERRUPTED', completedUnits: null, totalUnits: null }));
   }
 
-  // I run once at start-up, before the worker. Nothing can still be running in a process that has just started.
-  // This assumes one server process, which SQLite on a single Railway volume already requires.
   function RecoverInterrupted() {
     return progressStore.ListRunning().filter((operation) => Requeue(operation.id)).length;
   }
@@ -168,8 +154,6 @@ function CreateProgressService({ progressStore, now = Date.now, logger, heartbea
 
   function Beat() {
     try {
-      // Reconcile persisted display state against the durable workflow rows at the same cadence as the heartbeat.
-      // This repairs a missed terminal write without making the browser or client authoritative.
       if (typeof queueStateResolver === 'function') ReconcileQueueState(queueStateResolver);
       progressStore.Beat([...Active], now());
     } catch (error) {
@@ -191,7 +175,6 @@ function CreateProgressService({ progressStore, now = Date.now, logger, heartbea
     const nowMs = now();
     const isRunning = operation.status === Status.RUNNING;
     const counted = operation.totalUnits ? operation.completedUnits / operation.totalUnits : 0;
-    // The percentage counts finished stages only. It is null when the current step cannot be measured.
     let percent = null;
     if (operation.status === Status.COMPLETED) percent = 100;
     else if (isRunning && plan.length && (!stage.indeterminate || operation.totalUnits)) percent = Math.floor(((operation.stageIndex + counted) / plan.length) * 100);
@@ -220,7 +203,6 @@ function CreateProgressService({ progressStore, now = Date.now, logger, heartbea
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs).slice(0, limit).map(Present);
   }
 
-  // A missing operation and someone else's operation look the same to the caller.
   function GetForUser(user, id) {
     const operation = progressStore.Find(String(id));
     if (!operation || !CanViewOperation(user, operation)) return null;

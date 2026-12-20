@@ -1,8 +1,5 @@
 'use strict';
 
-// I keep the database queries for users in this file (the ones for job roles, interview templates and job
-// requisitions are in their own stores next to it). Every value goes in as a bound parameter (the ?
-// placeholders). User input is never joined into the SQL text, which is what stops SQL injection.
 const fs = require('fs');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
@@ -40,11 +37,6 @@ const { CreateInterviewSummaryStore } = require('./InterviewSummaryStore');
 const { CreateProgressStore } = require('./ProgressStore');
 const { CreateProgressQueueStateReader } = require('../progress/ProgressQueueStateReader');
 
-// I open the SQLite database (creating the file and the tables the first time) and return an object with
-// the few operations the rest of the app is allowed to use. Keeping all the SQL inside the database folder
-// means no other file ever builds a query, so there is one folder to check for safety.
-// SQLite cannot change a CHECK in place, so I copy the users table into a new one with the current role list.
-// Foreign keys are off while I swap them, and I check them before I commit.
 function UpgradeUserRoleRule(db, roleList) {
   const table = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get();
   const rule = /CHECK \(role IN \(([^)]*)\)\)/.exec(table.sql);
@@ -55,7 +47,6 @@ function UpgradeUserRoleRule(db, roleList) {
   try {
     RunInTransaction(db, () => {
       db.exec(createCopy);
-      // The removed roles become EMPLOYEE. I switch old hiring managers off, so they gain no new rights.
       const columns = db.prepare('PRAGMA table_info(users)').all().map((column) => column.name);
       const values = columns.map((name) => {
         if (name === 'role') return "CASE WHEN role IN ('INTERVIEWER', 'HIRING_MANAGER') THEN 'EMPLOYEE' ELSE role END";
@@ -83,7 +74,6 @@ function OpenDatabase(filePath) {
     db.exec('PRAGMA journal_mode = WAL;');
   }
 
-  // The role list comes from my own constants, never from a request, so it is safe to build into the SQL.
   const roleList = Object.values(Roles).map((role) => "'" + role + "'").join(', ');
   db.exec(
     'CREATE TABLE IF NOT EXISTS users (' +
@@ -98,19 +88,13 @@ function OpenDatabase(filePath) {
     ');'
   );
 
-  // An older database has a shorter role list in its CHECK, so I rebuild that rule before anything else.
   UpgradeUserRoleRule(db, roleList);
 
-  // I create job roles first because staff profiles (below) and interview templates point at them.
   const jobRoles = CreateJobRoleStore(db);
 
-  // A staff profile says which job role a person works in and how senior they are. It is what lets the app
-  // find "an interviewer in the same job role, one level above the candidate". I add the two columns to the
-  // existing users table instead of rebuilding it, because it holds everyone's accounts.
   AddColumnIfMissing(db, 'users', 'job_role_id', 'INTEGER REFERENCES job_roles(id)');
   AddColumnIfMissing(db, 'users', 'seniority', 'TEXT CHECK (seniority IN (' + ToSqlList(SeniorityLadder) + '))');
 
-  // I add names and emails for staff, and a flag that forces a password change after a temporary one.
   AddColumnIfMissing(db, 'users', 'first_name', 'TEXT');
   AddColumnIfMissing(db, 'users', 'last_name', 'TEXT');
   AddColumnIfMissing(db, 'users', 'email', 'TEXT');
@@ -124,7 +108,6 @@ function OpenDatabase(filePath) {
 
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users(email COLLATE NOCASE) WHERE email IS NOT NULL AND email <> '';");
 
-  // I prepare the queries once up front. The ? marks are filled in later with bound values.
   const statements = {
     findByUsername: db.prepare(
       'SELECT id, username, display_name AS displayName, password_hash AS passwordHash, role, is_active AS isActive,' +
@@ -161,56 +144,39 @@ function OpenDatabase(filePath) {
     ),
   };
 
-  // SQLite hands back special row objects. I copy each one into an ordinary object so the rest of the
-  // app (and the tests) can work with it like any other value. An empty result stays undefined.
   function ConvertDatabaseRowToObject(row) {
     return row ? Object.assign({}, row) : undefined;
   }
 
-  // I create the templates before the job requisitions, because every requisition points at one.
   const interviewTemplates = CreateInterviewTemplateStore(db);
   const hiringRequests = CreateHiringRequestStore(db);
-  // The shared retry schedule and model-health tables must exist before any queue store prepares its claim query.
   const jobSchedule = CreateJobScheduleStore(db);
   const modelHealth = CreateModelHealthStore(db);
   const ai = CreateAIStore(db);
   const vacancies = CreateVacancyStore(db);
   const applications = CreateApplicationStore(db);
-  // CV extraction state points at applications, so it is created straight after them.
   const cvExtractions = CreateCvExtractionStore(db);
   const manualReviews = CreateManualReviewStore(db);
   const sessions = CreateSessionStorage(db);
   const holidays = CreateHolidayStore(db);
   const leave = CreateLeaveStore(db);
   const busyBlocks = CreateBusyBlockStore(db);
-  // Profiles point at users and are read together with job roles.
   const staffProfiles = CreateStaffProfileStore(db);
-  // Waiting email changes point at users, so the users columns must exist first.
   const emailChanges = CreateEmailChangeStore(db);
-  // Bookings point at applications and users, so I create them after both.
   const interviewBookings = CreateInterviewBookingStore(db);
   const messages = CreateMessageStore(db);
   const calendarInvites = CreateCalendarInviteStore(db);
-  // Scores point at bookings and at rubric rows, so I create them after both.
   const interviewScores = CreateInterviewScoreStore(db);
-  // Decisions point at applications and users, so I create them after both.
   const hiringDecisions = CreateHiringDecisionStore(db);
-  // Completed phases point at applications and users, so I create them after both.
   const phaseCompletions = CreatePhaseCompletionStore(db);
-  // Outcome messages read the decisions table, so I create them straight after it.
   const outcomeMessages = CreateOutcomeMessageStore(db);
-  // Outcome message templates only point at users, so they can be created right after the outcome messages.
   const outcomeTemplates = CreateOutcomeTemplateStore(db);
-  // Question packs read applications, requisitions and bookings, so I create them after all three.
   const questionPacks = CreateQuestionPackStore(db);
-  // Interview summaries read applications, requisitions, bookings and template phases, so I create them after all of those.
   const interviewSummaries = CreateInterviewSummaryStore(db);
   const progress = CreateProgressStore(db);
   const progressQueueStateReader = CreateProgressQueueStateReader({ db, summaryStatusReader: interviewSummaries });
 
   return {
-    // These are the job role, interview template and job requisition operations. I keep them in their own
-    // files, but they share this same database connection.
     jobRoles,
     interviewTemplates,
     hiringRequests,
@@ -240,49 +206,34 @@ function OpenDatabase(filePath) {
     progress,
     GetProgressBackingState: progressQueueStateReader.GetState,
 
-    // These are the operations on the people who interview candidates.
     interviewers: {
-      // I list the active interviewers who work in one job role, with their seniority. The interview rules pick
-      // from this list. Interviewers with no profile yet are left out because they cannot be matched.
       ListByJobRole(jobRoleId) {
         return statements.listInterviewersByJobRole.all(jobRoleId).map(ConvertDatabaseRowToObject);
       },
     },
 
-    // These are the operations on the Project Leaders who can be the hiring manager of a requisition.
     hiringManagers: {
-      // I list the active Project Leaders with their job role, for the dropdown on the job requisition form.
       ListActive() {
         return statements.listProjectLeads.all(Roles.PROJECT_LEADER).map(ConvertDatabaseRowToObject);
       },
 
-      // I find one Project Leader by id, but only if they are active and belong to the requisition's job role.
       FindActiveById(id, jobRoleId) {
         return ConvertDatabaseRowToObject(statements.findProjectLead.get(id, Roles.PROJECT_LEADER, jobRoleId));
       },
     },
 
-    // I set a person's job role and seniority (their staff profile). I return true if the person was found.
     SetStaffProfile(username, jobRoleId, seniority) {
       return Number(statements.setStaffProfile.run(jobRoleId, seniority, username).changes) > 0;
     },
 
-    // I find one person by username, including their password hash, for the sign-in check. I return
-    // undefined when there is no such user.
     FindByUsername(username) {
       return ConvertDatabaseRowToObject(statements.findByUsername.get(username));
     },
 
-    // I find one person by id, but only if their account is still active, and without the password hash. I
-    // use this on every request to get the person's current role, so role changes and deactivated accounts take
-    // effect straight away.
     FindActiveById(id) {
       return ConvertDatabaseRowToObject(statements.findActiveById.get(id));
     },
 
-    // I add a new user. I check the role is a real one first, and I turn "that username already exists" into a
-    // clean { ok: false, reason: 'taken' } answer instead of an error, because a taken username is a normal
-    // situation on the sign-up form, not a crash.
     CreateUser({ username, displayName, passwordHash, role, email = null, emailVerified = false }) {
       if (!IsValidRole(role)) {
         throw new Error('Unknown role: ' + role);
@@ -298,12 +249,10 @@ function OpenDatabase(filePath) {
       }
     },
 
-    // I save the time of a successful sign-in, so an administrator can see when someone last used the app.
     RecordLogin(id) {
       statements.recordLogin.run(id);
     },
 
-    // I save and consume verification and reset tokens only by their hashes, never by the raw links.
     SetVerificationToken(id, tokenHash, expiresAt) { statements.setVerification.run(tokenHash, expiresAt, id); },
     VerifyEmail(tokenHash, now) { return Number(statements.verifyEmail.run(tokenHash, now).changes) > 0; },
     FindVerification(tokenHash, now) { return ConvertDatabaseRowToObject(statements.findVerification.get(tokenHash, now)); },
@@ -312,8 +261,6 @@ function OpenDatabase(filePath) {
     CompletePasswordReset(id, tokenHash, now, passwordHash) { return Number(statements.consumeReset.run(passwordHash, id, tokenHash, now).changes) > 0; },
     FindActiveByEmail(email) { return ConvertDatabaseRowToObject(statements.findByEmail.get(email)); },
 
-    // I change someone's role. I return true if that user was found. The accounts page and the command-line
-    // tool both use this.
     SetRole(username, role) {
       if (!IsValidRole(role)) {
         throw new Error('Unknown role: ' + role);
@@ -321,28 +268,22 @@ function OpenDatabase(filePath) {
       return Number(statements.setRole.run(role, username).changes) > 0;
     },
 
-    // I save a new password hash, and whether the person must change it at their next sign-in.
     SetPassword(username, passwordHash, mustChange) {
       return Number(statements.setPassword.run(passwordHash, mustChange ? 1 : 0, username).changes) > 0;
     },
 
-    // I save a staff member's names and email, and keep the shown name in step with them.
     SetNames(username, firstName, lastName, email) {
       statements.setNames.run(firstName, lastName, firstName + ' ' + lastName, email, username);
     },
 
-    // I switch an account on or off.
     SetActive(username, isActive) {
       statements.setActive.run(isActive ? 1 : 0, username);
     },
 
-    // I list every user (without password hashes), including their job role and seniority, for the accounts
-    // page and the command-line tool.
     ListUsers() {
       return statements.list.all().map(ConvertDatabaseRowToObject);
     },
 
-    // I close the database cleanly when the app shuts down, so nothing is left half-written.
     Close() {
       db.close();
     },

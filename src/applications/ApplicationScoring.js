@@ -3,14 +3,12 @@
 const InterviewOnlyCriteria = new Set(['communication', 'problem solving', 'teamwork', 'professionalism']);
 const JudgementFactors = Object.freeze({ MET: 1, PARTIAL: 0.5, NOT_FOUND: 0 });
 
-// I keep the four fixed interview criteria out of CV scoring, including on older rubric rows without a scope field.
 function IsCvAssessableCriterion(criterion) {
   if (!criterion) return false;
   if (criterion.assessmentScope) return criterion.assessmentScope === 'CV';
   return !InterviewOnlyCriteria.has(String(criterion.name || '').trim().toLowerCase());
 }
 
-// I calculate scores from validated judgements and the vacancy's saved weights, never from an AI-generated number.
 function CalculateApplicationScore(rubric, judgements) {
   const criteria = (Array.isArray(rubric) ? rubric : []).filter(IsCvAssessableCriterion);
   if (!criteria.length) throw new Error('No CV-assessable vacancy skills are configured.');
@@ -83,7 +81,6 @@ function CalculateApplicationScore(rubric, judgements) {
   };
 }
 
-// I assign equal rank numbers to exact ties and never use application dates or IDs to separate them.
 function RankApplications(applications) {
   const sorted = (Array.isArray(applications) ? applications : []).slice().sort((left, right) => {
     if (left.mustHaveCoverage !== right.mustHaveCoverage) return right.mustHaveCoverage - left.mustHaveCoverage;

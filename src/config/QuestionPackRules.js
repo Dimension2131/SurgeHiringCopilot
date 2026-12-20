@@ -3,12 +3,7 @@
 const { CanViewScreening } = require('./ScreeningPermissions');
 const { CanRespondToInterviews } = require('./InterviewPermissions');
 
-// I keep every code, limit and sentence behind the question pack here, so they can change in one place.
-// A question pack is one list of interview questions per shortlisted candidate. It is aimed at the CV skills that were
-// only partly met or not found, so interviewers can check them. It never shows to the candidate.
 
-// QUEUED and RUNNING mean the AI is working. DRAFTED means a list of questions exists (HR may edit and approve it).
-// NO_GAPS means the CV covered every skill, so the AI was skipped. FAILED means the AI could not write the list.
 const QuestionPackStatuses = Object.freeze({
   QUEUED: 'QUEUED',
   RUNNING: 'RUNNING',
@@ -17,7 +12,6 @@ const QuestionPackStatuses = Object.freeze({
   FAILED: 'FAILED',
 });
 
-// These are the CV judgements that count as a gap. A skill that was fully met is never a gap.
 const GapJudgements = Object.freeze(['NOT_FOUND', 'PARTIAL']);
 
 const QuestionPackLimits = Object.freeze({
@@ -52,8 +46,6 @@ const QuestionPackMessages = Object.freeze({
   FAILED_TEXT: 'The AI could not write the questions. You can try again. Booking is not affected.',
 });
 
-// I say which roles manage packs (HR, the same people who screen) and which may read an approved one (the people who
-// can be booked as interviewers). The service also checks that a reader has an accepted booking for the candidate.
 function CanManageQuestionPacks(role) {
   return CanViewScreening(role);
 }

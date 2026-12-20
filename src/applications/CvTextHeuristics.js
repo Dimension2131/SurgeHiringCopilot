@@ -1,17 +1,12 @@
 'use strict';
 
-// Text-level checks on an extracted CV. Findings hold counts and fixed sentences only, never CV text.
-// severity REVIEW sends the CV to a person; INFO is only recorded. Nothing here ever rejects a candidate.
 
-// Cyrillic and Greek letters that look like Latin ones.
 const Homoglyphs = {
   'а': 'a', 'е': 'e', 'о': 'o', 'р': 'p', 'с': 'c', 'х': 'x', 'у': 'y', 'і': 'i', 'ѕ': 's', 'ј': 'j', 'ԁ': 'd',
   'А': 'A', 'В': 'B', 'Е': 'E', 'К': 'K', 'М': 'M', 'Н': 'H', 'О': 'O', 'Р': 'P', 'С': 'C', 'Т': 'T', 'Х': 'X',
   'ο': 'o', 'α': 'a', 'ν': 'v', 'ρ': 'p', 'ι': 'i', 'Α': 'A', 'Β': 'B', 'Ε': 'E', 'Ο': 'O', 'Τ': 'T',
 };
 
-// English only. Each pattern needs a command aimed at the reader, so a CV that merely mentions
-// "prompt engineering" or "system prompts" is not caught.
 const InstructionPatterns = [
   /\b(ignore|disregard|forget|override)\b.{0,30}\b(previous|prior|above|earlier|preceding|your|system)\b.{0,20}\b(instructions?|prompts?|rules|rubric)\b/i,
   /\b(rate|score|rank|judge|mark|grade|evaluate|assess)\b.{0,15}\b(this|the)\s+(candidate|applicant|cv|resume)\b.{0,20}\b(as|with|at)\b.{0,20}\b(met|excellent|highest|top|maximum|100|perfect|best)\b/i,
@@ -24,7 +19,6 @@ const JoinerFriendly = /[\u0600-\u06FF\u0900-\u0DFF\p{Extended_Pictographic}]/u;
 
 function Finding(type, severity, detail, page = null) { return { type, severity, detail, page }; }
 
-// I remove invisible characters and fold look-alikes, so a disguised instruction still matches.
 function NormaliseForScan(text) {
   return String(text || '').normalize('NFKC')
     .replace(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu, '')
@@ -32,7 +26,6 @@ function NormaliseForScan(text) {
     .replace(/\s+/g, ' ');
 }
 
-// Zero-width joiners are normal spelling in Sinhala, Tamil, Arabic and emoji, so only the others count.
 function CountSuspiciousZeroWidth(text) {
   const chars = Array.from(text);
   let count = 0;

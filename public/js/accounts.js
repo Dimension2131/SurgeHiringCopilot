@@ -1,6 +1,5 @@
 'use strict';
 
-// I run the staff accounts page: list, create, edit, reset password and deactivate.
 (function SetUpAccountsPage() {
   const Fields = ['firstName', 'lastName', 'role', 'jobRoleId', 'seniority'];
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -15,13 +14,11 @@
   const statusFilter = document.getElementById('status-filter');
   Surge.SetUpBackButtonProtection({ signedInPage: true });
 
-  // I add options to a drop-down, with an empty first choice where the field is optional.
   function FillSelect(id, pairs, optional) {
     const select = document.getElementById(id);
     select.replaceChildren(...(optional ? [new Option('None', '')] : []), ...pairs.map(([value, label]) => new Option(label, value)));
   }
 
-  // I open the form, either empty or filled with the person being edited.
   function OpenForm(user) {
     editing = user;
     form.reset();
@@ -34,11 +31,8 @@
     document.getElementById('firstName').focus();
   }
 
-  // I show the server's answer, including a temporary password, which is only shown this once.
   async function ShowOutcome(result) {
     const data = result.data || {};
-    // A temporary password is shown only once, so it stays in the message box until it is dismissed instead of
-    // fading after six seconds. A plain "Saved." is a success notification; errors stay in the message box.
     if (data.ok && !data.password) {
       message.hidden = true;
       Surge.ShowSuccessNotice('Saved.');
@@ -50,7 +44,6 @@
     await LoadStaffList();
   }
 
-  // I ask in a pop-up, so the cards never change size while someone is deciding.
   function Confirm(question) {
     const dialog = document.getElementById('confirm');
     document.getElementById('confirm-text').textContent = question;
@@ -59,7 +52,6 @@
     return new Promise((resolve) => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'yes'), { once: true }));
   }
 
-  // I make a card button. Risky actions are confirmed first.
   function CreateButton(label, question, work) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -73,7 +65,6 @@
     return button;
   }
 
-  // I add an element with plain text to a parent.
   function AddText(parent, tagName, text, className) {
     const element = document.createElement(tagName);
     element.textContent = text;
@@ -82,7 +73,6 @@
     return element;
   }
 
-  // I write the last sign-in in the administrator's local time, reading old SQLite timestamps as UTC.
   function FormatLastLogin(lastLoginAt) {
     if (!lastLoginAt) return 'Never';
     const timestamp = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(lastLoginAt) ? lastLoginAt.replace(' ', 'T') + 'Z' : lastLoginAt;
@@ -91,14 +81,12 @@
       : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
   }
 
-  // I turn a name into the one or two letters shown in the card's circle.
   function BuildInitials(name) {
     const words = String(name || '').trim().split(/\s+/).filter(Boolean);
     if (!words.length) return '?';
     return (words[0].charAt(0) + (words.length > 1 ? words[words.length - 1].charAt(0) : '')).toUpperCase();
   }
 
-  // I draw one person as a card with their details and the same three actions as before.
   function BuildCard(user, roleLabels, seniorityLabels) {
     const card = document.createElement('li');
     card.className = user.isActive ? 'account-card' : 'account-card inactive';
@@ -118,7 +106,6 @@
       const pair = AddText(details, 'div', '');
       AddText(pair, 'dt', term);
       const detail = AddText(pair, 'dd', value);
-      // I let a long address wrap before the @ rather than in the middle of a word.
       const atSign = term === 'Email' ? value.indexOf('@') : -1;
       if (atSign > 0) detail.replaceChildren(value.slice(0, atSign), document.createElement('wbr'), value.slice(atSign));
     });
@@ -132,7 +119,6 @@
     return card;
   }
 
-  // I show the cards that match the search box and both filters. Filtering happens here in the browser.
   function RenderCards() {
     const roleLabels = new Map(choices.roles);
     const seniorityLabels = new Map(choices.seniorities);
@@ -145,7 +131,6 @@
     document.getElementById('no-matches').hidden = matching.length > 0;
   }
 
-  // I load the staff list and redraw the cards, keeping whatever is typed or chosen in the filters.
   async function LoadStaffList() {
     const result = await Surge.GetJson('/api/users');
     if (result.status !== 200 || !result.data) {
@@ -157,8 +142,6 @@
     RenderCards();
   }
 
-  // I send the form. A new account is created with POST and an edit uses PATCH. On success I close the form and
-  // show the outcome; otherwise the server's messages appear above the form.
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     Surge.RunWithButtonDisabled(event.submitter, async () => {
@@ -175,7 +158,6 @@
       }
     });
   });
-  // I connect the buttons around the cards: new account, dismiss the message and cancel the form.
   document.getElementById('new-user').addEventListener('click', () => OpenForm(null));
   document.getElementById('dismiss').addEventListener('click', () => { message.hidden = true; });
   document.getElementById('cancel').addEventListener('click', () => { form.hidden = true; });
@@ -184,8 +166,6 @@
   roleFilter.addEventListener('change', RenderCards);
   statusFilter.addEventListener('change', RenderCards);
 
-  // I load the list first, then fill the drop-downs from the choices the server sent. A failed first load gets a
-  // Retry button (unless the server refused, which would answer the same way again); a later success hides the band.
   async function StartAccountsPage() {
     try {
       await LoadStaffList();
@@ -203,7 +183,6 @@
     FillSelect('seniority', choices.seniorities, true);
   }
 
-  // I run the start-up again from the Retry button. A second failure draws its own message, so I never throw.
   async function RetryStartAccountsPage() {
     try {
       await StartAccountsPage();

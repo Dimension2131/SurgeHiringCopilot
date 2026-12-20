@@ -1,7 +1,5 @@
 'use strict';
 
-// I check the panel sizes a Project Lead suggests, one per interviewer-run phase, and turn them into the text I
-// store. Only sizes above the default are kept, so an untouched requisition reads the same as one saved before panels.
 const { PanelSizeLimits } = require('../config/PanelRules');
 const { InterviewerKinds } = require('../config/RequestWorkflow');
 
@@ -18,8 +16,6 @@ function ReadPanelSizes(input, phases) {
   return { ok: true, text: JSON.stringify(Object.fromEntries(kept)) };
 }
 
-// I read the size the Project Lead suggested for one phase from the text I stored. A missing, damaged or out of range
-// value means the default size, so a requisition saved before panels books one interviewer, as it always did.
 function FindSuggestedPanelSize(storedText, phasePosition) {
   let sizes = {};
   try {

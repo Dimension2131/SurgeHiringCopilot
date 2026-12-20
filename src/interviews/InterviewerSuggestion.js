@@ -1,7 +1,5 @@
 'use strict';
 
-// I pick who should interview a candidate and when. Nothing here reads the database: the caller passes in
-// the people, their leave, the booked interviews and the holiday calendar, which keeps the rules testable.
 const { SeniorityLadder } = require('../config/RequestWorkflow');
 const { InterviewRules, SuggestionOutcomes, SuggestionWarnings } = require('../config/InterviewRules');
 const { PanelSizeLimits } = require('../config/PanelRules');
@@ -11,25 +9,21 @@ const { IsCalendarDate } = require('../holidays/HolidayService');
 const StartTimePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 const WeekendDayNumbers = Object.freeze([0, 6]);
 
-// I move a YYYY-MM-DD date forward by a number of days.
 function AddDaysToDate(date, dayCount) {
   const moved = new Date(date + 'T00:00:00Z');
   moved.setUTCDate(moved.getUTCDate() + dayCount);
   return moved.toISOString().slice(0, 10);
 }
 
-// I say whether interviews can happen on a date at all: not at a weekend and not on a blocking holiday.
 function IsWorkingDate(date, holidayCalendar) {
   return !WeekendDayNumbers.includes(new Date(date + 'T00:00:00Z').getUTCDay()) && !holidayCalendar.IsBlockingHoliday(date);
 }
 
-// I turn "14:30" into minutes after midnight.
 function ConvertTimeToMinutes(startTime) {
   const [hours, minutes] = startTime.split(':').map(Number);
   return hours * 60 + minutes;
 }
 
-// I say whether a booking overlaps the wanted slot. One ending exactly when the other starts is fine.
 function IsClashing(booking, date, startTime) {
   if (booking.interviewDate !== date) return false;
   const wantedStart = ConvertTimeToMinutes(startTime);
@@ -38,9 +32,7 @@ function IsClashing(booking, date, startTime) {
   return wantedStart < bookedStart + bookedDuration && bookedStart < wantedStart + InterviewRules.INTERVIEW_DURATION_MINUTES;
 }
 
-// I list who at one level is free on a date, the least loaded first and then the oldest account.
 function ListFreeInterviewers(people, date, request) {
-  // I count only interviews still to come, so long-serving people are not treated as busy for past work.
   const CountUpcomingInterviews = (interviewerId) => request.bookedInterviews
     .filter((booking) => booking.interviewerId === interviewerId && booking.interviewDate >= request.todayDate).length;
   return people
@@ -50,8 +42,6 @@ function ListFreeInterviewers(people, date, request) {
     .sort((first, second) => CountUpcomingInterviews(first.id) - CountUpcomingInterviews(second.id) || first.id - second.id);
 }
 
-// I find the first working date, from the requested one, when enough people at this level are free for the whole
-// panel (one person when no panel size is given). I return the least loaded ones as the members.
 function FindFirstFreeSlot(people, request) {
   const panelSize = request.panelSize || PanelSizeLimits.DEFAULT;
   for (let dayOffset = 0; dayOffset <= InterviewRules.SEARCH_HORIZON_DAYS; dayOffset += 1) {
@@ -63,7 +53,6 @@ function FindFirstFreeSlot(people, request) {
   return null;
 }
 
-// I check the request and return a message per bad field.
 function FindRequestProblems(request) {
   const fields = {};
   if (FindInterviewerLevel(request.candidateSeniority) === null) fields.candidateSeniority = 'Unknown seniority level.';
@@ -79,14 +68,11 @@ function FindRequestProblems(request) {
   return fields;
 }
 
-// I find the last date still worth waiting for: the longest wait, or the target start date if that comes first.
 function FindLastAcceptableDate(requestedDate, targetStartDate) {
   const longestWaitDate = AddDaysToDate(requestedDate, InterviewRules.LONGEST_WAIT_DAYS);
   return targetStartDate && targetStartDate < longestWaitDate ? targetStartDate : longestWaitDate;
 }
 
-// I suggest an interviewer and date. I stay at the level one above the candidate and wait for them, and go
-// higher only when nobody there is free within the longest wait or by the target start date.
 function SuggestInterviewer(input) {
   const request = Object.assign({ bookedInterviews: [], leaveDays: [], targetStartDate: null }, input);
   const fields = FindRequestProblems(request);
@@ -100,7 +86,6 @@ function SuggestInterviewer(input) {
 
   const lastAcceptableDate = FindLastAcceptableDate(request.requestedDate, request.targetStartDate);
   const found = options.filter((option) => option.slot);
-  // If nobody can make it in time, I take the soonest date, preferring the lower level on the same day.
   const chosen = found.find((option) => option.slot.date <= lastAcceptableDate)
     || found.slice().sort((first, second) => first.slot.date.localeCompare(second.slot.date))[0];
   if (!chosen) return { ok: true, outcome: SuggestionOutcomes.NOBODY, warnings: [] };
@@ -117,9 +102,6 @@ function SuggestInterviewer(input) {
   return { ok: true, outcome, interviewerId: chosen.slot.interviewer.id, interviewerIds: chosen.slot.members.map((person) => person.id), level: chosen.level, interviewDate, warnings };
 }
 
-// I suggest a whole panel at one date and time, all at one level. If nobody can make up the full panel, I try one person
-// fewer, and so on down to one, and I add a warning that the panel is smaller than asked. A panel of one is the plain
-// suggestion.
 function SuggestPanel(input) {
   const panelSize = input.panelSize || PanelSizeLimits.DEFAULT;
   for (let size = panelSize; size >= PanelSizeLimits.MINIMUM; size -= 1) {
@@ -132,7 +114,6 @@ function SuggestPanel(input) {
   return { ok: true, outcome: SuggestionOutcomes.NOBODY, warnings: [] };
 }
 
-// I list the next working dates, which I use to give one demo interviewer some leave.
 function ListNextWorkingDates(fromDate, dateCount, holidayCalendar) {
   const dates = [];
   for (let dayOffset = 1; dates.length < dateCount && dayOffset <= InterviewRules.SEARCH_HORIZON_DAYS; dayOffset += 1) {

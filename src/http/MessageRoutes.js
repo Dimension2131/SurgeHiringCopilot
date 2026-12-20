@@ -3,8 +3,6 @@
 const express = require('express');
 const { RequireSignedInApi } = require('./AccessGuards');
 
-// I let any signed-in person read their own messages. Nobody can ask for someone else's, because I only ever
-// pass the signed-in person to the service.
 function CreateMessageRouter({ messageService }) {
   const router = express.Router();
   router.use(RequireSignedInApi);

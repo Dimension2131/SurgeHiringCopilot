@@ -1,15 +1,11 @@
 'use strict';
 
-// I keep the SQL for interview templates and their phases here. Like the other stores, every value goes in
-// through a bound ? parameter, and I create the tables the first time the app runs.
 const { RunInTransaction } = require('./Transactions');
 const { ToSqlList, CheckTableIsCurrent } = require('./SchemaHelpers');
 const { DefaultInterviewTemplates } = require('../config/DefaultInterviewTemplates');
 const { SeniorityLadder, InterviewerKinds } = require('../config/RequestWorkflow');
 const { CriteriaSetCodes } = require('../config/InterviewCriteriaSets');
 
-// Older databases call the last phase's runner HIRING_MANAGER. SQLite cannot change a CHECK in place, so I
-// copy the phases into a new table with the current list and rename that value on the way.
 function UpgradeRunnerKindRule(db) {
   const table = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'interview_template_phases'").get();
   if (!table.sql.includes("'HIRING_MANAGER'")) return;
@@ -26,10 +22,6 @@ function UpgradeRunnerKindRule(db) {
   });
 }
 
-// I create the two tables: one row per template, and one row per phase in a template. A template can be
-// tied to a seniority level and/or a job role (empty means "fits any"), and a phase says who runs it. A
-// phase's position says where it comes in the order (1, 2, 3...), and a template can never have two phases
-// at the same position.
 function CreateInterviewTemplateTables(db) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS interview_templates (' +
@@ -64,14 +56,10 @@ function CreateInterviewTemplateTables(db) {
   UpgradeRunnerKindRule(db);
 }
 
-// I turn a phase's stored criteria sets into plain data, in a fixed order, so a stored template and a default
-// template can be compared with one text check.
 function DescribeSetsForComparison(criteriaSets) {
   return criteriaSets.map((set) => [set.code, set.criterionNames || []]).sort((first, second) => (first[0] < second[0] ? -1 : 1));
 }
 
-// I read one template's phases and their criteria sets back from the database in the same shape as the default
-// templates, which is what the comparison below needs.
 function ReadStoredPhases(db, templateId) {
   const phases = db.prepare('SELECT id, name, description, interviewer_kind AS interviewerKind FROM interview_template_phases WHERE template_id = ? ORDER BY position').all(templateId);
   const findSets = db.prepare('SELECT set_code AS code, criterion_names AS criterionNames FROM interview_template_phase_sets WHERE phase_id = ?');
@@ -83,13 +71,11 @@ function ReadStoredPhases(db, templateId) {
   }));
 }
 
-// I say whether the phases saved in the database are exactly the phases in the default template.
 function StoredPhasesMatchDefault(storedPhases, defaultPhases) {
   const Describe = (phases) => JSON.stringify(phases.map((phase) => [phase.name, phase.description, phase.interviewerKind, DescribeSetsForComparison(phase.criteriaSets || [])]));
   return Describe(storedPhases) === Describe(defaultPhases);
 }
 
-// I write a template's phases and the criteria sets of each phase. I must be called inside a transaction.
 function InsertPhases(db, templateId, phases) {
   const insertPhase = db.prepare('INSERT INTO interview_template_phases (template_id, position, name, description, interviewer_kind) VALUES (?, ?, ?, ?, ?)');
   const insertSet = db.prepare('INSERT INTO interview_template_phase_sets (phase_id, set_code, criterion_names) VALUES (?, ?, ?)');
@@ -99,13 +85,6 @@ function InsertPhases(db, templateId, phases) {
   });
 }
 
-// I keep the default templates in step with DefaultInterviewTemplates.js on every start. A default template that
-// is missing is added. One that exists keeps its id (so requisitions that chose it still point at it) and is
-// updated in place: its description is refreshed and, only when its phases differ from the defaults, the phases
-// and their criteria sets are replaced. A template that already matches is left alone, so restarting never
-// changes anything. Bookings store a phase position, not a phase id, so they survive the replacement; a booking
-// made under an older phase list now shows the phase that sits at its position, and it can be scored only if
-// that phase's criteria are set. Each template is changed in one transaction, so a failure leaves it as it was.
 function SyncDefaultTemplates(db) {
   const findByName = db.prepare('SELECT id FROM interview_templates WHERE name = ?');
   const insertTemplate = db.prepare('INSERT INTO interview_templates (name, description, seniority, job_role_id, sort_order) VALUES (?, ?, ?, ?, ?)');
@@ -134,14 +113,10 @@ function SyncDefaultTemplates(db) {
   });
 }
 
-// SQLite returns special row objects; I copy each into an ordinary object (empty results stay undefined).
 function ConvertRowToObject(row) {
   return row ? Object.assign({}, row) : undefined;
 }
 
-// I create the tables, bring the default templates up to date on every start, and return the read operations the app
-// needs. There is no way to change templates from the website yet, so these only read. The job roles table
-// must already exist, because a template can point at one.
 function CreateInterviewTemplateStore(db) {
   CreateInterviewTemplateTables(db);
   SyncDefaultTemplates(db);
@@ -156,8 +131,6 @@ function CreateInterviewTemplateStore(db) {
     listPhaseSets: db.prepare('SELECT set_code AS code, criterion_names AS criterionNames FROM interview_template_phase_sets WHERE phase_id = ? ORDER BY id'),
   };
 
-  // I give the phases of one template in order, each with who runs it and the criteria sets it scores. A phase
-  // with no sets is not scored. An empty "criterionNames" list means the whole set.
   function ListPhases(templateId) {
     return statements.listPhases.all(templateId).map((phase) => ({
       position: phase.position,
@@ -171,14 +144,10 @@ function CreateInterviewTemplateStore(db) {
   return {
     ListPhases,
 
-    // I list every active template with its phases and its seniority and job role tags, in the order they
-    // should appear in a dropdown. The job requisition form uses the tags to show only templates that fit.
     ListActiveTemplates() {
       return statements.listActive.all().map((template) => Object.assign({}, template, { phases: ListPhases(template.id) }));
     },
 
-    // I find one template, but only if it is still active (undefined otherwise). I use it to make sure a
-    // requisition can only be saved with a template that really exists and is still on offer.
     FindActiveById(id) {
       return ConvertRowToObject(statements.findActiveById.get(id));
     },

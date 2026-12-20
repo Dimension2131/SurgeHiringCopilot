@@ -1,8 +1,5 @@
 'use strict';
 
-// I run interview scoring: the booked interviewer scores each criterion of their phase from 1 to 5 with a note,
-// and HR can read what was saved. I decide who may score and when, which criteria a phase shows, and I refuse
-// any score outside 1 to 5. I keep only the latest value for each criterion.
 const { ScoreLimits, ScoringStates, ScoringStateMessages, ScoringMessages } = require('../config/InterviewScoringRules');
 const { FindCriteriaForPhase } = require('../config/InterviewCriteriaSets');
 const { BookingStatuses } = require('../config/InterviewBookingRules');
@@ -12,32 +9,25 @@ const { RequestStatuses, InterviewerKinds } = require('../config/RequestWorkflow
 const { FormatCompanyDate } = require('../holidays/HolidayService');
 const { AnonymousLabelPrefix } = require('../applications/ScreeningService');
 
-// I say whether a value is a whole number above zero. I use it for every id that arrives from a browser.
 function IsPositiveInteger(value) {
   return Number.isInteger(value) && value > 0;
 }
 
-// I use one response shape for the expected failures.
 function Refuse(status, error, fields) {
   return { ok: false, status, error, fields };
 }
 
 function CreateInterviewScoreService({ scoreStore, vacancyStore, logger, getCurrentTime = () => new Date() }) {
-  // I work out today's date in Sri Lanka.
   function FindTodayDate() {
     return FormatCompanyDate(getCurrentTime());
   }
 
-  // I say whether scoring is open, too early, or closed. A booking must already be accepted before I am asked.
   function FindScoringState(context) {
     if (context.interviewDate > FindTodayDate()) return ScoringStates.NOT_YET;
     const isStillGoing = context.applicationStatus === ApplicationStatuses.SHORTLISTED && context.requestStatus === RequestStatuses.VACANCY_OPEN;
     return isStillGoing ? ScoringStates.OPEN : ScoringStates.CLOSED;
   }
 
-  // I find the criteria this booking's phase scores from the criteria sets stored on the template phase. A phase
-  // that is not run by an interviewer cannot be scored. A phase with no stored set, or whose sets are not in this
-  // vacancy's rubric, is refused with "criteria not set".
   function FindPhaseCriteria(context) {
     if (context.interviewerKind !== InterviewerKinds.SAME_JOB_ROLE_NEXT_LEVEL) return Refuse(409, ScoringMessages.NOT_INTERVIEWER_RUN);
     const found = FindCriteriaForPhase(vacancyStore.ListRubric(context.requestId), scoreStore.ListPhaseSets(context.templateId, context.phasePosition));
@@ -45,7 +35,6 @@ function CreateInterviewScoreService({ scoreStore, vacancyStore, logger, getCurr
     return { ok: true, criteria: found.criteria };
   }
 
-  // I put each saved score next to its criterion, so the page gets one list with the five score descriptions.
   function MergeScores(criteria, savedScores) {
     return criteria.map((criterion) => {
       const saved = savedScores.find((row) => row.criterionId === criterion.id);
@@ -62,7 +51,6 @@ function CreateInterviewScoreService({ scoreStore, vacancyStore, logger, getCurr
     });
   }
 
-  // I describe a booking for the page with the neutral candidate label. Only HR gets the interviewer's name.
   function DescribeBooking(context) {
     return {
       bookingId: context.bookingId,
@@ -74,15 +62,12 @@ function CreateInterviewScoreService({ scoreStore, vacancyStore, logger, getCurr
     };
   }
 
-  // I find a booking that belongs to the signed-in interviewer and was accepted. Anything else looks like it
-  // does not exist, so nobody can learn that another interviewer's booking is there.
   function FindOwnAcceptedBooking(user, bookingId) {
     const context = IsPositiveInteger(bookingId) ? scoreStore.FindScoringContext(bookingId) : null;
     if (!context || context.interviewerId !== user.id || context.bookingStatus !== BookingStatuses.ACCEPTED) return null;
     return context;
   }
 
-  // I list the signed-in interviewer's accepted interviews whose date has arrived, with how many criteria are scored.
   function ListInterviewsToScore(user) {
     if (!CanScoreInterviews(user.role)) return Refuse(403, ScoringMessages.NO_ACCESS);
     const interviews = scoreStore.ListAcceptedBookingsUpTo(user.id, FindTodayDate()).map((context) => {
@@ -92,7 +77,6 @@ function CreateInterviewScoreService({ scoreStore, vacancyStore, logger, getCurr
     return { ok: true, status: 200, interviews };
   }
 
-  // I give the interviewer the scoring sheet for one of their interviews: the phase's criteria and what they saved.
   function GetScoringSheet(user, bookingId) {
     if (!CanScoreInterviews(user.role)) return Refuse(403, ScoringMessages.NO_ACCESS);
     const context = FindOwnAcceptedBooking(user, bookingId);
@@ -107,7 +91,6 @@ function CreateInterviewScoreService({ scoreStore, vacancyStore, logger, getCurr
     };
   }
 
-  // I check the score and the note and say which field is wrong. A score must be a whole number from 1 to 5.
   function FindScoreProblems(body) {
     const fields = {};
     const isWholeNumber = Number.isInteger(body.score);
@@ -122,8 +105,6 @@ function CreateInterviewScoreService({ scoreStore, vacancyStore, logger, getCurr
     return fields;
   }
 
-  // I save one criterion's score and note for the booked interviewer. I check everything and save in one unit,
-  // so a booking cancelled a moment ago can never receive a score.
   function SaveCriterionScore(user, bookingId, criterionId, body) {
     if (!CanScoreInterviews(user.role)) return Refuse(403, ScoringMessages.NO_ACCESS);
     const input = body || {};
@@ -146,8 +127,6 @@ function CreateInterviewScoreService({ scoreStore, vacancyStore, logger, getCurr
     });
   }
 
-  // I let HR read the scores saved for one booking, with the interviewer's name and when each score last changed.
-  // The candidate's name is never included, and nothing here can be changed by HR.
   function GetScoresForHr(user, bookingId) {
     if (!CanViewInterviewScores(user.role)) return Refuse(403, ScoringMessages.NO_ACCESS);
     const context = IsPositiveInteger(bookingId) ? scoreStore.FindScoringContext(bookingId) : null;

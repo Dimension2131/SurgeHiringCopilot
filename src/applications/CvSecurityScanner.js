@@ -4,11 +4,9 @@ const { ScanCvText, Finding } = require('./CvTextHeuristics');
 const { InspectPdf, InspectDocx } = require('./HiddenTextDetector');
 const { CreateMalwareScanner } = require('./MalwareScanner');
 
-// I combine the checks. CheckFile runs BEFORE any parser opens the file; CheckContent runs after extraction.
 function CreateCvSecurityScanner({ ocr = null, malware = CreateMalwareScanner() } = {}) {
   async function CheckFile(filePath) {
     const result = await malware.Scan(filePath);
-    // A scanner that was switched on but cannot run fails closed: a person decides.
     if (result === 'INFECTED') return [Finding('MALWARE', 'REVIEW', 'The virus scanner flagged this file. Do not open it.')];
     if (result === 'UNAVAILABLE') return [Finding('MALWARE_SCAN_FAILED', 'REVIEW', 'The virus scan could not run, so the file was not opened.')];
     return [];

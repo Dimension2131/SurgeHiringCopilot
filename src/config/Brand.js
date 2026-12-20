@@ -1,18 +1,8 @@
 'use strict';
 
-// I hold the product's name in one place, so "Surge" can be swapped for anything from the .env file (restart to apply).
-// Settings, all optional:
-//   BRAND_NAME          the company or product name, e.g. Acme            (default Surge)
-//   BRAND_PRODUCT       what the product is called after the name          (default Hiring Copilot)
-//   BRAND_CAREERS       the careers page label                             (default Careers)
-//   BRAND_EMAIL_DOMAIN  domain for generated staff addresses and invites   (default <name>hiring.example)
-//   BRAND_COLOR         the accent colour used in emails, as #rrggbb       (default #c51f2b)
-// The name drives more than the words on screen: the session cookie and the request-guard header are derived from it,
-// so a renamed deployment shares nothing with the old name. Changing BRAND_NAME signs everyone out once.
 
 const DefaultBrand = Object.freeze({ name: 'Surge', product: 'Hiring Copilot', careers: 'Careers', color: '#c51f2b' });
 
-// A name is 1 to 24 letters, digits, spaces or . & ' - so it is always safe in a page, a header and an email subject.
 function ReadBrandText(value, fallback, name, maxLength) {
   const text = String(value === undefined ? '' : value).trim().replace(/\s+/g, ' ');
   if (text === '') return fallback;
@@ -22,7 +12,6 @@ function ReadBrandText(value, fallback, name, maxLength) {
   return text;
 }
 
-// The name reduced to lower-case letters and digits, for cookie names, headers and domains.
 function Slugify(text) {
   const slug = String(text).normalize('NFKD').replace(/[^\x00-\x7F]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
   return slug || 'app';
@@ -57,7 +46,6 @@ function ReadBrand(env) {
   });
 }
 
-// The brand for this process, read once from the environment (the .env file is already loaded by then).
 const Brand = ReadBrand(process.env);
 
 module.exports = { Brand, ReadBrand, Slugify, DefaultBrand };

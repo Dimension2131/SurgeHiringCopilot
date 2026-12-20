@@ -1,15 +1,12 @@
 'use strict';
 
-// I keep the numbers, the wording and the permission for staff busy time here, so they can be changed in one place.
 const { InterviewRules } = require('./InterviewRules');
 const { InterviewingRoles } = require('./InterviewPermissions');
 const { MinutesInHour, FormatMinutesAsTime } = require('../util/TimeRanges');
 
 const AvailabilityLimits = Object.freeze({
-  // I match the 60 working days that the demo seeding fills.
   MAX_WORKING_DAYS_AHEAD: 60,
   MIN_LENGTH_HOURS: 1,
-  // Busy time starts on the hour and stays inside the same working hours as interviews.
   FIRST_START_HOUR: Number(InterviewRules.DAY_START_TIME.split(':')[0]),
   DAY_END_HOUR: Number(InterviewRules.DAY_END_TIME.split(':')[0]),
 });
@@ -28,7 +25,6 @@ const AvailabilityMessages = Object.freeze({
   NOT_FOUND: "That busy time doesn't exist.",
 });
 
-// I say whether a role may open the availability page. The service also checks that the person has a job role and level.
 function CanManageOwnAvailability(role) {
   return InterviewingRoles.includes(role);
 }

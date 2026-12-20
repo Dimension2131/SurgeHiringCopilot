@@ -1,10 +1,5 @@
 'use strict';
 
-// I draw the 404 page's letters as a cloud of small squares. The page always has a real heading for screen readers, so the
-// cloud is only decoration. Each square is pulled back to its spot in the word by a spring, and the pointer pushes, pulls
-// or swirls the squares nearby. A quick click or tap on the cloud picks a different push (repel, attract or vortex) and a
-// different word at random, and the squares swirl across to it. There are no buttons: the page is a toy, not a control panel.
-// With reduced motion on, I draw the word still and nothing moves; a click still changes the word.
 (() => {
   const canvas = document.getElementById('notfound-canvas');
   if (!canvas) return;
@@ -23,7 +18,6 @@
   const MaximumParticles = 2600;
   const Spring = 0.06;
   const Friction = 0.86;
-  // The last shade is the ink colour, so it is near-black on the light theme and near-white on the dark one.
   const LightPalette = ['#c81f26', '#c81f26', '#b01a21', '#d9444b', '#17191d'];
   const DarkPalette = ['#e0343c', '#e0343c', '#c81f26', '#f0575e', '#e7e9ed'];
   const Palette = () => (window.SurgeTheme && window.SurgeTheme.IsDark() ? DarkPalette : LightPalette);
@@ -38,7 +32,6 @@
   let frameId = 0;
   let pressedAt = 0;
 
-  // I find the spots a word covers, by drawing it in a hidden canvas and reading which pixels are filled.
   function SampleWord(word) {
     mask.width = Math.max(1, Math.floor(width));
     mask.height = Math.max(1, Math.floor(height));
@@ -67,7 +60,6 @@
     return { spots, step };
   }
 
-  // I give every square a new spot in the word, shuffled so the move looks like a swirl and not a slide.
   function AssignTargets(word, immediate) {
     const { spots, step } = SampleWord(word);
     for (let i = spots.length - 1; i > 0; i -= 1) {
@@ -135,14 +127,12 @@
     }
   }
 
-  // When the theme changes the colours change at once, even when the animation is not running (reduced motion).
   if (window.SurgeTheme) window.SurgeTheme.OnChange(() => Draw());
 
   function Loop() { Step(); Draw(); frameId = window.requestAnimationFrame(Loop); }
   function Start() { if (reducedMotion || frameId) return; frameId = window.requestAnimationFrame(Loop); }
   function Stop() { window.cancelAnimationFrame(frameId); frameId = 0; }
 
-  // I choose something other than what is showing now, so a click always visibly changes the page.
   function PickDifferent(options, current) {
     const others = options.filter((option) => option !== current);
     return others[Math.floor(Math.random() * others.length)] || current;
@@ -175,6 +165,5 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) Stop(); else Start(); });
   let resizeTimer = 0;
   window.addEventListener('resize', () => { window.clearTimeout(resizeTimer); resizeTimer = window.setTimeout(Resize, 150); });
-  // I wait for the fonts, so the letters are measured with the real face.
   (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(() => { Resize(); Start(); });
 })();

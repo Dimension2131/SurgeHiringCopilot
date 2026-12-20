@@ -1,12 +1,8 @@
 'use strict';
 
-// I give every drop-down list one shared look on devices with a mouse. The real <select> stays in the page (same id,
-// value and change events, so no page script has to change); I hide it and show a button and a list in its place.
-// Phones and other touch devices keep the native picker, which is better there, so I do nothing on them.
 (function SetUpSelectMenus() {
   if (!window.matchMedia || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
 
-  // These sizes are in pixels (and milliseconds for the typing pause); I keep them here so the list behaves the same everywhere.
   const ListGapPixels = 4;
   const ViewportMarginPixels = 8;
   const ListMinimumHeightPixels = 120;
@@ -21,7 +17,6 @@
   let counter = 0;
   let openMenu = null;
 
-  // I replace one real select with a button and a list, keeping the select itself in the page and in step with them.
   function UpgradeSelect(select) {
     if (menus.has(select) || select.multiple || select.size > 1) return;
     counter += 1;
@@ -41,7 +36,6 @@
     chevron.setAttribute('aria-hidden', 'true');
     trigger.append(label, chevron);
 
-    // I name the button after the same label the real select has, and keep the real select out of the tab order.
     const labels = select.labels ? Array.from(select.labels) : [];
     const onLabelClick = (event) => { event.preventDefault(); trigger.focus(); };
     if (labels.length) {
@@ -64,7 +58,6 @@
     let typed = '';
     let typedTimer = 0;
 
-    // I copy what the real select says (chosen text, disabled, invalid, hidden) onto the button.
     function SyncButtonWithSelect() {
       const option = select.options[select.selectedIndex];
       const text = option ? option.textContent.trim() : '';
@@ -79,7 +72,6 @@
       });
     }
 
-    // Page scripts set select.value and select.selectedIndex directly, so I keep the button in step when they do.
     Object.defineProperty(select, 'value', { configurable: true, get() { return valueDescriptor.get.call(this); }, set(value) { valueDescriptor.set.call(this, value); SyncButtonWithSelect(); } });
     Object.defineProperty(select, 'selectedIndex', { configurable: true, get() { return indexDescriptor.get.call(this); }, set(value) { indexDescriptor.set.call(this, value); SyncButtonWithSelect(); } });
     select.focus = (options) => trigger.focus(options);
@@ -91,7 +83,6 @@
     const onReset = () => setTimeout(SyncButtonWithSelect, 0);
     if (form) form.addEventListener('reset', onReset);
 
-    // I place the list under the button, or above it when there is more room there, and keep it on screen.
     function PositionList() {
       const rect = trigger.getBoundingClientRect();
       const below = window.innerHeight - rect.bottom - ViewportMarginPixels;
@@ -105,7 +96,6 @@
       else { list.style.bottom = (window.innerHeight - rect.top + ListGapPixels) + 'px'; list.style.top = 'auto'; }
     }
 
-    // I highlight one option, tell screen readers which one it is, and scroll it into view when the keyboard moved it.
     function SetActiveOption(index, scroll) {
       if (items[activeIndex]) items[activeIndex].element.classList.remove('is-active');
       activeIndex = index;
@@ -118,7 +108,6 @@
       }
     }
 
-    // I move the highlight up or down, wrapping round and skipping options that are switched off.
     function MoveActiveOption(step) {
       let index = activeIndex;
       for (let tries = 0; tries < items.length; tries += 1) {
@@ -127,7 +116,6 @@
       }
     }
 
-    // I make an option the chosen one on the real select, close the list, and fire input and change as a click on a native list would.
     function ChooseOption(index) {
       const entry = items[index];
       if (!entry || entry.disabled) return;
@@ -140,7 +128,6 @@
       }
     }
 
-    // I build the list from the real select's options and groups and show it; only one list is open at a time.
     function OpenList() {
       if (list || trigger.disabled) return;
       if (openMenu) openMenu.close(false);
@@ -149,7 +136,6 @@
       list.className = 'select-menu-list';
       list.setAttribute('role', 'listbox');
       items = [];
-      // I add one option row to the list, marking it chosen or switched off the way the real option is.
       function AddOptionToList(option, groupDisabled) {
         const element = document.createElement('div');
         element.className = 'select-menu-option';
@@ -177,7 +163,6 @@
           AddOptionToList(child, false);
         }
       });
-      // I keep the keyboard on the button, so clicking in the list must not steal the focus.
       list.addEventListener('mousedown', (event) => event.preventDefault());
       (select.closest('dialog') || document.body).appendChild(list);
       trigger.setAttribute('aria-expanded', 'true');
@@ -190,7 +175,6 @@
       document.addEventListener('pointerdown', CloseListOnOutsidePress, true);
     }
 
-    // I remove the list and its page-level listeners, and can send the keyboard back to the button.
     function CloseList(returnFocus) {
       if (!list) return;
       list.remove();
@@ -206,16 +190,12 @@
       document.removeEventListener('pointerdown', CloseListOnOutsidePress, true);
       if (returnFocus) trigger.focus();
     }
-    // I close the list when the window changes size, because its position would no longer be right.
     function CloseListOnResize() { CloseList(false); }
-    // I close the list when something other than the list scrolls, for the same reason.
     function CloseListOnOutsideScroll(event) { if (list && !list.contains(event.target)) CloseList(false); }
-    // I close the list when the person presses anywhere outside the button and the list.
     function CloseListOnOutsidePress(event) { if (list && !list.contains(event.target) && !trigger.contains(event.target)) CloseList(false); }
 
     trigger.addEventListener('click', () => { if (list) CloseList(false); else OpenList(); });
     trigger.addEventListener('blur', () => { if (list) CloseList(false); });
-    // Space activates a button when the key comes up, so I cancel that too, or the list would open and close at once.
     trigger.addEventListener('keyup', (event) => { if (event.key === ' ') event.preventDefault(); });
     trigger.addEventListener('keydown', (event) => {
       const key = event.key;
@@ -231,7 +211,6 @@
       else if (key === 'Enter' || key === ' ') { event.preventDefault(); ChooseOption(activeIndex); }
       else if (key === 'Tab') { CloseList(false); }
       else if (key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        // Typing letters jumps to the next entry that starts with them.
         typed += key.toLowerCase();
         clearTimeout(typedTimer);
         typedTimer = setTimeout(() => { typed = ''; }, TypeAheadPauseMilliseconds);
@@ -263,14 +242,12 @@
     SyncButtonWithSelect();
   }
 
-  // I upgrade the node itself if it is a select, and every select inside it.
   function UpgradeSelectsWithin(node) {
     if (!node || node.nodeType !== 1) return;
     if (node.matches('select')) UpgradeSelect(node);
     node.querySelectorAll('select').forEach(UpgradeSelect);
   }
 
-  // Pages build and replace their lists while they run, so I watch for lists being added to or removed from the page.
   new MutationObserver((records) => {
     records.forEach((record) => {
       record.removedNodes.forEach((node) => {

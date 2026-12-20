@@ -1,7 +1,5 @@
 'use strict';
 
-// I hold the profile rules in action. Every operation works on the signed-in person only: none of them takes
-// another person's id, so there is no way to ask for someone else's profile or photo.
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -13,12 +11,10 @@ const {
 const { FormatCompanyDate } = require('../holidays/HolidayService');
 const { AddDaysToDate } = require('../interviews/InterviewerSuggestion');
 
-// I build a refusal in the same shape as the other services.
 function Refuse(status, error, fields) {
   return { ok: false, status, error, fields };
 }
 
-// I check the phone number and bio and return either the cleaned values or a message per field. Both are optional.
 function ReadProfileFields(body) {
   const fields = {};
   const phone = typeof body.phone === 'string' ? body.phone.trim() : null;
@@ -32,7 +28,6 @@ function ReadProfileFields(body) {
   return Object.keys(fields).length > 0 ? { fields } : { profile: { phone, bio } };
 }
 
-// I read the first bytes of an uploaded file and say which allowed photo type it is, or null.
 async function IdentifyPhotoType(filePath) {
   const handle = await fs.open(filePath, 'r');
   const header = Buffer.alloc(PhotoHeaderBytes);
@@ -46,14 +41,11 @@ async function IdentifyPhotoType(filePath) {
   )) || null;
 }
 
-// I build the profile service. "getCurrentTime" lets a test fix what today is.
 function CreateProfileService({ profileStore, leaveStore, photoDirectory, logger, getCurrentTime = () => new Date() }) {
-  // I refuse candidates, who have no editable profile.
   function RefuseUnlessStaff(user) {
     return CanEditStaffProfile(user.role) ? null : Refuse(403, 'Only staff accounts can change these details.');
   }
 
-  // I delete a file from the photo folder. A file that is already gone is fine.
   async function DeletePhotoFile(fileName) {
     if (!fileName) return;
     await fs.unlink(path.join(photoDirectory, path.basename(fileName))).catch((error) => {
@@ -61,7 +53,6 @@ function CreateProfileService({ profileStore, leaveStore, photoDirectory, logger
     });
   }
 
-  // I list an interviewer's own leave from today to the end of the window.
   function ListUpcomingLeaveDates(userId) {
     const today = FormatCompanyDate(getCurrentTime());
     const lastDate = AddDaysToDate(today, LeaveWindowDays);
@@ -70,14 +61,12 @@ function CreateProfileService({ profileStore, leaveStore, photoDirectory, logger
       .map((leave) => leave.leaveDate);
   }
 
-  // I say whether this person has a photo to show.
   function HasPhoto(user) {
     if (!CanEditStaffProfile(user.role)) return false;
     const profile = profileStore.FindProfileByUserId(user.id);
     return Boolean(profile && profile.photoPath);
   }
 
-  // I gather everything the profile page shows for the signed-in person.
   function GetProfile(user) {
     const account = profileStore.FindAccountDetails(user.id);
     const profile = {
@@ -104,7 +93,6 @@ function CreateProfileService({ profileStore, leaveStore, photoDirectory, logger
     return { ok: true, profile };
   }
 
-  // I save the phone number and bio.
   function SaveDetails(user, body) {
     const refusal = RefuseUnlessStaff(user);
     if (refusal) return refusal;
@@ -114,8 +102,6 @@ function CreateProfileService({ profileStore, leaveStore, photoDirectory, logger
     return { ok: true, profile: read.profile };
   }
 
-  // I check an uploaded photo by its bytes, give it its final name and remove the one it replaces. The
-  // temporary file is deleted whenever anything goes wrong.
   async function SavePhoto(user, file) {
     const refusal = RefuseUnlessStaff(user);
     let fileName = null;
@@ -139,7 +125,6 @@ function CreateProfileService({ profileStore, leaveStore, photoDirectory, logger
     }
   }
 
-  // I remove the photo. Doing it twice is harmless.
   async function RemovePhoto(user) {
     const refusal = RefuseUnlessStaff(user);
     if (refusal) return refusal;
@@ -147,7 +132,6 @@ function CreateProfileService({ profileStore, leaveStore, photoDirectory, logger
     return { ok: true };
   }
 
-  // I find the signed-in person's own photo file.
   function FindPhoto(user) {
     if (!HasPhoto(user)) return Refuse(404, 'There is no photo.');
     const fileName = path.basename(profileStore.FindProfileByUserId(user.id).photoPath);

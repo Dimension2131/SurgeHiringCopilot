@@ -6,7 +6,6 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { CvFailureCategories, MakeCvExtractionError } = require('./CvExtractionErrors');
 
-// Only one OCR job runs at a time in this process, however many callers there are. OCR is CPU and memory heavy.
 let ExclusiveChain = Promise.resolve();
 function RunExclusive(work) {
   const run = ExclusiveChain.then(work, work);
@@ -14,7 +13,6 @@ function RunExclusive(work) {
   return run;
 }
 
-// I run one external tool with no shell, a time limit and an output limit.
 function RunTool(file, args, { timeoutMs, maxBuffer = 8 * 1024 * 1024 }) {
   return new Promise((resolve, reject) => {
     execFile(file, args, { timeout: Math.max(1000, timeoutMs), maxBuffer, encoding: 'utf8', windowsHide: true }, (error, stdout, stderr) => {
@@ -30,7 +28,6 @@ function ClassifyToolError(error, toolName) {
   return MakeCvExtractionError(CvFailureCategories.OCR_FAILED, toolName + ' failed (exit ' + (error && error.code) + ').', { tool: toolName });
 }
 
-// ---- PGM images: pdftoppm writes a plain grayscale file that I can rotate without any image library. ----
 function ReadPgm(buffer) {
   let position = 0;
   function Token() {
@@ -59,7 +56,6 @@ function WritePgm(image) {
   return Buffer.concat([Buffer.from('P5\n' + image.width + ' ' + image.height + '\n255\n', 'ascii'), Buffer.from(image.pixels)]);
 }
 
-// I turn an image clockwise by 90, 180 or 270 degrees.
 function RotateImageClockwise(image, degrees) {
   const { width, height, pixels } = image;
   if (degrees === 0) return image;
@@ -78,7 +74,6 @@ function RotateImageClockwise(image, degrees) {
   return { width: height, height: width, pixels: out };
 }
 
-// I read Tesseract's orientation answer. It says how many degrees clockwise the image must be turned to read upright.
 function ParseOrientation(output) {
   const rotate = /Rotate:\s*(\d+)/.exec(output || '');
   const confidence = /Orientation confidence:\s*([\d.]+)/.exec(output || '');
@@ -86,8 +81,6 @@ function ParseOrientation(output) {
   return { rotate: Number(rotate[1]), confidence: confidence ? Number(confidence[1]) : 0 };
 }
 
-// I create the OCR runner. Settings: pdftoppmPath, tesseractPath, language (such as eng+sin), commandTimeoutMs,
-// pageLongestSidePixels, orientationMinConfidence. Nothing here ever logs or stores page text.
 function CreateOcrRunner(settings = {}) {
   const pdftoppm = settings.pdftoppmPath || 'pdftoppm';
   const tesseract = settings.tesseractPath || 'tesseract';
@@ -99,7 +92,6 @@ function CreateOcrRunner(settings = {}) {
   let cachedStatus = null;
   let cachedAt = 0;
 
-  // I report whether OCR can run, and say exactly what is missing. The result is cached briefly.
   async function GetStatus({ force = false } = {}) {
     if (!force && cachedStatus && Date.now() - cachedAt < statusCacheMs) return cachedStatus;
     const status = { language, hasPdftoppm: true, hasTesseract: true, installedLanguages: [], missingLanguages: [], hasOrientationData: false, ready: false };
@@ -125,7 +117,6 @@ function CreateOcrRunner(settings = {}) {
     return status;
   }
 
-  // I throw the named failure that explains why OCR cannot run, or return the status when it can.
   async function RequireReady() {
     const status = await GetStatus();
     if (!status.hasPdftoppm || !status.hasTesseract) {
@@ -144,7 +135,6 @@ function CreateOcrRunner(settings = {}) {
     return Math.min(commandTimeoutMs, remaining);
   }
 
-  // I read one page: render it, turn it upright if Tesseract is confident it is rotated, then OCR it.
   async function OcrPage({ filePath, pageNumber, deadlineAtMs }) {
     const status = await RequireReady();
     return RunExclusive(async () => {
@@ -164,7 +154,6 @@ function CreateOcrRunner(settings = {}) {
             const orientation = ParseOrientation(osd.stdout + '\n' + osd.stderr);
             if (orientation && orientation.rotate !== 0 && orientation.confidence >= minimumConfidence) rotation = orientation.rotate;
           } catch (error) {
-            // Too little text for orientation detection is normal and not a failure. Running out of time still is.
             if (error && error.cvCategory === CvFailureCategories.TIME_BUDGET) throw error;
           }
         }

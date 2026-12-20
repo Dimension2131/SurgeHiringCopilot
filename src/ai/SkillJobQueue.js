@@ -7,32 +7,22 @@ const { CvFailureCategories, DescribeCvFailureForHr } = require('../applications
 const { SummaryFailureMessages } = require('../config/SummaryRules');
 const { ClassifyFailure, CalculateRetryDelayMs, ErrorCategories, ScrubSecrets } = require('./GeminiErrorClassifier');
 
-// An answer the AI gave but that failed validation is retried this many times in total before the job fails (or,
-// for a CV, before a person is asked to read it). A single malformed answer should not end a job.
 const MaximumInvalidResponseAttempts = 2;
 const ProgressIntervalMs = 15000;
 const LargestTimerDelayMs = 2147483647;
 
-// Unit tests that build a queue by hand have no schedule store. This stand-in records nothing, so a retry is
-// immediately eligible, which is the old behaviour. The real server always passes the persistent schedule.
 const NullJobSchedule = Object.freeze({
   Defer() {}, RecordFailure() {}, MarkClaimed() {}, GetEarliestDeferralMs() { return null; }, CountDeferred() { return 0; }, ListDeferred() { return []; },
 });
 
-// One worker drains every existing AI queue. A job that must wait for its next attempt is parked in the persistent
-// retry schedule and the worker moves straight on to other jobs, so one provider problem never blocks everyone.
-// Queues are visited in rotation (fair), and inside a queue the oldest eligible job goes first (FIFO).
 function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationStore, outcomeStore, questionPackStore, summaryStore, summaryService, geminiClient, logger, retryDelays, retryPolicy, jobSchedule, cvExtractionStore, cvProcessor, operationProgressService }) {
   const Schedule = jobSchedule || NullJobSchedule;
   const ExplicitDelays = Array.isArray(retryDelays) && retryDelays.length ? retryDelays : null;
   const Policy = retryPolicy || {};
-  // Maximum attempts counts the first try. With injected test delays it is one more than the number of delays.
   const MaximumAttempts = ExplicitDelays ? ExplicitDelays.length + 1 : (Number.isInteger(Policy.maxAttempts) ? Policy.maxAttempts : 6);
   const RetryBaseMs = Number.isFinite(Policy.baseMs) ? Policy.baseMs : 15000;
   const RetryMaxMs = Number.isFinite(Policy.maxMs) ? Policy.maxMs : 900000;
   const WorkerConcurrency = Number.isInteger(Policy.concurrency) ? Math.max(1, Math.min(4, Policy.concurrency)) : 1;
-  // Limit: one worker slot stays free for interactive jobs (skills, advert, outcome, summary) so batch CV work cannot
-  // starve them. With a single worker slot nothing can be reserved, so batch work still runs.
   const ReservedInteractiveSlots = Math.max(0, Math.min(WorkerConcurrency - 1, Number.isInteger(Policy.reservedInteractiveSlots) ? Policy.reservedInteractiveSlots : 1));
   const BatchQueueNames = new Set(['RUBRIC', 'CV_EXTRACTION', 'APPLICATION', 'QUESTION_PACK']);
   const ActiveJobs = new Map();
@@ -56,7 +46,6 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     if (logger && typeof logger.LogError === 'function') logger.LogError(message);
   }
 
-  // Progress is deliberately best-effort: a telemetry write must never prevent an existing hiring job from running.
   function CreateProgress(operationType, subjectType, subjectId, ownerId = null) {
     if (!operationProgressService) return null;
     try { return operationProgressService.Create({ operationType, subjectType, subjectId, ownerId }); }
@@ -129,8 +118,6 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     }
   }
 
-  // Gemini does not stream a meaningful percentage for these calls, so report honest elapsed-time heartbeats.
-  // This makes a slow provider request visible without pretending that a percentage is available.
   async function RunWithProgress(label, operation) {
     const startedAt = Date.now();
     CurrentJobLabels.add(label);
@@ -163,19 +150,14 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     LogAssessmentQueueStats('Queue status — ');
   }
 
-  // Keys and anything key-shaped are removed before a message is logged or stored.
   function ErrorMessage(error, fallback) {
     return error && error.message ? ScrubSecrets(error.message).slice(0, 300) : fallback;
   }
 
-  // This timer is awaited by RunUntilSettled, so it must keep the event loop alive. (An unref()ed timer here is
-  // exactly what made the old retry tests end early with "Promise resolution is still pending".)
   function Sleep(milliseconds) {
     return new Promise((resolve) => setTimeout(resolve, Math.max(0, milliseconds)));
   }
 
-  // Parks a retryable job: its row goes back to QUEUED in its own table, and the shared schedule records when it
-  // may run again. The worker does NOT wait; it carries on with other jobs.
   function ScheduleRetry({ queueName, jobKey, job, error, label, message, errorCode, retry }) {
     const preserveAttempt = Boolean(error && error.noProviderAttempt);
     const effectiveAttempt = preserveAttempt ? Math.max(0, job.attempts - 1) : job.attempts;
@@ -190,9 +172,6 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     return nextAttemptAtMs;
   }
 
-  // One failure policy for every kind of job, so provider outages cannot make one feature behave differently
-  // from another. A temporary provider problem is retried later with backoff; an unusable AI answer is retried
-  // once more; a configuration, key or request problem is not retried at all, because repeating it only wastes quota.
   function HandleFailure({ queueName, jobKey, job, error, label, fallbackMessage, retry, fail, progressId = null }) {
     const message = ErrorMessage(error, fallbackMessage);
     const classification = ClassifyFailure(error);
@@ -216,8 +195,6 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     LogError(label + ' failed (' + classification.errorCode + ') and will not be retried automatically because ' + reason + ': ' + message);
   }
 
-  // Processes a claimed skill job. The request lookup, model result validation and database replacement each
-  // advance only when that existing action has actually happened.
   async function ProcessJob(job) {
     const progressId = CreateProgress('SKILLS', 'HIRING_REQUEST', job.requestId, job.requestedBy || null);
     StartProgress(progressId, 'REQUEST_ANALYSIS');
@@ -242,8 +219,6 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     }
   }
 
-  // Vacancy advert generation keeps its existing streamed advert preview. The progress record itself contains no
-  // advert text and remains indeterminate until the provider response has passed formatting and validation.
   async function ProcessAdvertJob(job) {
     const progressId = CreateProgress('ADVERT', 'HIRING_REQUEST', job.requestId, job.requestedBy || null);
     StartProgress(progressId, 'PREPARING');
@@ -279,8 +254,6 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     }
   }
 
-  // Assesses one application only after local redaction has removed identity and organisation details. The
-  // existing evidence validator and deterministic scorer remain authoritative; progress only marks their real calls.
   async function ProcessApplicationJob(job) {
     const progressId = CreateProgress('CV_ASSESSMENT', 'APPLICATION', job.applicationId);
     StartProgress(progressId, 'ASSESSMENT_PREPARATION', true);
@@ -340,8 +313,6 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     } catch (error) {
       const message = ErrorMessage(error, 'Application assessment failed.');
       if (IsStopped) { applicationStore.RetryAssessment(job, message); HandOffProgress(progressId); return; }
-      // The model answered, but not with verifiable evidence. Nothing incomplete is ever saved as an assessment.
-      // Try once more (models can produce a malformed answer once), then ask a person to read the CV.
       if (error.unusableResponse) {
         if (job.attempts < MaximumInvalidResponseAttempts) {
           const nextAttemptAtMs = ScheduleRetry({ queueName: 'APPLICATION', jobKey: job.id, job, error, label, message, errorCode: ErrorCategories.INVALID_RESPONSE,
@@ -360,9 +331,6 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     }
   }
 
-  // Reads one stored CV (PDF text layer, OCR for scanned pages, or DOCX) away from the upload request. The processor
-  // reports the actual security, extraction and OCR steps. A successful extraction hands the same operation to the
-  // assessment queue; an unreadable or unsafe CV keeps the existing manual-review outcome.
   const MaximumExtractionAttempts = 3;
   const ExtractionRetryBaseMs = Number.isFinite(Policy.extractionRetryBaseMs) ? Policy.extractionRetryBaseMs : 30000;
 
@@ -492,8 +460,6 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     }
   }
 
-  // A rubric job drafts descriptions for all queued rows in one requisition. Initial criteria and weights are built
-  // by VacancyService; this worker continues that operation for provider generation, validation and row persistence.
   async function ProcessRubricJob(job) {
     const progressId = CreateProgress('RUBRIC', 'HIRING_REQUEST', job.requestId);
     StartProgress(progressId, 'AI_DESCRIPTIONS', true);
@@ -527,8 +493,6 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     }
   }
 
-  // Each queue says how to claim its next ELIGIBLE job (the stores skip jobs still waiting for a retry), how to
-  // process it, and how to fail it if processing throws something unexpected.
   const Queues = [
     { name: 'AI_SKILLS', claim: () => aiStore.ClaimNext(), key: (job) => job.id, process: ProcessJob, fail: (job, message) => aiStore.FailJob(job.id, message) },
     { name: 'ADVERT', claim: () => vacancyStore && vacancyStore.ClaimAdvertJob(), key: (job) => job.id, process: ProcessAdvertJob, fail: (job, message) => vacancyStore.FailAdvertJob(job.id, message) },
@@ -542,7 +506,6 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
   ];
   let NextQueueIndex = 0;
 
-  // Never lets one unexpected exception leave a job stuck in RUNNING or stop the worker for everyone else.
   function ProgressForClaimedJob(queueName, job) {
     switch (queueName) {
       case 'AI_SKILLS': return CreateProgress('SKILLS', 'HIRING_REQUEST', job.requestId, job.requestedBy || null);
@@ -575,7 +538,6 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     }
   }
 
-  // After a run, the worker is woken again exactly when the soonest scheduled retry becomes due.
   function ScheduleNextWake() {
     if (WakeTimer) { clearTimeout(WakeTimer); WakeTimer = null; }
     if (IsStopped) return;
@@ -618,8 +580,6 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
         LogInfo('AI worker is active; checking persistent AI queues (concurrency ' + WorkerConcurrency + ').');
         LogAssessmentQueueStats('Current queue status — ');
       }
-      // Dispatch up to the configured limit. Each job runs independently; when one finishes it wakes the
-      // dispatcher to fill that slot without waiting for the slowest job in the current batch.
       while (!IsStopped && ActiveJobs.size < WorkerConcurrency) {
         const claimed = ClaimNextJob();
         if (!claimed) break;
@@ -651,14 +611,10 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     setImmediate(() => RunWorker().catch((error) => LogError('AI worker stopped unexpectedly: ' + ErrorMessage(error, 'Unknown worker error.'))));
   }
 
-  // Keeps running until nothing is eligible AND nothing is scheduled (or the time limit passes). The server never
-  // needs this because the wake timer does the same job; tests and shutdown tooling use it to settle a queue.
   async function RunUntilSettled(maxWaitMs = 10000) {
     const deadline = Date.now() + maxWaitMs;
     while (!IsStopped && Date.now() < deadline) {
       await RunWorker();
-      // A finished job asks the worker to wake itself on the next turn (for example, extraction hands over to
-      // assessment). that turn is allowed to happen before deciding that nothing is left, so the hand-over is not missed.
       await new Promise((resolve) => setImmediate(resolve));
       if (ActiveJobs.size > 0) {
         await Promise.allSettled([...ActiveJobs.values()]);
@@ -689,7 +645,6 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     return { isRunning: IsRunning || IsDispatching || ActiveJobs.size > 0, isStopped: IsStopped, currentJob: currentJobs[0] || null, currentJobs, activeJobs: ActiveJobs.size, workerConcurrency: WorkerConcurrency, waitingForRetry: Schedule.CountDeferred() };
   }
 
-  // Counts, codes and timings only. No CV text, names, prompts or keys ever appear here.
   function GetDiagnostics() {
     return {
       worker: GetStatus(),

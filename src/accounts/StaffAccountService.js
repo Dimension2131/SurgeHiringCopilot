@@ -7,12 +7,9 @@ const { HashPassword } = require('../auth/PasswordHasher');
 const { Roles, RoleLabels, IsValidRole } = require('../config/Roles');
 const { SeniorityLabels } = require('../config/RequestWorkflow');
 
-// A name is up to 30 characters: letters, apostrophes, spaces and dashes.
 const NamePattern = /^[\p{L}\p{M}][\p{L}\p{M}' -]{0,29}$/u;
-// Every staff email is the username at this made-up domain.
 const EmailDomain = Brand.domain;
 
-// I make a random password that always has a letter and a number, so it passes my own password rules.
 function GenerateTemporaryPassword() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
   let password = '';
@@ -22,19 +19,15 @@ function GenerateTemporaryPassword() {
   return password;
 }
 
-// I turn a name into the plain a-z part of a username, dropping accents, spaces and punctuation.
 function ToPlainName(name) {
   return name.normalize('NFD').toLowerCase().replace(/[^a-z]/g, '').slice(0, 14);
 }
 
-// I handle everything the IT administrator can do with staff accounts. Candidates are left out on purpose.
 function CreateStaffAccountService(database) {
-  // I build one shape for every refusal, so the routes can pass it straight on.
   function Refuse(status, error, fields) {
     return { ok: false, status, error, fields };
   }
 
-  // I check the form and return either the cleaned values or a message for each bad field.
   function ReadForm(body) {
     const firstName = String(body.firstName || '').trim();
     const lastName = String(body.lastName || '').trim();
@@ -51,7 +44,6 @@ function CreateStaffAccountService(database) {
     return { ok: true, values: { firstName, lastName, role: body.role, jobRoleId, seniority } };
   }
 
-  // I find firstname.lastname, adding 2, 3 and so on while somebody else already has it.
   function FindFreeUsername(firstName, lastName) {
     const base = ToPlainName(firstName) + '.' + ToPlainName(lastName);
     let username = base;
@@ -59,7 +51,6 @@ function CreateStaffAccountService(database) {
     return username;
   }
 
-  // I return the staff list plus the choices the form needs.
   function List() {
     return {
       ok: true,
@@ -70,13 +61,11 @@ function CreateStaffAccountService(database) {
     };
   }
 
-  // I create the account with a temporary password that has to be changed at first sign-in.
   async function Create(body) {
     const form = ReadForm(body);
     if (!form.ok) return form;
     const password = GenerateTemporaryPassword();
     const passwordHash = await HashPassword(password);
-    // I pick the username after the slow hashing, so two quick requests cannot both take it.
     const { firstName, lastName, role, jobRoleId, seniority } = form.values;
     const username = FindFreeUsername(firstName, lastName);
     database.CreateUser({ username, displayName: firstName + ' ' + lastName, passwordHash, role });
@@ -86,13 +75,11 @@ function CreateStaffAccountService(database) {
     return { ok: true, username, password };
   }
 
-  // I find a staff account, treating candidates as if they did not exist here.
   function FindStaff(username) {
     const user = database.FindByUsername(String(username));
     return user && user.role !== Roles.CANDIDATE ? user : null;
   }
 
-  // I save new details. The username and email stay as they were, so the person can still sign in.
   function Update(actor, username, body) {
     const user = FindStaff(username);
     if (!user) return Refuse(404, 'No staff account with that username.');
@@ -106,7 +93,6 @@ function CreateStaffAccountService(database) {
     return { ok: true };
   }
 
-  // I replace the password with a new temporary one.
   async function ResetPassword(actor, username) {
     const user = FindStaff(username);
     if (!user) return Refuse(404, 'No staff account with that username.');
@@ -116,7 +102,6 @@ function CreateStaffAccountService(database) {
     return { ok: true, username: user.username, password };
   }
 
-  // I switch an account off or back on. Nobody can switch off their own, which avoids a lock-out.
   function SetActive(actor, username, isActive) {
     const user = FindStaff(username);
     if (!user) return Refuse(404, 'No staff account with that username.');

@@ -3,13 +3,10 @@
 const express = require('express');
 const { RequireSignedInApi } = require('./AccessGuards');
 
-// I expose HR's outcome messages: the list of drafts waiting, sending one, and asking again for a failed draft. I only
-// check that someone is signed in and pass them to the service, which checks the role itself.
 function CreateOutcomeMessageRouter({ outcomeService }) {
   const router = express.Router();
   router.use(RequireSignedInApi);
 
-  // I send a service result back as it is.
   function SendResult(res, result) {
     return res.status(result.status).json(result.ok ? result : { error: result.error, fields: result.fields });
   }

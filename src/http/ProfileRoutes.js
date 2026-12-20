@@ -4,7 +4,6 @@ const express = require('express');
 const { RequireSignedInApi } = require('./AccessGuards');
 const { CanEditStaffProfile } = require('../config/ProfileRules');
 
-// I send a service answer back without the internal "ok" and "status" fields.
 function SendServiceResult(res, result) {
   const payload = Object.assign({}, result);
   delete payload.ok;
@@ -12,7 +11,6 @@ function SendServiceResult(res, result) {
   return res.status(result.ok ? 200 : result.status).json(payload);
 }
 
-// I hold the profile routes. They all act on the signed-in person, so no address names anyone else.
 function CreateProfileRouter({ profileService, receivePhoto }) {
   const router = express.Router();
   router.use(RequireSignedInApi);
@@ -20,7 +18,6 @@ function CreateProfileRouter({ profileService, receivePhoto }) {
   router.get('/', (req, res) => SendServiceResult(res, profileService.GetProfile(req.currentUser)));
   router.put('/', (req, res) => SendServiceResult(res, profileService.SaveDetails(req.currentUser, req.body || {})));
 
-  // I serve the signed-in person's own photo from the private folder.
   router.get('/photo', (req, res, next) => {
     const result = profileService.FindPhoto(req.currentUser);
     if (!result.ok) return res.status(result.status).json({ error: result.error });
@@ -32,13 +29,11 @@ function CreateProfileRouter({ profileService, receivePhoto }) {
     });
   });
 
-  // I refuse candidates before anything is written to disk.
   function RequireStaff(req, res, next) {
     if (!CanEditStaffProfile(req.currentUser.role)) return res.status(403).json({ error: 'Only staff accounts can change these details.' });
     return next();
   }
 
-  // I receive the file and turn upload limit errors into messages about photos, not about CVs.
   function ReceivePhotoUpload(req, res, next) {
     receivePhoto(req, res, (error) => {
       if (!error) return next();

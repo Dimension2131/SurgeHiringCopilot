@@ -13,8 +13,6 @@ const { QuestionPackLimits } = require('../config/QuestionPackRules');
 const { SummaryBranches, SummaryBranchMeanings, SummaryLimits, SummaryMockRules } = require('../config/SummaryRules');
 const { ScoreLimits } = require('../config/InterviewScoringRules');
 
-// Why propertyOrdering: the legacy responseSchema may emit properties alphabetically. Evidence-first order makes the model
-// write the quote before the verdict that depends on it. Whether Gemini honours the order is unverified.
 const SkillResponseSchema = {
   type: 'OBJECT',
   properties: { skills: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
@@ -24,10 +22,8 @@ const SkillResponseSchema = {
   required: ['skills'],
 };
 
-// Stored with every assessment. Bump it whenever the assessment prompt or schema changes.
 const AssessmentPromptVersion = 'assessment-v2';
 
-// The prompt numbers the vacancy skills 1..n; the model answers with those ids, never with skill names.
 const ApplicationAssessmentResponseSchema = {
   type: 'OBJECT',
   properties: {
@@ -85,7 +81,6 @@ const RubricResponseSchema = {
   required: ['rows'],
 };
 
-// Removes the contact and identity patterns that must never reach an AI provider.
 function RemoveSensitiveText(value) {
   return String(value || '')
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email removed]')
@@ -94,7 +89,6 @@ function RemoveSensitiveText(value) {
     .replace(/\b(?:\+?\d{1,3}[ .()-]?)?(?:\d[ .()-]?){9,12}\b/g, '[phone removed]');
 }
 
-// Creates one Gemini client for both live calls and predictable mock-mode runs.
 function CreateGeminiClient(config, fetchFunction, options) {
   const clientOptions = options || {};
   const Fetch = fetchFunction || global.fetch;
@@ -110,8 +104,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
     .filter((item) => item && typeof item.apiKey === 'string' && item.apiKey.trim())
     .map((item, index) => ({ id: item.id || (index === 0 ? 'primary' : 'secondary'), apiKey: item.apiKey.trim() }));
   const ModelLastRequestAt = new Map();
-  // Pacing and cooldowns are isolated by configured credential slot and model. This supports a separate
-  // standby project without mixing its health with the primary project's health.
   const ModelSlotQueues = new Map();
   const MaximumModelAttempts = Number.isInteger(config.geminiMaxModelAttempts)
     ? Math.max(1, Math.min(8, config.geminiMaxModelAttempts)) : 2;
@@ -120,8 +112,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
     : Math.min(8, MaximumModelAttempts * Math.max(1, GeminiCredentials.length));
   const DefaultTimeoutMs = Number.isInteger(config.geminiTimeoutMs) && config.geminiTimeoutMs > 0
     ? config.geminiTimeoutMs : 30000;
-  // The whole task (every model tried, every wait) must finish inside this budget. A task that runs out is
-  // scheduled for a later attempt by the queue; it never repeats the whole fallback chain in one go.
   const TaskBudgetMs = Number.isInteger(config.aiTaskTimeoutMs) && config.aiTaskTimeoutMs > 0 ? config.aiTaskTimeoutMs : 180000;
   const TaskContext = new AsyncLocalStorage();
   const Selectors = new Map();
@@ -135,7 +125,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
         const records = store.LoadAll();
         const namespaced = records.filter((record) => typeof record.model === 'string' && record.model.startsWith(prefix))
           .map((record) => Object.assign({}, record, { model: record.model.slice(prefix.length) }));
-        // Existing unprefixed rows belong to the primary credential and remain useful after upgrading.
         if (credentialId === GeminiCredentials[0].id) {
           namespaced.push(...records.filter((record) => typeof record.model === 'string' && !record.model.startsWith('gemini-key:')));
         }
@@ -157,8 +146,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
   }
 
   function GetPacificResetDelayMs(now = new Date()) {
-    // Gemini's daily request quota resets at midnight Pacific Time. Resolve the target using Intl so
-    // daylight-saving changes are handled rather than assuming a fixed UTC offset.
     const zone = 'America/Los_Angeles';
     const dateParts = new Intl.DateTimeFormat('en-US', {
       timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
@@ -229,9 +216,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
     return deferred;
   }
 
-  // Returns the models to try on the primary credential first, then on the optional standby credential. A task with
-  // onlyModel is limited to that one model. Why: a 429 is a quota response and must wait; the standby key covers
-  // provider and network outages only, never quota circumvention.
   function GetModelsToTry() {
     const context = TaskContext.getStore();
     const taskName = context ? context.taskName : undefined;
@@ -272,8 +256,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
     const candidates = [];
     for (let index = 0; index < results.length; index += 1) {
       const result = results[index];
-      // If any primary model is actively quota-limited, stay with the primary project. The standby project must
-      // never be used to route around a 429, even when another primary model is temporarily unavailable.
       if (index > 0 && primaryQuotaBlocked) continue;
       if (!result.models.length) continue;
       for (const model of result.models) {
@@ -311,7 +293,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
     return error;
   }
 
-  // Returns how long one request may take: the task's share of GEMINI_TIMEOUT_MS, never more than the task has left.
   function ResolveRequestTimeoutMs(model, purpose) {
     const taskTimeoutMs = Math.round(DefaultTimeoutMs * GetTaskProfile(purpose).timeoutFactor);
     const context = TaskContext.getStore();
@@ -415,8 +396,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
     return error;
   }
 
-  // Validates every returned skill before it can enter the requisition database. Returns the skills with exact
-  // category/name duplicates merged (the higher weight wins); throws when any skill is malformed.
   function ValidateSkills(value, onStage = null) {
     if (!value || !Array.isArray(value.skills) || value.skills.length < 1 || value.skills.length > 40) throw new Error('Gemini returned an invalid skill list.');
     const normalized = value.skills.map((skill) => {
@@ -437,8 +416,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
 
   function AllApiSecrets() { return GeminiCredentials.map((credential) => credential.apiKey); }
 
-  // Turns a transport failure into a clear, key-free error: a timeout or a network problem. Neither is a document or
-  // assessment fault, and both are worth retrying later.
   function WrapTransportError(error, candidate, purpose) {
     const model = candidate.model;
     if (error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
@@ -456,7 +433,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
     return network;
   }
 
-  // Why: the Gemini key travels in a header, never in the URL.
   async function SendRequest(candidate, action, body, purpose) {
     const model = candidate.model;
     const timeoutMs = ResolveRequestTimeoutMs(model, purpose);
@@ -473,13 +449,8 @@ function CreateGeminiClient(config, fetchFunction, options) {
     }
   }
 
-  // Models that answered 400 to a thinkingConfig. Why: the capability table may lag the API, so a rejected setting is
-  // dropped for that model for the rest of the process instead of failing every later request.
   const ThinkingRejectedModels = new Set();
 
-  // Sends one generateContent-style request with the task's output cap and, where the model accepts it, its thinking
-  // level. Returns { response, thinkingLevel } for an OK response (thinkingLevel is '' when none was sent); throws the
-  // provider error otherwise. A 400 that names thinking is answered once without the setting.
   async function SendGenerateRequest(candidate, action, prompt, purpose, responseFormat) {
     const model = candidate.model;
     const profile = GetTaskProfile(purpose);
@@ -497,7 +468,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
     throw new Error('Gemini ' + purpose + ' could not be sent for model ' + model + '.');
   }
 
-  // Returns the response text. When a meta object is passed, meta.thinkingLevel receives the level actually sent.
   async function RequestStructuredText(candidate, prompt, schema, purpose, meta) {
     const model = candidate.model;
     await WaitForModelSlot(candidate);
@@ -544,15 +514,11 @@ function CreateGeminiClient(config, fetchFunction, options) {
     return text;
   }
 
-  // Returns the configured model the task prefers most, or undefined without credentials.
   function GetPreferredModel(taskName) {
     const selector = GeminiCredentials[0] && Selectors.get(GeminiCredentials[0].id);
     return selector ? selector.GetPreferredModel(taskName) : undefined;
   }
 
-  // Records every failed model attempt (for health and cooldowns) and says whether another model may be tried.
-  // Bad keys, bad requests, an exhausted task budget and unknown errors stop the chain at once, because another
-  // model cannot fix them. Temporary failures cool the model down so the next retry starts elsewhere.
   function CanFallback(error, candidate) {
     const classification = ClassifyFailure(error);
     const context = TaskContext.getStore();
@@ -560,20 +526,13 @@ function CreateGeminiClient(config, fetchFunction, options) {
     if (error && error.stopFallback) return false;
     candidate.selector.RecordFailure(candidate.model, classification, error);
 
-    // A task limited to one model has nothing to fall back to, so an unusable answer goes back to the queue for its
-    // own limited retry.
     if (classification.category === ErrorCategories.INVALID_RESPONSE && context && context.onlyModel) return false;
 
-    // A 429 may apply to the selected model, so another configured model in the SAME project may still be
-    // eligible under its own model quota. Keep trying models for this credential, but block the standby
-    // credential for the remainder of this task: a second account/project must never be used to route around
-    // a published quota restriction.
     if ([ErrorCategories.QUOTA_DAILY, ErrorCategories.QUOTA_RATE].includes(classification.category)) {
       if (context) context.blockSecondaryKey = true;
       return candidate.keyId === GeminiCredentials[0]?.id;
     }
 
-    // If the primary credential is invalid, skip its remaining models and test the explicitly configured standby.
     if (classification.category === ErrorCategories.AUTH) {
       if (GeminiCredentials.length > 1 && candidate.keyId === GeminiCredentials[0].id) {
         if (context) context.forceSecondaryKey = true;
@@ -589,14 +548,9 @@ function CreateGeminiClient(config, fetchFunction, options) {
   }
 
   function ShouldStopFallback(error) {
-    // The configured model-attempt cap already bounds cost and latency. Do not stop after two temporary
-    // provider failures: a third configured model may still be healthy and is often the reason fallback exists.
     return Boolean(error && error.stopFallback);
   }
 
-  // Runs one public task inside its own context: the task name picks the model order, and the task's deadline,
-  // failures and usage counters are tracked without changing any task function's signature. options.onlyModel limits
-  // the task to one model.
   function RunTask(taskName, operation, options) {
     const startedAt = Date.now();
     const context = { taskName, startedAt, deadline: startedAt + TaskBudgetMs, failures: [], promptCharacters: 0, promptTokens: 0, outputTokens: 0, droppedItems: 0, blockSecondaryKey: false,
@@ -614,8 +568,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
     });
   }
 
-  // When every model failed, the thrown error is a summary. It takes the category of the most useful underlying
-  // failure (a retryable one wins), so the queue can tell an outage from a configuration problem.
   function AnnotateAggregateFailure(error, context) {
     if (!error || error.errorCategory || !context.failures.length) return;
     const best = context.failures.find((item) => item.classification.retryable) || context.failures[context.failures.length - 1];
@@ -625,7 +577,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
     if (error.retryAfterMs === undefined && Number.isFinite(best.error.retryAfterMs)) error.retryAfterMs = best.error.retryAfterMs;
   }
 
-  // Logs counts only: never prompts, CV text, names or keys.
   function LogTask(context, outcome) {
     if (config.aiMode === 'mock' || !clientOptions.logger || typeof clientOptions.logger.LogInfo !== 'function') return;
     clientOptions.logger.LogInfo('Gemini task ' + context.taskName + ' ' + outcome + ' in ' + ((Date.now() - context.startedAt) / 1000).toFixed(1) + 's; ' +
@@ -651,7 +602,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
     }
   }
 
-  // Reads named bullet sections so mock mode reflects the supplied job description instead of inventing generic skills.
   function ReadBulletSection(description, headings) {
     const normalize = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     const lines = String(description || '').split(/\r?\n/);
@@ -689,7 +639,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
     return [...new Set(items)];
   }
 
-  // Keeps plain-text section content such as experience requirements without forcing it into a bullet list.
   function ReadTextSection(description, headings) {
     const lines = String(description || '').split(/\r?\n/);
     const wanted = new Set(headings.map((heading) => heading.toLowerCase()));
@@ -705,8 +654,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
     return content.join(' ').trim();
   }
 
-  // Derives mock skills from common job-description headings. Mock mode lets QA exercise workflows without a provider,
-  // so it tolerates normal heading variations and prose layouts.
   function ExtractSkillsFromDescription(description, onStage = null) {
     const essentialHeadings = [
       'essential skills', 'required skills', 'must-have skills', 'must have skills', 'key skills', 'technical skills',
@@ -735,8 +682,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
       });
     }
     if (!skills.length) {
-      // A final deterministic fallback recognises explicit capability phrases in ordinary prose. It does not
-      // manufacture generic skills or return a fabricated success for an empty/irrelevant description.
       const text = String(description || '');
       const patterns = [
         /(?:experience|proficiency|proficient|skilled)\s+(?:in|with)\s+([^.;\n]{2,70})/gi,
@@ -757,7 +702,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
     return ValidateSkills({ skills: skills.slice(0, 40) }, onStage);
   }
 
-  // Mock mode stays deterministic while still deriving role-specific skills from the supplied description.
   async function GenerateSkills(jobDescription, jobTitle, onStage = null) {
     if (onStage) onStage('SKILL_IDENTIFICATION');
     if (config.aiMode === 'mock') return ExtractSkillsFromDescription(jobDescription, onStage);
@@ -785,10 +729,6 @@ function CreateGeminiClient(config, fetchFunction, options) {
     throw failure;
   }
 
-  // Asks Gemini to describe the redacted qualifications, experience and skills and to judge each numbered vacancy
-  // skill, then verifies every quotation locally. Returns the validated assessment plus meta (model, prompt version and
-  // thinking level) so the stored result says how it was produced. Throws an unusableResponse error for an answer that
-  // is unreadable or fails evidence validation.
   async function GenerateApplicationAssessmentWithModel(candidate, prompt, redactedText, rubric) {
     const model = candidate.model;
     const meta = {};
@@ -837,9 +777,6 @@ ${safeText}
 <<<END CV ${boundary}>>>`;
   }
 
-  // Judges each vacancy skill separately, matched by the id numbered in the prompt, and lets application code calculate
-  // every score from its saved weight. Only the task's preferred model answers, so candidates ranked together are scored
-  // by the same model; when it is unavailable the task is deferred instead of falling back to a weaker one.
   async function AssessApplication(redactedCvText, rubric) {
     const cvRubric = (Array.isArray(rubric) ? rubric : []).filter(IsCvAssessableCriterion);
     if (!cvRubric.length) throw new Error('No CV-assessable vacancy skills are configured.');
@@ -855,7 +792,6 @@ ${safeText}
 
     if (!GeminiCredentials.length || !GeminiModels.length) throw new Error('Live AI mode needs GEMINI_API_KEY (optionally GEMINI_API_KEY_2) and GEMINI_MODELS in .env.');
     const safeRubric = cvRubric.map((criterion, index) => ({ id: index + 1, name: RemoveSensitiveText(criterion.name), category: criterion.category, weight: criterion.weight }));
-    // Why: a fresh random marker per request means CV text cannot guess it, so it cannot pretend the CV has ended.
     const boundary = crypto.randomBytes(12).toString('hex');
     const prompt = BuildAssessmentPrompt(safeRubric, safeText, boundary);
     const failures = [];
@@ -885,7 +821,6 @@ ${safeText}
     throw failure;
   }
 
-  // Reads Gemini's server-sent events and passes each complete text update to the durable job queue.
   async function ReadGeminiStream(response, onProgress, candidate) {
     const model = candidate.model;
     if (!response.body || typeof response.body.getReader !== 'function') {
@@ -901,7 +836,6 @@ ${safeText}
     let finishReason = null;
     let blockReason = null;
 
-    // Handles one server-sent event; events without candidate text are ignored.
     function ProcessEvent() {
       if (!eventData.length) return;
       const eventText = eventData.join('\n');
@@ -924,7 +858,6 @@ ${safeText}
       if (onProgress) onProgress(output, 'STREAMING');
     }
 
-    // Collects data lines until the blank line that ends each server-sent event.
     function ProcessLine(line) {
       if (line === '') { ProcessEvent(); return; }
       if (line.startsWith(':')) return;
@@ -967,7 +900,6 @@ ${safeText}
     return output;
   }
 
-  // Validates advert text before it can be saved as a draft.
   function ValidateAdvert(value, onStage = null) {
     if (onStage) onStage('FORMATTING');
     const isText = Boolean(value && typeof value.advert === 'string');
@@ -981,7 +913,6 @@ ${safeText}
     return advert;
   }
 
-  // Builds a structured demo advert from the supplied sections without copying the description wholesale.
   function BuildMockAdvert(details) {
     const description = String(details.jobDescription || '');
     const responsibilities = ReadBulletSection(description, ['responsibilities', 'what you will do', 'what you will be doing']);
@@ -1001,7 +932,6 @@ ${safeText}
     return sections.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   }
 
-  // Drafts a vacancy advert from source-grounded sections, streaming progress and falling back through the ordered models.
   async function GenerateAdvert(details, onProgress, onStage = null) {
     if (config.aiMode === 'mock') {
       const advert = BuildMockAdvert(details);
@@ -1044,7 +974,6 @@ ${safeText}
     throw failure;
   }
 
-  // Mock mode stays predictable: one fixed subject and paragraph per kind of outcome, built only from the job title.
   function BuildMockOutcome(outcome, jobTitle) {
     if (outcome === OutcomeKinds.HIRE) {
       return { subject: 'Your application for ' + jobTitle,
@@ -1062,8 +991,6 @@ ${safeText}
       paragraph: 'Thank you for applying for the ' + jobTitle + ' role and for the time you gave us. After careful consideration, the hiring team has decided not to take your application further on this occasion. We appreciate your interest and wish you every success.' };
   }
 
-  // Checks the AI's outcome text before anyone can send it: a usable subject, a paragraph of sensible length, and
-  // no email address, link or number pattern that the AI should never have been able to produce.
   function ValidateOutcome(value) {
     const isText = value && typeof value.subject === 'string' && typeof value.paragraph === 'string';
     const subject = isText ? value.subject.trim() : '';
@@ -1078,8 +1005,6 @@ ${safeText}
     return { subject, paragraph };
   }
 
-  // Drafts the message HR will review for one outcome. The AI sees only the kind of outcome and the job title: no
-  // name, score, note or interviewer. The greeting (with a name marker) and the sign-off are added by code.
   async function DraftOutcomeMessage({ outcome, jobTitle }, onStage = null) {
     const safeTitle = RemoveSensitiveText(jobTitle);
     if (config.aiMode === 'mock') {
@@ -1116,7 +1041,6 @@ ${safeText}
     throw failure;
   }
 
-  // Checks each drafted row on its own. A row without exactly five usable texts gets null and keeps its old text.
   function ValidateRubricDrafts(value, rows) {
     const drafted = value && Array.isArray(value.rows) ? value.rows : [];
     return rows.map((row) => {
@@ -1128,8 +1052,6 @@ ${safeText}
     });
   }
 
-  // Drafts five score descriptions for each row. The AI sees only criterion names, categories, the level and, for
-  // skills, the job title; no candidate data is involved.
   async function DraftRubricDescriptions({ jobTitle, level, rows }, onStage = null) {
     const safeRows = rows.map((row) => Object.assign({ id: row.id, name: RemoveSensitiveText(row.name), category: row.category },
       row.criteriaSet === 'SKILLS' ? { jobTitle: RemoveSensitiveText(jobTitle) } : {}));
@@ -1171,9 +1093,6 @@ ${safeText}
     throw failure;
   }
 
-  // Checks each drafted question on its own, so one bad question never discards the others. Returns one entry per gap, in
-  // gap order: the usable question, or null when the gap has none. A usable question and its "good answer shows" line
-  // sit within the length limits and hold no email address, link or number pattern.
   function ReadQuestionDrafts(value, gaps) {
     const drafted = value && Array.isArray(value.questions) ? value.questions : [];
     return gaps.map((gap) => {
@@ -1189,7 +1108,6 @@ ${safeText}
     });
   }
 
-  // Returns the question drafts in gap order, with null for a gap that has no usable question. Throws when none is usable.
   function ValidateQuestionPack(value, gaps) {
     const drafts = ReadQuestionDrafts(value, gaps);
     if (!drafts.some(Boolean)) {
@@ -1200,10 +1118,6 @@ ${safeText}
     return drafts;
   }
 
-  // Drafts one question and one "good answer shows" line for each gap. The AI sees only the job title, the level and
-  // each gap's skill name, category, judgement and (for a partly met skill) the redacted CV quote: never a name, a
-  // contact detail or a score. The result follows the order of the gaps. A gap the first answer misses is asked for
-  // once more on its own; a gap still missing after that is left out and counted in the task log.
   async function DraftQuestionPack({ jobTitle, level, gaps }, onStage = null) {
     const safeGaps = gaps.map((gap) => ({ gapId: gap.id, skill: RemoveSensitiveText(gap.skillName), category: gap.category, judgement: gap.judgement,
       cvQuote: RemoveSensitiveText(gap.evidenceQuote) }));
@@ -1256,8 +1170,6 @@ ${safeText}
     throw failure;
   }
 
-  // Checks the AI's interview summary before anyone can see it: a summary and a reason within their limits, one of the
-  // next steps that fit the phases left, and no email address, link or number pattern in either text.
   function ValidateInterviewSummary(value, possibleBranches) {
     const isText = value && typeof value.summary === 'string' && typeof value.reason === 'string' && typeof value.suggestedBranch === 'string';
     const summaryText = isText ? value.summary.trim() : '';
@@ -1273,8 +1185,6 @@ ${safeText}
     return { summaryText, suggestedBranch: value.suggestedBranch, reason };
   }
 
-  // Mock mode stays predictable: the text and the next step come only from the input scores. A low average suggests
-  // stopping; otherwise the first other step that fits the phases left is chosen.
   function BuildMockInterviewSummary(input, possibleBranches) {
     const averages = input.members.length ? input.members[0].criteria.map((criterion, index) => ({
       name: criterion.name,
@@ -1295,9 +1205,6 @@ ${safeText}
     };
   }
 
-  // Drafts one summary of one interview phase and suggests one next step from the steps that fit. The AI sees only the
-  // phase name and numbered members with their scores and notes: never a name or a contact detail. The caller still
-  // checks the step against the phases that are left.
   async function DraftInterviewSummary(input, possibleBranches = Object.values(SummaryBranches), onStage = null) {
     const safeInput = { phaseName: RemoveSensitiveText(input.phaseName), members: input.members.map((member) => ({ label: member.label,
       criteria: member.criteria.map((criterion) => ({ name: RemoveSensitiveText(criterion.name), score: criterion.score, note: RemoveSensitiveText(criterion.note) })) })) };
@@ -1344,7 +1251,6 @@ ${safeText}
     DraftRubricDescriptions: (...args) => RunTask('RUBRIC', () => DraftRubricDescriptions(...args)),
     DraftQuestionPack: (...args) => RunTask('QUESTION_PACK', () => DraftQuestionPack(...args)),
     DraftInterviewSummary: (...args) => RunTask('SUMMARY', () => DraftInterviewSummary(...args)),
-    // Health counters (no prompts, keys or personal data) for the HR diagnostics endpoint.
     GetModelHealth: () => [...Selectors.entries()].flatMap(([keyId, selector]) => selector.GetSnapshot().map((record) => Object.assign({ keyId }, record))),
     GetPreferredModel,
     GetCredentialStatus: () => GeminiCredentials.map((credential) => ({ id: credential.id, configured: true })),

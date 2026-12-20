@@ -1,9 +1,5 @@
 'use strict';
 
-// Every way reading a CV can fail has one named category and one plain sentence for HR. The sentences name the
-// real cause (a password, a missing OCR language, a page limit) so HR is never shown a generic message.
-// retryable = true means "might work if tried again later"; the rest need a person, a different file or a
-// configuration change, so repeating them only wastes time.
 const CvFailureCategories = Object.freeze({
   EMPTY_TEXT: 'EMPTY_TEXT',
   ENCRYPTED: 'ENCRYPTED',
@@ -23,7 +19,6 @@ const CvFailureCategories = Object.freeze({
 
 const RetryableFailureCategories = new Set([CvFailureCategories.OCR_FAILED, CvFailureCategories.OCR_TIMEOUT, CvFailureCategories.TIME_BUDGET]);
 
-// I describe a failure for HR. details can carry pageCount, maxPages, ocrPages, detail and missingLanguages.
 function DescribeCvFailureForHr(category, details = {}) {
   switch (category) {
     case CvFailureCategories.EMPTY_TEXT:
@@ -59,7 +54,6 @@ function DescribeCvFailureForHr(category, details = {}) {
   }
 }
 
-// I build the error every extractor throws. It carries a category and never any CV text.
 function MakeCvExtractionError(category, message, details = {}) {
   const error = new Error(message);
   error.cvCategory = category;

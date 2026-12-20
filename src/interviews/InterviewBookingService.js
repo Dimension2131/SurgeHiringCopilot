@@ -1,12 +1,5 @@
 'use strict';
 
-// I run interview booking: HR asks for a suggestion and books it, and the suggested interviewer accepts or
-// declines. HR either confirms the system's suggestion or picks one qualified person by hand from the list I give
-// (same job role, the level the suggestion starts at, free at the chosen date and time). I work everything out again on
-// the server every time, so what HR confirms is what is saved and a list that has gone stale is refused. HR can also
-// plan one phase for many candidates at once; each of those bookings is re-checked and saved on its own. A phase can be
-// run by a panel: one booking per member, all at one date and time, saved together or not at all; each member answers
-// on their own, and the candidate sees the date only when no seat is empty and every member has accepted. A phase can only be booked once every earlier phase of the template is finished.
 const { BookingStatuses, BookingLimits, BulkStartTimes, BulkMessages, PanelMessages, ChoiceMessages, ChoiceUnavailableReasons, SuggestionOutcomeMessages, SuggestionWarningMessages } = require('../config/InterviewBookingRules');
 const { InterviewRules, SuggestionOutcomes } = require('../config/InterviewRules');
 const { CanBookInterviews, CanRespondToInterviews, CanViewOwnInterviews } = require('../config/InterviewPermissions');
@@ -29,18 +22,14 @@ const { CalendarMessages } = require('../config/CalendarRules');
 const NoAccessMessage = "You don't have access to that.";
 const ChangedMessage = 'The suggestion changed while you were looking, so nothing was booked. Ask for a new suggestion.';
 
-// I say whether a value is a whole number above zero. I use it for every id that arrives from a browser.
 function IsPositiveInteger(value) {
   return Number.isInteger(value) && value > 0;
 }
 
-// I use one response shape for the expected failures.
 function Refuse(status, error, fields) {
   return { ok: false, status, error, fields };
 }
 
-// I read a list of people for a panel. A single id is read as a panel of one, so the old one-person requests still work.
-// I return null unless there are 1 to 4 different whole numbers above zero.
 function ReadMemberIds(list, singleId) {
   const ids = Array.isArray(list) ? list : [singleId];
   const isValid = ids.length >= PanelSizeLimits.MINIMUM && ids.length <= PanelSizeLimits.MAXIMUM
@@ -48,12 +37,10 @@ function ReadMemberIds(list, singleId) {
   return isValid ? ids : null;
 }
 
-// I say whether a value is a panel size HR may ask for.
 function IsPanelSize(value) {
   return Number.isInteger(value) && value >= PanelSizeLimits.MINIMUM && value <= PanelSizeLimits.MAXIMUM;
 }
 
-// I say whether a panel is ready: it has members, no seat is empty, and every member has accepted.
 function IsPanelReady(liveBookings) {
   return liveBookings.length > 0 && liveBookings.length >= liveBookings[0].panelSize
     && liveBookings.every((booking) => booking.status === BookingStatuses.ACCEPTED);
@@ -61,23 +48,19 @@ function IsPanelReady(liveBookings) {
 
 function CreateInterviewBookingService({ bookingStore, progressService, interviewerStore, leaveStore, busyStore = { ListBusyBlocksFrom: () => [] }, holidayService, logger, messageService = { SendMessage() {} }, findHeldApplicationIds = () => [], getCurrentTime = () => new Date(),
   calendarService = CreateCalendarInviteService({ bookingStore, messageService, getCurrentTime }) }) {
-  // I work out today's date in Sri Lanka.
   function FindTodayDate() {
     return FormatCompanyDate(getCurrentTime());
   }
 
-  // I confirm the date to the candidate and the panel as soon as the whole panel has accepted, and not before.
   function ConfirmIfPanelReady(applicationId, phasePosition) {
     const liveBookings = bookingStore.ListLiveBookingsForPhase(applicationId, phasePosition);
     if (IsPanelReady(liveBookings)) calendarService.ConfirmPanel(liveBookings, phasePosition);
   }
 
-  // I put the neutral label in place of a candidate name, because interviewers never see names here.
   function AddAnonymousLabel(row) {
     return Object.assign({}, row, { label: AnonymousLabelPrefix + row.applicationId });
   }
 
-  // I check the two ids that say which application phase is being booked.
   function FindIdProblems(body) {
     const fields = {};
     if (!IsPositiveInteger(body.applicationId)) fields.applicationId = 'Choose an application.';
@@ -85,8 +68,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return fields;
   }
 
-  // I check that this application phase can be booked at all, and return what the suggestion needs to know. A panel that
-  // is already live is refused, unless I am asked about a replacement or a removal on that panel (isForExistingPanel).
   function FindBookablePhase(applicationId, phasePosition, isForExistingPanel = false) {
     const context = bookingStore.FindBookingContext(applicationId);
     if (!context) return Refuse(404, 'That application was not found.');
@@ -101,13 +82,11 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     if (!isForExistingPanel && bookingStore.ListActiveBookingsForApplication(applicationId).some((booking) => booking.phasePosition === phasePosition)) {
       return Refuse(409, 'That phase already has a live booking. Cancel it first.');
     }
-    // A later phase cannot be booked before an earlier one is finished, so the interviews happen in template order.
     const earlierUnfinished = progressService.FindUnfinishedPhases(applicationId, phase.position) || [];
     if (earlierUnfinished.length > 0) return Refuse(409, PhaseProgressMessages.EARLIER_PREFIX + DescribeUnfinishedPhases(earlierUnfinished) + '.');
     return { ok: true, context, phase };
   }
 
-  // I ask the suggestion rules for an interviewer, leaving out everyone who already declined this phase.
   function WorkOutSuggestion(applicationId, phasePosition, context, body, panelSize) {
     const declinedIds = bookingStore.ListDeclinedInterviewerIds(applicationId, phasePosition);
     const todayDate = FindTodayDate();
@@ -127,7 +106,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return { suggestion, interviewers };
   }
 
-  // I turn a suggestion into what the page shows: the person's name and plain-English notes.
   function DescribeSuggestion(suggestion, interviewers, startTime, panelSize) {
     const notes = [SuggestionOutcomeMessages[suggestion.outcome]]
       .concat(suggestion.warnings.map((warning) => SuggestionWarningMessages[warning]))
@@ -149,7 +127,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     };
   }
 
-  // I give HR the suggestion for one application phase. Nothing is saved.
   function SuggestBooking(user, body) {
     if (!CanBookInterviews(user.role)) return Refuse(403, NoAccessMessage);
     const input = body || {};
@@ -165,8 +142,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return { ok: true, status: 200, suggestedPanelSize, suggestion: DescribeSuggestion(suggestion, interviewers, input.startTime, panelSize) };
   }
 
-  // I save the booking HR confirmed, but only if the suggestion is still exactly what HR saw. I check and save
-  // in one unit, so two HR users can never book the same person for the same hour.
   function BookInterview(user, body) {
     if (!CanBookInterviews(user.role)) return Refuse(403, NoAccessMessage);
     const input = body || {};
@@ -182,18 +157,13 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
       const { suggestion } = WorkOutSuggestion(input.applicationId, input.phasePosition, found.context, input, expectedIds.length);
       if (!suggestion.ok) return Refuse(suggestion.status, suggestion.error, suggestion.fields);
       if (suggestion.outcome === SuggestionOutcomes.NOBODY) return Refuse(409, SuggestionOutcomeMessages.NOBODY);
-      // The panel HR saw must still be exactly the panel I would suggest now: the same people, on the same date.
       const isSamePanel = suggestion.interviewerIds.length === expectedIds.length && expectedIds.every((id) => suggestion.interviewerIds.includes(id));
       if (!isSamePanel || suggestion.interviewDate !== input.expectedDate) return Refuse(409, ChangedMessage);
       return SavePanel(user, input, suggestion.interviewerIds, suggestion.interviewDate);
     });
   }
 
-  // I save one booking after the checks both ways of booking share: the candidate cannot be in two interviews at
-  // once, even for different phases, and the database refuses a second booking for the same interviewer and hour.
-  // I must be called inside RunAsOneUnit, after the phase and the interviewer have been checked.
   function SaveBooking(user, input, interviewerId, interviewDate, panelSize = PanelSizeLimits.DEFAULT) {
-    // The other members of this same panel share the slot on purpose, so only interviews of other phases can clash.
     const clashesWithCandidate = bookingStore.ListActiveBookingsForApplication(input.applicationId)
       .filter((booking) => booking.phasePosition !== input.phasePosition)
       .some((booking) => IsClashing(booking, interviewDate, input.startTime));
@@ -213,8 +183,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return { ok: true, status: 201, bookingId: saved.bookingId };
   }
 
-  // I save every member of a panel, one booking each, all at the same date and time. I must be called inside RunAsOneUnit,
-  // so a refusal for any one member undoes the others and nobody is left half booked.
   function SavePanel(user, input, interviewerIds, interviewDate) {
     const bookingIds = [];
     for (const interviewerId of interviewerIds) {
@@ -225,7 +193,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return { ok: true, status: 201, bookingId: bookingIds[0], bookingIds };
   }
 
-  // I work out the people HR may pick for one application phase on the chosen date and time.
   function WorkOutChoices(applicationId, phasePosition, context, body) {
     const todayDate = FindTodayDate();
     return ListInterviewerChoices({
@@ -241,8 +208,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     });
   }
 
-  // I find the live panel that has an empty seat and say which date and time a replacement must take. I refuse when
-  // the phase has no live panel or every seat is filled, so the page never offers a replacement the booking would refuse.
   function FindPanelWithOpenSeat(user, input) {
     const panel = FindLivePanel(user, input);
     if (!panel.ok) return panel;
@@ -251,9 +216,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return { ok: true, context: panel.context, requestedDate: slot.interviewDate, startTime: slot.startTime };
   }
 
-  // I give HR the list of people they may pick by hand, each with load, next free date and, when they cannot take
-  // the chosen date and time, the reason. Nothing is saved. With isForReplacement I answer for the empty seat of a live
-  // panel instead, always at that panel's own date and time, because a replacement joins the panel where it already is.
   function ListChoices(user, body) {
     if (!CanBookInterviews(user.role)) return Refuse(403, NoAccessMessage);
     const input = body || {};
@@ -268,9 +230,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return { ok: true, status: 200, suggestedPanelSize: FindSuggestedPanelSize(found.context.panelSizes, input.phasePosition), targetLevel: result.targetLevel, durationMinutes: InterviewRules.INTERVIEW_DURATION_MINUTES, choices: result.choices };
   }
 
-  // I book the person HR picked, on exactly the date and time HR chose. I run every check again inside one unit
-  // (the phase, the level, leave, holidays, clashes, declines), so a list that went stale a moment ago is refused
-  // and nothing is saved. A person who is not in the list is refused too, so the id cannot be forged.
   function BookChosenInterviewer(user, body) {
     if (!CanBookInterviews(user.role)) return Refuse(403, NoAccessMessage);
     const input = body || {};
@@ -293,7 +252,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     });
   }
 
-  // I check the vacancy, phase and days that both bulk steps need.
   function FindBulkProblems(input) {
     const fields = {};
     if (!IsPositiveInteger(input.requestId)) fields.requestId = BulkMessages.CHOOSE_VACANCY;
@@ -304,7 +262,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return fields;
   }
 
-  // I check that one candidate belongs to the chosen vacancy and can be booked for the phase.
   function FindBulkPhase(applicationId, input) {
     if (!IsPositiveInteger(applicationId)) return Refuse(400, BulkMessages.CHOOSE_CANDIDATES);
     const found = FindBookablePhase(applicationId, input.phasePosition);
@@ -312,8 +269,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return found;
   }
 
-  // I propose one candidate's slot for a panel of the given size. Interviews planned earlier in the same run count as
-  // booked, one for each member.
   function WorkOutBulkSlot(applicationId, input, context, plannedBookings, panelSize) {
     const todayDate = FindTodayDate();
     const declinedIds = bookingStore.ListDeclinedInterviewerIds(applicationId, input.phasePosition);
@@ -333,9 +288,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return { slot, interviewers };
   }
 
-  // I show HR a slot and a whole panel per chosen candidate, and why any candidate could not be placed. Nothing is
-  // saved. The panel size is the one HR chose for the run, or the one the requisition suggests. A panel is never made
-  // smaller: if the whole panel cannot be free at once, the candidate is listed as not placed.
   function PlanBulkBookings(user, body) {
     if (!CanBookInterviews(user.role)) return Refuse(403, NoAccessMessage);
     const input = body || {};
@@ -343,7 +295,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     const ids = Array.isArray(input.applicationIds) ? Array.from(new Set(input.applicationIds)) : [];
     if (ids.length < 1 || ids.length > BookingLimits.BULK_MAX_CANDIDATES) fields.applicationIds = BulkMessages.CHOOSE_CANDIDATES;
     if (input.panelSize !== undefined && !IsPanelSize(input.panelSize)) fields.panelSize = PanelMessages.CHOOSE_SIZE;
-    // I start from tomorrow, so the plan never proposes an hour that has already passed today.
     if (!fields.workingDates && input.workingDates.some((date) => date <= FindTodayDate() || !IsWorkingDate(date, holidayService))) {
       fields.workingDates = BulkMessages.CHOOSE_DATES;
     }
@@ -369,8 +320,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return { ok: true, status: 200, planned, unplaced };
   }
 
-  // I say why one planned member can no longer take the slot, or give an empty text. A different person now being the
-  // least loaded does not make it invalid; leave, a clash, a decline or a level that is no longer justified does.
   function FindPlannedMemberProblem(item, memberId, input, context) {
     const todayDate = FindTodayDate();
     const person = interviewerStore.ListByJobRole(context.jobRoleId).find((each) => each.id === memberId);
@@ -382,9 +331,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
       bookedInterviews: bookingStore.ListActiveBookingsFrom(todayDate) }, declinedIds);
   }
 
-  // I say why one planned panel is no longer valid, or give an empty text. Every member must still be free, all members
-  // must be at one level, and a level above the right one must still be justified. For a panel of one HR is told the
-  // exact reason; for a bigger panel the plan is simply refused as changed and HR plans again, never with a swap.
   function FindPlannedProblem(item, memberIds, input, context) {
     const todayDate = FindTodayDate();
     if (!input.workingDates.includes(item.interviewDate) || !BulkStartTimes.includes(item.startTime)
@@ -402,7 +348,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return slot.ok && slot.level === level ? '' : BulkMessages.CHANGED;
   }
 
-  // I book a confirmed plan one candidate at a time, each in its own unit, so one refusal undoes nothing else.
   function ConfirmBulkBookings(user, body) {
     if (!CanBookInterviews(user.role)) return Refuse(403, NoAccessMessage);
     const input = body || {};
@@ -420,7 +365,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
         if (!memberIds) return Refuse(400, PanelMessages.CHOOSE_MEMBERS);
         const problem = FindPlannedProblem(item, memberIds, input, found.context);
         if (problem) return Refuse(409, problem);
-        // The whole panel is saved together, so one refusal for any member books nobody for this candidate.
         return SavePanel(user, { applicationId: item.applicationId, phasePosition: input.phasePosition, startTime: item.startTime },
           memberIds, item.interviewDate);
       });
@@ -429,7 +373,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return { ok: true, status: 200, results };
   }
 
-  // I read the ids that say which panel a replacement or removal is about, and refuse if the panel is not live.
   function FindLivePanel(user, input) {
     if (!CanBookInterviews(user.role)) return Refuse(403, NoAccessMessage);
     const fields = FindIdProblems(input);
@@ -441,8 +384,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return { ok: true, context: found.context, liveBookings };
   }
 
-  // I let HR fill an empty seat (left by a decline) with one new person at the panel's own date and time. The person must
-  // pass every check again, exactly as when a panel is first picked by hand.
   function ReplacePanelMember(user, body) {
     const input = body || {};
     if (CanBookInterviews(user.role) && !IsPositiveInteger(input.interviewerId)) {
@@ -463,9 +404,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     });
   }
 
-  // I let HR make a panel one seat smaller. With a bookingId I cancel that member (there must be another member left);
-  // without one I drop an empty seat. Either way the panel size goes down by one, and if that leaves every remaining
-  // member accepted, the candidate is told the date.
   function ShrinkPanel(user, body) {
     const input = body || {};
     return bookingStore.RunAsOneUnit(() => {
@@ -490,17 +428,14 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     });
   }
 
-  // I let HR cancel a booking that is still pending or accepted. A cancel is not a decline, so it excludes nobody.
   function CancelBooking(user, bookingId) {
     if (!CanBookInterviews(user.role)) return Refuse(403, NoAccessMessage);
     const existing = IsPositiveInteger(bookingId) ? bookingStore.FindBookingById(bookingId) : null;
     if (!existing) return Refuse(404, 'That booking was not found.');
-    // A cancel ends the whole panel. The candidate saw the date only if the panel was ready, so only then do I message them.
     const liveBookings = bookingStore.ListLiveBookingsForPhase(existing.applicationId, existing.phasePosition);
     const wasVisibleToCandidate = IsPanelReady(liveBookings);
     const calendarParties = bookingStore.FindBookingParties(bookingId);
     if (!bookingStore.CancelBooking(bookingId)) return Refuse(409, 'That booking can no longer be cancelled.');
-    // The other members lose their interview too, so I tell them. The one HR clicked is told too once the date was confirmed, because they then hold an invite.
     liveBookings.forEach((member) => {
       if (member.id !== bookingId || wasVisibleToCandidate) calendarService.TellInterviewer(member, existing.applicationId, existing.phasePosition);
     });
@@ -510,7 +445,6 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return { ok: true, status: 200 };
   }
 
-  // I let an interviewer answer one of their own pending bookings. Someone else's booking looks like it does not exist.
   function AnswerBooking(user, bookingId, newStatus, declineReason) {
     if (!CanRespondToInterviews(user.role)) return Refuse(403, NoAccessMessage);
     const booking = IsPositiveInteger(bookingId) ? bookingStore.FindBookingById(bookingId) : null;
@@ -529,20 +463,16 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return { ok: true, status: 200 };
   }
 
-  // I record that the interviewer accepts.
   function AcceptBooking(user, bookingId) {
     return AnswerBooking(user, bookingId, BookingStatuses.ACCEPTED, null);
   }
 
-  // I record that the interviewer declines, with an optional reason.
   function DeclineBooking(user, bookingId, declineReason) {
     return AnswerBooking(user, bookingId, BookingStatuses.DECLINED, declineReason);
   }
 
-  // I list what HR can book now: each interviewer-run phase of a shortlisted application with no live booking.
   function ListBookablePhasesForHr(user) {
     if (!CanBookInterviews(user.role)) return Refuse(403, NoAccessMessage);
-    // A phase whose earlier phases are not finished is listed with what it waits for, so HR sees why it cannot be booked yet.
     const phases = bookingStore.ListBookablePhases().map((row) => {
       const earlierUnfinished = progressService.FindUnfinishedPhases(row.applicationId, row.phasePosition) || [];
       const { panelSizes, ...rest } = row;
@@ -551,20 +481,17 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return { ok: true, status: 200, phases };
   }
 
-  // I list recent bookings for HR, including declines and their reasons.
   function ListBookingsForHr(user) {
     if (!CanBookInterviews(user.role)) return Refuse(403, NoAccessMessage);
     return { ok: true, status: 200, bookings: bookingStore.ListBookingsForHr().map(AddAnonymousLabel) };
   }
 
-  // I list the signed-in interviewer's own upcoming bookings, using only the neutral candidate label.
   function ListBookingsForInterviewer(user) {
     if (!CanRespondToInterviews(user.role)) return Refuse(403, NoAccessMessage);
     const bookings = bookingStore.ListBookingsForInterviewer(user.id, FindTodayDate()).map(AddAnonymousLabel);
     return { ok: true, status: 200, bookings };
   }
 
-  // I list the interviews the signed-in candidate may see. The interviewer's name is never included.
   function ListInterviewsForCandidate(user) {
     if (!CanViewOwnInterviews(user.role)) return Refuse(403, NoAccessMessage);
     return { ok: true, status: 200, interviews: bookingStore.ListBookingsForCandidate(user.id, FindTodayDate(), findHeldApplicationIds(user.id)) };

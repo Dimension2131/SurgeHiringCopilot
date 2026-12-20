@@ -2,8 +2,6 @@
 
 const { RunInTransaction } = require('./Transactions');
 
-// A person's review of a CV that could not be assessed automatically. The application row is never changed.
-// The tables are created by ApplicationStore, because its queries read them.
 function EnsureManualReviewTables(db) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS application_manual_reviews (' +
@@ -33,7 +31,6 @@ function EnsureManualReviewTables(db) {
   );
 }
 
-// ApplicationStore must be created before this store.
 function CreateManualReviewStore(db) {
   const statements = {
     application: db.prepare('SELECT id AS applicationId, request_id AS vacancyId, status, assessment_status AS assessmentStatus, cv_storage_path AS storagePath,' +
@@ -61,7 +58,6 @@ function CreateManualReviewStore(db) {
     },
     RecordView(id, actorId, reasonCode, page = null) { statements.audit.run(id, actorId, reasonCode, page); },
     HasViewed(id, actorId) { return Boolean(statements.viewed.get(id, actorId)); },
-    // A draft has no score and no rank. A completed review writes the score where ranking already looks.
     Save(id, reviewerId, judgements, score) {
       return RunInTransaction(db, () => {
         const status = score ? 'COMPLETED' : 'IN_PROGRESS';

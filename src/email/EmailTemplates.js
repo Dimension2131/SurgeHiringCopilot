@@ -2,10 +2,6 @@
 
 const { Brand } = require('../config/Brand');
 
-// I build the HTML for every email this app sends, so they all look like one product: the wordmark on top, a clear
-// heading, a short line of text and one big button, then a plain link in case the button does not work. Email programs
-// ignore style sheets, so every style is written on the element itself, and the button is a table cell with a link
-// inside it, which is the one button shape that looks the same in Outlook, Gmail and phone mail apps.
 const Ink = '#1f2328';
 const Muted = '#5b6168';
 const Page = '#f3f4f6';
@@ -16,7 +12,6 @@ function Escape(value) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-// I only ever let http and https addresses become links.
 function SafeUrl(url) {
   const text = String(url || '');
   return /^https?:\/\//i.test(text) ? Escape(text) : '#';
@@ -27,7 +22,6 @@ function Wordmark() {
     + Escape(Brand.lowerName) + ' <span style="font-weight:400;color:' + Brand.color + ';">' + Escape(Brand.product.toLowerCase()) + '</span></div>';
 }
 
-// I wrap content in the shared page: grey backdrop, white card, wordmark, then a small footer.
 function Frame({ preheader, inner, align }) {
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
     + '<meta name="color-scheme" content="light only"><title>' + Escape(Brand.fullName) + '</title></head>'
@@ -50,7 +44,6 @@ function Button(label, url) {
     + Escape(label) + '</a></td></tr></table>';
 }
 
-// A message with one button: sign-up checks, password resets and email changes.
 function BuildActionEmail({ heading, intro, buttonLabel, url, footnote, preheader }) {
   const inner = '<h1 style="margin:16px 0 20px 0;font-size:28px;line-height:36px;font-weight:700;color:' + Ink + ';">' + Escape(heading) + '</h1>'
     + '<p style="margin:0 0 28px 0;font-size:17px;line-height:26px;color:' + Ink + ';">' + Escape(intro) + '</p>'
@@ -62,8 +55,6 @@ function BuildActionEmail({ heading, intro, buttonLabel, url, footnote, preheade
   return { text, html: Frame({ preheader: preheader || intro, inner }) };
 }
 
-// I turn a plain-text message (an outcome, an interview invitation) into the same look: paragraphs stay paragraphs, and
-// web addresses become links. Nothing in the text is ever treated as markup.
 function BuildMessageEmail({ subject, text }) {
   const paragraphs = String(text || '').trim().split(/\n{2,}/).map((block) => {
     const lines = block.split('\n').map((line) => Escape(line).replace(/(https?:\/\/[^\s<]+)/g, (match) => '<a href="' + match + '" target="_blank" style="color:#0b57d0;">' + match + '</a>'));

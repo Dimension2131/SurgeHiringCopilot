@@ -3,15 +3,6 @@
 const { InterviewerKinds } = require('./RequestWorkflow');
 const { CriteriaSetCodes } = require('./InterviewCriteriaSets');
 
-// These are the interview templates the app keeps in step with. A template is a fixed list of phases that every
-// shortlisted candidate for a role goes through, in order, after the CV screening (which is the app's own first
-// stage and is not a template phase). The Project Leader picks one when asking for a hire.
-//
-// "seniority" ties a template to a level, and "jobRoleName" (left empty here) would tie one to a job role; a
-// template with no job role fits every job role. Each phase says who runs it (see InterviewerKinds in
-// RequestWorkflow.js) and which criteria sets it scores. A phase with no sets is not scored: that is the HR chat
-// and the final interview with the Project Lead. A set can list "criterionNames" to score only part of it.
-// The phases follow the table in Part B of the master file.
 function WholeSet(code) {
   return { code, criterionNames: [] };
 }

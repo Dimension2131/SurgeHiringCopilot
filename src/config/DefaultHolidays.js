@@ -2,10 +2,6 @@
 
 const { HolidayTypes } = require('./HolidayRules');
 
-// I seed the Sri Lankan holidays for 2026 and 2027 once, when the table is first created. Public and bank
-// dates follow Gazettes 2438/22 (2026) and 2493/05 (2027), plus amendment 2485/14, which moved the day
-// after Vesak 2026 from 2 May to 31 May. Mercantile marks follow the Central Bank lists. I copied these
-// from secondary transcriptions, so someone should compare them with the gazettes before relying on them.
 const PublicAndBank = Object.freeze([HolidayTypes.PUBLIC, HolidayTypes.BANK]);
 const Mercantile = Object.freeze([...PublicAndBank, HolidayTypes.MERCANTILE]);
 const Poya = Object.freeze([...PublicAndBank, HolidayTypes.POYA]);

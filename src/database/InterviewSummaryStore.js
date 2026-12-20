@@ -2,20 +2,15 @@
 
 const { EnsureJobScheduleTable, NotDeferredCondition } = require('./JobSchedule');
 
-// I keep the SQL for interview summaries here. One row belongs to one application and one phase position. Every value
-// goes in as a bound parameter.
 const { ToSqlList, CheckTableIsCurrent } = require('./SchemaHelpers');
 const { RunInTransaction } = require('./Transactions');
 const { SummaryStatuses } = require('../config/SummaryRules');
 const { ActiveBookingStatuses } = require('../config/InterviewBookingRules');
 
-// I copy a database row into an ordinary object.
 function ConvertRowToObject(row) {
   return row ? Object.assign({}, row) : undefined;
 }
 
-// I create the table on first run and return the operations on it. I must be created after the applications, the
-// requisitions and the bookings, because I read their tables.
 function CreateInterviewSummaryStore(db) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS interview_summaries (' +
@@ -44,7 +39,6 @@ function CreateInterviewSummaryStore(db) {
     ' requested_by AS requestedBy, updated_at AS updatedAt';
   EnsureJobScheduleTable(db);
   const statements = {
-    // The candidate's name is read only so that the service can remove it from interviewers' notes.
     findContext: db.prepare(
       'SELECT a.id AS applicationId, a.status AS applicationStatus, r.id AS requestId, r.status AS requestStatus,' +
       ' r.template_id AS templateId, u.display_name AS candidateName' +
@@ -76,43 +70,34 @@ function CreateInterviewSummaryStore(db) {
     deleteForApplication: db.prepare('DELETE FROM interview_summaries WHERE application_id = ?'),
   };
 
-  // A draft that was being written when the process stopped goes back in the queue.
   statements.recoverRunning.run();
 
   return {
-    // I find an application with its stage, its vacancy's stage and its template.
     FindSummaryContext(applicationId) {
       return ConvertRowToObject(statements.findContext.get(applicationId));
     },
 
-    // I list the phases of a template in order.
     ListTemplatePhases(templateId) {
       return statements.listPhases.all(templateId).map(ConvertRowToObject);
     },
 
-    // I list the live members of one phase in booking order.
     ListPhaseMembers(applicationId, phasePosition) {
       return statements.listMembers.all(applicationId, phasePosition).map(ConvertRowToObject);
     },
 
-    // I find the summary of one phase.
     FindSummary(applicationId, phasePosition) {
       return ConvertRowToObject(statements.findSummary.get(applicationId, phasePosition));
     },
 
-    // Progress reconciliation needs only the queue status and identifier; it must never read summary text or advice.
     GetProgressQueueState(id) {
       const row = statements.progressQueueState.get(id);
       return ConvertRowToObject(row);
     },
 
-    // I list every summary of an application.
     ListSummaries(applicationId) {
       return statements.listSummaries.all(applicationId).map(ConvertRowToObject);
     },
 
-    // I start a summary, or restart a drafted or failed one, in one unit, so two clicks cannot both start it. I say
-    // false when a draft is already queued or running.
     QueueDraft(applicationId, phasePosition, inputFingerprint, requestedBy) {
       return RunInTransaction(db, () => {
         if (!statements.findSummary.get(applicationId, phasePosition)) {
@@ -123,29 +108,24 @@ function CreateInterviewSummaryStore(db) {
       });
     },
 
-    // I claim the oldest queued draft so two workers cannot take the same row.
     ClaimNextDraft() {
       const job = ConvertRowToObject(statements.findNext.get());
       if (!job || Number(statements.claim.run(job.id).changes) === 0) return undefined;
       return Object.assign(job, { status: SummaryStatuses.RUNNING, attempts: job.attempts + 1 });
     },
 
-    // I save a finished draft, with the fingerprint of the scores it was really written from.
     SaveDraft(id, { summaryText, suggestedBranch, reason, inputFingerprint }) {
       return Number(statements.save.run(summaryText, suggestedBranch, reason, inputFingerprint, id).changes) === 1;
     },
 
-    // I put a temporary failure back in the queue for another attempt.
     RetryDraft(id, message, options = {}) {
       statements.retry.run(options.preserveAttempt ? 1 : 0, message, id);
     },
 
-    // I record a final failure so HR can try again.
     FailDraft(id, message) {
       statements.fail.run(message, id);
     },
 
-    // I delete every summary of an application.
     DeleteForApplication(applicationId) {
       return Number(statements.deleteForApplication.run(applicationId).changes);
     },

@@ -1,6 +1,5 @@
 'use strict';
 
-// I show only the current candidate's application status and never load CV contents into the browser.
 (function InitialiseApplicationsPage() {
   const list = document.getElementById('applications-list');
   const error = document.getElementById('applications-error');
@@ -10,11 +9,8 @@
   const messagesList = document.getElementById('messages-list');
   Surge.SetUpBackButtonProtection({ signedInPage: true });
 
-  // The four steps a candidate sees. They come from the stage the server sends, which follows the same neutral rule as the
-  // status label, so a step can never show a decision before HR has sent it.
   const TimelineSteps = ['Submitted', 'Screening', 'Interview', 'Decision'];
   const StateWords = { done: 'Done', current: 'In progress', upcoming: 'Up next', skipped: 'Not needed' };
-  // The wording for "what happens next" is plain on purpose and promises no dates.
   const NextLines = {
     RECEIVED: 'We have your CV and will check it against what the role needs. You do not need to do anything.',
     UNDER_REVIEW: 'The hiring team is looking at your application. We will put any update in Messages on this page.',
@@ -25,13 +21,11 @@
   };
   let candidateInterviews = [];
 
-  // I match an application to a confirmed interview. The interview list already shows this candidate their own dates.
   function HasInterview(application) {
     return candidateInterviews.some((interview) => (interview.applicationId && interview.applicationId === application.id)
       || (!interview.applicationId && interview.jobTitle === application.jobTitle));
   }
 
-  // I decide each step's state from the stage and from whether an interview is booked.
   function TimelineStates(application) {
     const hasInterview = HasInterview(application);
     switch (application.stage) {
@@ -47,7 +41,6 @@
     }
   }
 
-  // I draw the four steps as a list, with a word for each state so the state never rests on colour alone.
   function BuildTimeline(application) {
     const states = TimelineStates(application);
     const steps = document.createElement('ol');
@@ -69,13 +62,11 @@
     return steps;
   }
 
-  // I pick the one "what happens next" line.
   function NextLineFor(application) {
     if (application.stage === 'UNDER_REVIEW' && HasInterview(application)) return NextLines.INTERVIEW;
     return NextLines[application.stage] || NextLines.RECEIVED;
   }
 
-  // I add one status card using text nodes so job titles remain plain text.
   function AddApplication(application) {
     const card = document.createElement('article');
     card.className = 'panel-box application-card';
@@ -103,7 +94,6 @@
     list.appendChild(card);
   }
 
-  // I add an element with plain text to a parent.
   function AddText(parent, tagName, text, className) {
     const element = document.createElement(tagName);
     element.textContent = text;
@@ -112,7 +102,6 @@
     return element;
   }
 
-  // I draw one confirmed interview date. The candidate has nothing to answer.
   function AddInterview(interview) {
     const card = document.createElement('article');
     card.className = 'panel-box application-card';
@@ -121,7 +110,6 @@
     interviewsList.appendChild(card);
   }
 
-  // I reload the candidate's interview dates.
   async function LoadInterviews() {
     const result = await Surge.GetJson('/api/interviews/candidate');
     interviewsList.replaceChildren();
@@ -134,7 +122,6 @@
     if (!result.data.interviews.length) interviewsStatus.textContent = 'No interview dates yet.';
   }
 
-  // I show the candidate's messages, newest first, as plain text.
   async function LoadMessages() {
     const result = await Surge.GetJson('/api/messages');
     messagesList.replaceChildren();
@@ -150,7 +137,6 @@
     if (!result.data.messages.length) AddText(messagesList, 'p', 'No messages yet.', 'hint');
   }
 
-  // I show the one clear next step for a candidate whose email is not verified yet. The server refuses the list until then.
   function ShowUnverifiedState() {
     const panel = document.createElement('div');
     panel.className = 'empty-results empty-state';
@@ -171,11 +157,9 @@
     send.addEventListener('click', () => Surge.ResendVerification(send, message));
     panel.append(body, send);
     list.replaceChildren(panel);
-    // The interview and message lists need a verified email too, so I hide them instead of showing "could not load".
     [interviewsList, messagesList].forEach((element) => { if (element.parentElement) element.parentElement.hidden = true; });
   }
 
-  // I show a real empty state with the one action that makes sense: look at the open vacancies.
   function ShowNoApplications() {
     const panel = document.createElement('div');
     panel.className = 'empty-results empty-state';
@@ -193,7 +177,6 @@
     list.replaceChildren(panel);
   }
 
-  // I load the signed-in candidate's status list and display a clear empty state when there are no applications.
   async function LoadApplications() {
     const result = await Surge.GetJson('/api/applications');
     loading.hidden = true;
@@ -216,7 +199,6 @@
     result.data.applications.forEach(AddApplication);
   }
 
-  // I run the applications load again for the Retry button, with the loading line showing while it runs.
   async function RetryLoadApplications() {
     loading.hidden = false;
     list.setAttribute('aria-busy', 'true');
@@ -229,7 +211,6 @@
     }
   }
 
-  // The timeline needs the interview dates, so applications draw after the interview list has answered (or failed).
   const interviewsDone = LoadInterviews().catch(() => { interviewsStatus.textContent = 'Could not reach the server.'; });
   LoadMessages().catch(() => {});
   interviewsDone.then(() => LoadApplications()).catch(() => {

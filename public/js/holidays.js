@@ -1,8 +1,5 @@
 'use strict';
 
-// I run the Holidays page, where the IT admin edits holidays and picks which types block interviews. The holidays
-// are drawn on a month calendar; clicking a date fills the form, and a short list under the calendar names the
-// holidays of the month on show and carries the Edit and Delete buttons.
 (function SetUpHolidaysPage() {
   const pageError = document.getElementById('page-error');
   const holidayForm = document.getElementById('holiday-form');
@@ -16,7 +13,6 @@
   const calendarTitle = document.getElementById('calendar-title');
   const FieldNames = ['holidayDate', 'name', 'holidayTypes'];
   const MonthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  // The week starts on Monday, the way a Sri Lankan calendar is usually printed.
   const WeekdayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const DaysInWeek = 7;
   const FirstWeekendColumn = 5;
@@ -33,7 +29,6 @@
 
   Surge.SetUpBackButtonProtection({ signedInPage: true });
 
-  // I build elements with textContent, so typed text is never run as code.
   function CreateElement(tag, className, text) {
     const element = document.createElement(tag);
     if (className) element.className = className;
@@ -41,38 +36,30 @@
     return element;
   }
 
-  // ---------- Dates ----------
-  // I work with plain "YYYY-MM-DD" text and UTC maths, so the browser's own time zone can never shift a day.
 
-  // I turn a year, a month index (0 to 11) and a day into "YYYY-MM-DD". Days or months that overflow roll over.
   function FormatIsoDate(year, monthIndex, day) {
     return new Date(Date.UTC(year, monthIndex, day)).toISOString().slice(0, 10);
   }
 
-  // I split "YYYY-MM-DD" into its numbers.
   function ParseIsoDate(isoDate) {
     const parts = isoDate.split('-').map(Number);
     return { year: parts[0], monthIndex: parts[1] - 1, day: parts[2] };
   }
 
-  // I add (or take away) whole days from a date.
   function AddDays(isoDate, dayCount) {
     const parts = ParseIsoDate(isoDate);
     return FormatIsoDate(parts.year, parts.monthIndex, parts.day + dayCount);
   }
 
-  // I say which weekday a date is, counting Monday as 0 and Sunday as 6.
   function GetWeekdayColumn(isoDate) {
     const parts = ParseIsoDate(isoDate);
     return (new Date(Date.UTC(parts.year, parts.monthIndex, parts.day)).getUTCDay() + 6) % DaysInWeek;
   }
 
-  // I count the days of a month.
   function CountDaysInMonth(year, monthIndex) {
     return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
   }
 
-  // I give back the date one month before or after, keeping the day number where the month is long enough.
   function MoveByMonths(isoDate, monthCount) {
     const parts = ParseIsoDate(isoDate);
     const target = new Date(Date.UTC(parts.year, parts.monthIndex + monthCount, 1));
@@ -80,18 +67,14 @@
     return FormatIsoDate(target.getUTCFullYear(), target.getUTCMonth(), day);
   }
 
-  // I say whether a date is before today (Sri Lanka time, as the server reports it).
   function IsPastDate(isoDate) {
     return isoDate < listing.todayDate;
   }
 
-  // I say the first day of the month on show, which is where the keyboard starts when nothing is chosen.
   function FirstDayOfViewMonth() {
     return FormatIsoDate(viewYear, viewMonthIndex, 1);
   }
 
-  // The month on show is kept in the address (?month=2027-03), so a reload or a shared link opens the same month. The
-  // current month is the default and leaves the address clean. Changing month often must not fill the Back button.
   function WriteMonthToAddress() {
     const month = FormatIsoDate(viewYear, viewMonthIndex, 1).slice(0, 7);
     const isCurrent = listing && listing.todayDate.slice(0, 7) === month;
@@ -99,7 +82,6 @@
     Surge.PageState.SetTitle(isCurrent ? '' : MonthNames[viewMonthIndex] + ' ' + viewYear);
   }
 
-  // I read ?month=YYYY-MM and give back the year and month index, or null when it is missing or not a real month.
   function ReadMonthFromAddress(params) {
     const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(params.get('month') || '');
     if (!match) return null;
@@ -107,7 +89,6 @@
     return year >= 2000 && year <= 2100 ? { year, monthIndex: Number(match[2]) - 1 } : null;
   }
 
-  // I show another month. Years run on from December to January, so the Year list may need a new entry.
   function ShowMonth(year, monthIndex) {
     const target = new Date(Date.UTC(year, monthIndex, 1));
     viewYear = target.getUTCFullYear();
@@ -118,17 +99,13 @@
     RenderMonthList();
   }
 
-  // I make sure a date is on show by moving to its month when it is in another one.
   function ShowMonthOfDate(isoDate) {
     const parts = ParseIsoDate(isoDate);
     if (parts.year !== viewYear || parts.monthIndex !== viewMonthIndex) ShowMonth(parts.year, parts.monthIndex);
     else RenderCalendar();
   }
 
-  // ---------- Choices (switches for blocking types, chips for holiday types) ----------
 
-  // I draw one real checkbox per holiday type, dressed as a switch or a chip. The checkbox stays in the page, so
-  // the keyboard, form reset and screen readers work as they do for any checkbox.
   function RenderTypeChoices(container, kind) {
     container.replaceChildren();
     Object.entries(listing.holidayTypeLabels).forEach(([holidayType, label]) => {
@@ -148,19 +125,15 @@
     });
   }
 
-  // I tick exactly the given types in a box.
   function TickTypes(container, holidayTypes) {
     container.querySelectorAll('input').forEach((checkbox) => { checkbox.checked = holidayTypes.includes(checkbox.value); });
   }
 
-  // I list the types that are ticked in a box.
   function ReadTickedTypes(container) {
     return Array.from(container.querySelectorAll('input:checked')).map((checkbox) => checkbox.value);
   }
 
-  // ---------- Loading ----------
 
-  // I fetch the holidays and redraw the calendar, leaving whatever is being typed in the forms alone.
   async function LoadHolidays() {
     const result = await Surge.GetJson('/api/holidays');
     if (result.status === 403) {
@@ -187,7 +160,6 @@
       if (wanted) { viewYear = wanted.year; viewMonthIndex = wanted.monthIndex; }
       focusedDate = listing.todayDate;
       WriteMonthToAddress();
-      // Back or Forward onto another month of this page: show the month the address now names.
       Surge.PageState.OnPopState((query) => {
         const month = ReadMonthFromAddress(query) || { year: Number(listing.todayDate.slice(0, 4)), monthIndex: Number(listing.todayDate.slice(5, 7)) - 1 };
         if (month.year !== viewYear || month.monthIndex !== viewMonthIndex) ShowMonth(month.year, month.monthIndex);
@@ -198,7 +170,6 @@
     RenderMonthList();
   }
 
-  // I offer every year that has a holiday, the current one and the one on show.
   function RenderYearChoices() {
     const currentYear = listing.todayDate.slice(0, 4);
     const years = Array.from(new Set(listing.holidays.map((holiday) => holiday.holidayDate.slice(0, 4)).concat(currentYear, String(viewYear)))).sort();
@@ -206,9 +177,7 @@
     yearSelect.value = String(viewYear);
   }
 
-  // ---------- The calendar ----------
 
-  // I pick the date the keyboard lands on: the chosen date, else today, else the first of the month, when on show.
   function PickTabStopDate() {
     const monthPrefix = FormatIsoDate(viewYear, viewMonthIndex, 1).slice(0, 7);
     if (focusedDate.startsWith(monthPrefix)) return focusedDate;
@@ -217,7 +186,6 @@
     return FirstDayOfViewMonth();
   }
 
-  // I write what a screen reader should say for one day: the date, the holiday and what it does to interviews.
   function DescribeDay(isoDate, holiday) {
     const parts = ParseIsoDate(isoDate);
     let text = WeekdayNames[GetWeekdayColumn(isoDate)] + ' ' + parts.day + ' ' + MonthNames[parts.monthIndex] + ' ' + parts.year;
@@ -226,7 +194,6 @@
     return text;
   }
 
-  // I build the button for one day of the month.
   function BuildDayButton(isoDate, tabStopDate) {
     const holiday = holidaysByDate.get(isoDate);
     const classNames = ['calendar-day'];
@@ -250,7 +217,6 @@
     return button;
   }
 
-  // I draw the month on show: a row of weekday names, then one row per week.
   function RenderCalendar() {
     calendarTitle.textContent = MonthNames[viewMonthIndex] + ' ' + viewYear;
     calendarGrid.replaceChildren();
@@ -288,7 +254,6 @@
     }
   }
 
-  // I put keyboard focus on one day, moving to its month first when needed.
   function FocusDate(isoDate) {
     focusedDate = isoDate;
     ShowMonthOfDate(isoDate);
@@ -296,7 +261,6 @@
     if (button) button.focus();
   }
 
-  // I handle the arrow keys, Home, End, Page Up and Page Down inside the calendar, as a date grid should.
   function HandleCalendarKey(event) {
     const dayButton = event.target.closest('[data-date]');
     if (!dayButton || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -317,8 +281,6 @@
     FocusDate(targets[event.key]);
   }
 
-  // I choose a date: an empty future date starts a new holiday, a holiday you may change opens for editing, and a
-  // past date is only highlighted, because past holidays are kept as they are.
   function ChooseDate(isoDate) {
     selectedDate = isoDate;
     focusedDate = isoDate;
@@ -338,9 +300,7 @@
     nameInput.focus();
   }
 
-  // ---------- The month list under the calendar ----------
 
-  // I list the holidays of the month on show. Past rows say so in words and have no buttons.
   function RenderMonthList() {
     const rows = document.getElementById('holiday-rows');
     rows.replaceChildren();
@@ -377,14 +337,11 @@
     });
   }
 
-  // ---------- The form ----------
 
-  // I clear the messages under the form's boxes.
   function HideFieldErrors() {
     FieldNames.forEach((fieldName) => Surge.HideText(document.getElementById(fieldName + '-error')));
   }
 
-  // I put a holiday into the form so it can be changed, and mark its date on the calendar.
   function StartEditing(holiday) {
     editedHolidayId = holiday.id;
     selectedDate = holiday.holidayDate;
@@ -400,7 +357,6 @@
     dateInput.focus();
   }
 
-  // I return the form to "add a holiday".
   function StopEditing() {
     editedHolidayId = null;
     HideFieldErrors();
@@ -411,7 +367,6 @@
     cancelButton.hidden = true;
   }
 
-  // I follow a date typed into the form on the calendar, so both always agree.
   function FollowTypedDate() {
     if (!IsoDatePattern.test(dateInput.value)) return;
     selectedDate = dateInput.value;
@@ -419,7 +374,6 @@
     ShowMonthOfDate(dateInput.value);
   }
 
-  // I send a new or changed holiday and show any problems next to the boxes.
   async function SubmitHoliday(event) {
     event.preventDefault();
     HideFieldErrors();
@@ -448,8 +402,6 @@
     });
   }
 
-  // I delete without asking "are you sure": the row leaves the table at once and a notice offers Undo for a few seconds.
-  // The delete is only sent when that time is up, so Undo simply shows the row again.
   function DeleteWithUndo(holiday, row) {
     Surge.CollapseRow(row);
     if (editedHolidayId === holiday.id) StopEditing();
@@ -467,7 +419,6 @@
     });
   }
 
-  // I save the blocking types, then redraw so the "Blocks interviews" marks are right.
   async function SubmitBlockingTypes(event) {
     event.preventDefault();
     const blockingError = document.getElementById('blocking-error');
@@ -484,7 +435,6 @@
     });
   }
 
-  // I sign out and go to the sign-in page even if the call fails.
   async function SignOut() {
     try {
       await Surge.PostJson('/api/auth/logout', {});
@@ -493,7 +443,6 @@
     }
   }
 
-  // I run the load again from the Retry button. A second failure draws its own message, so I never throw.
   async function RetryLoadHolidays() {
     try {
       await LoadHolidays();
@@ -502,7 +451,6 @@
     }
   }
 
-  // I report a lost connection in words instead of failing silently.
   function ReportConnectionProblem() {
     Surge.ShowText(pageError, "We couldn't reach the server. Please check your connection and try again.");
   }
@@ -511,7 +459,6 @@
   blockingForm.addEventListener('submit', (event) => SubmitBlockingTypes(event).catch(ReportConnectionProblem));
   cancelButton.addEventListener('click', StopEditing);
   dateInput.addEventListener('change', FollowTypedDate);
-  // I ignore an empty or broken year, because a year of 0 would jump the calendar back to 1900.
   yearSelect.addEventListener('change', () => {
     const chosenYear = Number(yearSelect.value);
     if (chosenYear > 0) ShowMonth(chosenYear, viewMonthIndex);

@@ -4,8 +4,6 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { CvFailureCategories, MakeCvExtractionError } = require('./CvExtractionErrors');
 
-// I draw one PDF page as a picture using npm packages only (pdfjs-dist and @napi-rs/canvas), so nothing has to be
-// installed on a laptop, a QA machine or a host such as Railway. It replaces the pdftoppm program.
 
 let CanvasModule = null;
 function LoadCanvas() {
@@ -15,13 +13,10 @@ function LoadCanvas() {
   return CanvasModule || null;
 }
 
-// I say whether the drawing package loaded, without drawing anything.
 function CheckRendererAvailable() {
   return LoadCanvas() ? { ok: true } : { ok: false, reason: '@napi-rs/canvas could not be loaded.' };
 }
 
-// pdf.js insists that a folder setting ends with a forward slash. On Windows a path uses backslashes, so I turn them
-// into forward slashes (Node reads such paths fine) and make sure there is exactly one slash at the end.
 function ToFactoryFolderUrl(folder) {
   return String(folder).replace(/\\/g, '/').replace(/\/+$/, '') + '/';
 }
@@ -39,12 +34,10 @@ function WrapRenderError(error) {
   const name = error && error.name;
   const wrapped = MakeCvExtractionError(CvFailureCategories.OCR_FAILED, name === 'PasswordException'
     ? 'The PDF page could not be drawn (password protected).' : 'The PDF page could not be drawn.');
-  // I keep the original error for developers; it carries a library message, never CV text.
   wrapped.cause = error;
   return wrapped;
 }
 
-// I turn a canvas clockwise by 0, 90, 180 or 270 degrees and return a new canvas.
 function RotateCanvasClockwise(canvas, degrees) {
   if (degrees === 0) return canvas;
   if (![90, 180, 270].includes(degrees)) throw new Error('Rotation must be 0, 90, 180 or 270 degrees.');
@@ -58,8 +51,6 @@ function RotateCanvasClockwise(canvas, degrees) {
   return target;
 }
 
-// filePath, pageNumber (1-based) and longestSidePixels (the longer side of the picture). It returns
-// { png, width, height, canvas }. A page that cannot be drawn throws the named OCR_FAILED failure.
 async function RenderPdfPage({ filePath, pageNumber, longestSidePixels = 2400 }) {
   const canvasModule = LoadCanvas();
   if (!canvasModule) throw MakeCvExtractionError(CvFailureCategories.OCR_UNAVAILABLE, 'The page drawing package is not available.');

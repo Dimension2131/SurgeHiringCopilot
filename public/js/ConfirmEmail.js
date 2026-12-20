@@ -1,6 +1,5 @@
 'use strict';
 
-// I confirm a new email address only when the person presses the button, never just because the page was opened.
 (function SetUpConfirmEmailPage() {
   const button = document.getElementById('confirm-button');
   const errorBox = document.getElementById('confirm-error');

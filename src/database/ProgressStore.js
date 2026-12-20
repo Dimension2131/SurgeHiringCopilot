@@ -1,7 +1,5 @@
 'use strict';
 
-// I keep tracked AI operations and their history. Rows hold identifiers, codes and timings only: never CV text,
-// names, prompts, keys or raw error messages.
 const { ToSqlList } = require('./SchemaHelpers');
 const { RunInTransaction } = require('./Transactions');
 const { ProgressStatuses, FinishedStatuses, FinishedRetentionDays } = require('../config/ProgressRules');
@@ -11,7 +9,6 @@ const Columns = 'id, operation_type AS operationType, subject_type AS subjectTyp
   ' next_retry_at_ms AS nextRetryAtMs, error_code AS errorCode, created_at_ms AS createdAtMs, started_at_ms AS startedAtMs,' +
   ' finished_at_ms AS finishedAtMs, heartbeat_at_ms AS heartbeatAtMs, updated_at_ms AS updatedAtMs';
 
-// The fields a caller may change, mapped to their columns. Nothing outside this list reaches the SQL text.
 const Writable = Object.freeze({
   status: 'status', stageIndex: 'stage_index', completedUnits: 'completed_units', totalUnits: 'total_units', attempts: 'attempts',
   nextRetryAtMs: 'next_retry_at_ms', errorCode: 'error_code', startedAtMs: 'started_at_ms', finishedAtMs: 'finished_at_ms',
@@ -80,7 +77,6 @@ function CreateProgressStore(db) {
     ListUnfinished() {
       return db.prepare('SELECT ' + Columns + ' FROM ai_operations WHERE status NOT IN (' + finished + ') ORDER BY updated_at_ms, rowid').all().map(Plain);
     },
-    // The row and its history entry are saved together.
     Change(id, changes, event) {
       const keys = Object.keys(changes);
       if (keys.some((key) => !Writable[key])) throw new Error('Unknown progress field.');

@@ -1,6 +1,5 @@
 'use strict';
 
-// Why a CV was flagged. Fixed sentences, counts and page numbers only: never CV text.
 function CreateSecurityFlagStore(db) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS security_flags (' +
@@ -19,7 +18,6 @@ function CreateSecurityFlagStore(db) {
   const list = db.prepare('SELECT flag_type AS type, severity, detail, page FROM security_flags WHERE application_id = ? ORDER BY id');
 
   return {
-    // The caller holds the transaction, so flags and the routing decision are saved together.
     Replace(applicationId, findings) {
       remove.run(applicationId);
       for (const item of findings || []) insert.run(applicationId, item.type, item.severity, String(item.detail).slice(0, 200), item.page ?? null);

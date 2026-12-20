@@ -3,9 +3,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-// I fill the brand into every page the moment it is sent, so the pages stay plain files with markers such as
-// __BRAND__ and the words come from the .env file (BRAND_NAME and friends, see config/Brand.js). Page scripts cannot
-// have inline code, so I also add one <meta name="app-brand"> tag that Common.js reads for text it writes itself.
 function Escape(value) {
   return String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
@@ -23,8 +20,6 @@ function ApplyBrandTokens(html, brand) {
     .replace('</head>', meta + '</head>');
 }
 
-// I replace res.sendFile for files inside the views folder, so every route (and the no-access guard) is branded without
-// each one having to remember. Files are re-read only when they change on disk.
 function CreateBrandedViews(viewsDirectory, brand) {
   const cache = new Map();
   function Render(filePath) {

@@ -1,10 +1,8 @@
 'use strict';
 
-// I run the home page: who is signed in, the counts for their role, and the Sign out button.
 (function SetUpHomePage() {
   Surge.SetUpBackButtonProtection({ signedInPage: true });
 
-  // I keep one sentence for each role about what that person does here.
   const RoleSummaries = {
     IT_ADMIN: 'You manage staff accounts and access.',
     PROJECT_LEADER: 'You raise job requisitions for your team and follow each one until the role is filled.',
@@ -14,10 +12,6 @@
     MANAGEMENT_VIEWER: 'You see time-to-hire and pipeline reports.',
   };
 
-  // I ask the server who is signed in and fill the page with their name, role and a short description of what
-  // their role does, then show the overview that fits what they can do. If the server says nobody is signed in
-  // (for example the session expired), I send the person back to the sign-in page. I ask the server instead of
-  // trusting the browser, because the server is the only place that knows the person's real, current role.
   async function ShowSignedInUser() {
     ['account-counts', 'status-counts', 'recent-rows', 'attention-list'].forEach((id) => document.getElementById(id).replaceChildren());
     const identity = await Surge.GetCurrentUser();
@@ -53,7 +47,6 @@
     }
   }
 
-  // Makes one element with a class and some text. I only ever set textContent, so nothing is run as code.
   function CreateElement(tag, className, text) {
     const element = document.createElement(tag);
     element.className = className;
@@ -61,16 +54,12 @@
     return element;
   }
 
-  // I build the "Needs your attention" list for staff. Each row comes from an endpoint another page already uses, links to
-  // the view where the work is done, and is left out when its count is zero. A source that cannot be read is reported
-  // once, with a Retry button, instead of being counted as zero.
   async function ShowAttention(user) {
     const section = document.getElementById('attention');
     const list = document.getElementById('attention-list');
     const errorLine = document.getElementById('attention-error');
     const empty = document.getElementById('attention-empty');
     const sources = [];
-    // Same visibility rules as the side menu, so a row only appears for a page this person can open.
     if (user.role === 'PROJECT_LEADER') {
       sources.push({ url: '/api/rejections/pending', href: '/rejections', Count: (data) => data.applications.length,
         Label: (count) => (count === 1 ? 'Rejection waiting for your decision' : 'Rejections waiting for your decision') });
@@ -99,7 +88,6 @@
         couldNotRead = true;
       }
     }));
-    // Keep the rows in the order the sources are listed, not the order the answers arrived.
     list.replaceChildren();
     rows.forEach((row) => {
       const item = CreateElement('li', 'attention-row', '');
@@ -128,7 +116,6 @@
     section.hidden = false;
   }
 
-  // I pick the one next action to offer when nothing is waiting, by role.
   function NextActionFor(user) {
     if (user.abilities.viewScreening) return { href: '/screening', label: 'Open screening' };
     if (user.abilities.createRequests) return { href: '/requests', label: 'Raise a job requisition' };
@@ -137,7 +124,6 @@
     return null;
   }
 
-  // I show the IT administrator how many staff accounts are in each state.
   async function ShowAccountCounts() {
     const users = (await Surge.GetJson('/api/users')).data.users;
     const totals = [
@@ -153,8 +139,6 @@
     });
   }
 
-  // I fill the home page with a count for each status in use and the five most recently updated requisitions.
-  // The server already limits the list to what this person may see.
   async function ShowOverview() {
     const result = await Surge.GetJson('/api/requests');
     if (result.status !== 200) {
@@ -187,9 +171,6 @@
     document.getElementById('overview').hidden = false;
   }
 
-  // I sign the person out: I tell the server to end the session, then return to the sign-in page. The
-  // redirect happens even if the request fails, so the person is never left looking at a page they can no
-  // longer use.
   async function SignOut() {
     try {
       await Surge.PostJson('/api/auth/logout', {});
@@ -199,7 +180,6 @@
   }
 
   document.getElementById('signout').addEventListener('click', SignOut);
-  // I load the page, and again when Retry is pressed. A failure keeps the welcome line and shows a Retry band.
   function LoadHome() {
     return ShowSignedInUser().catch(() => {
       const welcome = document.getElementById('welcome');

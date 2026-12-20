@@ -1,17 +1,11 @@
 'use strict';
 
-// I keep the starting text of every rubric score description here. All of it is a first draft that HR can edit.
-// Each list runs from score 1 to score 5. The fixed criteria read the same at every level; skill rows are written
-// for the depth expected at the vacancy's level.
 const FixedCriterionWeight = 2;
 const ScoreLevelCount = 5;
 const DescriptionMaxCharacters = 300;
 
-// Where a row's descriptions came from. KEPT marks rows saved before I tracked this: HR may have changed them.
 const DescriptionOrigins = Object.freeze({ STATIC: 'STATIC', AI_DRAFT: 'AI_DRAFT', HR_EDITED: 'HR_EDITED', KEPT: 'KEPT' });
-// The AI only replaces these rows when HR confirms.
 const ProtectedOrigins = Object.freeze([DescriptionOrigins.HR_EDITED, DescriptionOrigins.KEPT]);
-// Where a row is in the drafting queue.
 const DraftStatuses = Object.freeze({ NONE: 'NONE', QUEUED: 'QUEUED', RUNNING: 'RUNNING', FAILED: 'FAILED' });
 
 const CriterionDescriptions = Object.freeze({
@@ -143,7 +137,6 @@ const CriterionDescriptions = Object.freeze({
   ]),
 });
 
-// "%s" is replaced with the skill name. The Intern text does not assume any previous employment.
 const SkillDescriptionPatterns = Object.freeze({
   INTERN: Object.freeze([
     'No clear evidence of %s yet, even with a simple prompt.',
@@ -175,7 +168,6 @@ const SkillDescriptionPatterns = Object.freeze({
   ]),
 });
 
-// I create the five descriptions for one skill at one level.
 function CreateSkillDescriptions(name, seniority) {
   return SkillDescriptionPatterns[seniority].map((pattern) => pattern.replace('%s', () => name.toLowerCase()));
 }

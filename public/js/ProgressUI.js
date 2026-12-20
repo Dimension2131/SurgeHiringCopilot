@@ -1,7 +1,5 @@
 'use strict';
 
-// One reusable view of the server's persistent AI operation records. It never starts work or guesses a
-// percentage: the read-only progress API remains the source of truth on every page load and history restore.
 (function InitialiseProgressUI(globalObject) {
   const ActiveStatuses = new Set(['QUEUED', 'RUNNING', 'WAITING_RETRY']);
   const FinishedStatuses = new Set(['COMPLETED', 'MANUAL_REVIEW', 'FAILED']);
@@ -167,8 +165,6 @@
     let stopped = false;
     let timer = null;
 
-    // I tell the page what the panel is showing, so a page that keeps the panel folded away can open it by itself when
-    // something is running, waiting to retry or failed.
     function Announce(selected) {
       if (typeof root.dispatchEvent !== 'function' || typeof globalObject.CustomEvent !== 'function') return;
       const count = (statuses) => selected.filter((operation) => statuses.includes(operation.status)).length;

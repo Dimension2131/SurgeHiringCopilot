@@ -1,9 +1,5 @@
 'use strict';
 
-// I run the My availability page, where a staff member marks and removes their own busy time. The server sends the working
-// days and the start hours that are allowed, so the page only ever offers choices it will accept. The person picks a day in a
-// month calendar, marks hours on a strip (first hour, then last hour, or a mouse drag), and sends one block. The three
-// drop-downs of the older form stay under "Enter an exact time".
 (function SetUpAvailabilityPage() {
   const pageError = document.getElementById('page-error');
   const profileNotice = document.getElementById('profile-notice');
@@ -33,7 +29,6 @@
   const FieldNames = ['busyDate', 'startTime', 'lengthHours'];
   const ShortestLengthHours = 1;
   const MonthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  // The week starts on Monday, as on the Holidays page.
   const WeekdayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const DaysInWeek = 7;
   const FirstWeekendColumn = 5;
@@ -47,16 +42,13 @@
   let viewMonthIndex = 0;
   let selectedDate = '';
   let focusedDate = '';
-  // The hours picked on the strip, as positions in listing.startOptions. "stage" is none, anchor (one hour) or range (two ends).
   let pick = { stage: 'none', anchor: -1, from: -1, to: -1 };
   let drag = null;
   let suppressNextClick = false;
-  // Blocks whose delete is waiting out its Undo time: they are left out of the calendar and the strip at once.
   const pendingDeletes = new Set();
 
   Surge.SetUpBackButtonProtection({ signedInPage: true });
 
-  // I build elements with textContent, so typed text is never run as code.
   function CreateElement(tag, className, text) {
     const element = document.createElement(tag);
     if (className) element.className = className;
@@ -64,7 +56,6 @@
     return element;
   }
 
-  // ----- dates (UTC, so the browser's time zone stays out of it) -----
   function ParseIsoDate(isoDate) {
     const parts = isoDate.split('-').map(Number);
     return { year: parts[0], monthIndex: parts[1] - 1, day: parts[2] };
@@ -94,15 +85,12 @@
     return FormatIsoDate(target.getUTCFullYear(), target.getUTCMonth(), day);
   }
 
-  // I write a "YYYY-MM-DD" date the way people read it, such as "Mon, 11 Jan 2027".
   function FormatDateLabel(isoDate) {
     return new Date(isoDate + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   }
-  // The same without the year, for the list of what is coming up.
   function FormatShortDateLabel(isoDate) {
     return new Date(isoDate + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   }
-  // I write a length as "1 hour" or "3 hours".
   function FormatLengthLabel(lengthHours) {
     return lengthHours + (lengthHours === ShortestLengthHours ? ' hour' : ' hours');
   }
@@ -113,7 +101,6 @@
     return block.busyDate + '|' + block.startTime;
   }
 
-  // ----- what is busy -----
   function LiveBlocks() {
     return listing.blocks.filter((block) => !pendingDeletes.has(BlockKey(block)));
   }
@@ -123,7 +110,6 @@
   function BusyHoursOn(isoDate) {
     return BlocksOn(isoDate).reduce((total, block) => total + block.lengthHours, 0);
   }
-  // I say, for each start hour of the day, whether a block covers it.
   function BusyFlagsOn(isoDate) {
     const flags = listing.startOptions.map(() => false);
     BlocksOn(isoDate).forEach((block) => {
@@ -136,7 +122,6 @@
     return flags;
   }
 
-  // ----- drop-downs of the exact-time form -----
   function HideFieldErrors() {
     FieldNames.forEach((fieldName) => Surge.HideText(document.getElementById(fieldName + '-error')));
   }
@@ -165,7 +150,6 @@
     if (selectedDate && selectableSet.has(selectedDate)) dateSelect.value = selectedDate;
   }
 
-  // ----- the month calendar -----
   function ShowMonthOfDate(isoDate) {
     const parts = ParseIsoDate(isoDate);
     viewYear = parts.year;
@@ -243,7 +227,6 @@
       calendarGrid.appendChild(week);
     }
   }
-  // I clamp a date to the months the calendar covers, then show its month.
   function FocusDate(isoDate) {
     if (MonthNumber(isoDate) < firstMonth || MonthNumber(isoDate) > lastMonth) return;
     focusedDate = isoDate;
@@ -276,7 +259,6 @@
     if (!dayButton || !selectableSet.has(dayButton.dataset.date)) return;
     const isoDate = dayButton.dataset.date;
     ChooseDate(isoDate, false);
-    // The calendar is drawn again, so keyboard focus goes back to the day that was chosen.
     const chosen = calendarGrid.querySelector('[data-date="' + isoDate + '"]');
     if (chosen) chosen.focus({ preventScroll: true });
   }
@@ -288,7 +270,6 @@
     RenderCalendar();
   }
 
-  // ----- the chosen day: hour strip, picked range, blocks -----
   function ClearPick() {
     pick = { stage: 'none', anchor: -1, from: -1, to: -1 };
   }
@@ -316,7 +297,6 @@
       hourStrip.appendChild(slot);
     });
   }
-  // I set each hour's look and words from what is busy and what is picked; the buttons stay in place so a drag is not broken.
   function UpdateHourStrip() {
     const flags = BusyFlagsOn(selectedDate);
     const low = pick.stage === 'none' ? -1 : Math.min(pick.from, pick.to);
@@ -366,7 +346,6 @@
     if (suppressNextClick) { suppressNextClick = false; return; }
     PickHour(Number(slot.dataset.index));
   }
-  // A mouse drag from one hour to another picks the range at once; touch uses the two taps.
   function HandleStripPointerDown(event) {
     if (event.pointerType === 'touch' || event.button !== 0) return;
     const slot = event.target.closest('.hour-slot');
@@ -420,8 +399,6 @@
     RenderDayBlocks();
   }
 
-  // ----- delete with Undo -----
-  // The block leaves the calendar and the strip at once, and its chips shrink away; the delete is only sent when the Undo time is up.
   function ChipsFor(block) {
     return Array.from(document.querySelectorAll('[data-block-key="' + BlockKey(block) + '"]'));
   }
@@ -461,7 +438,6 @@
     });
   }
 
-  // ----- coming up: one line per day -----
   function RenderUpcoming() {
     const blocks = LiveBlocks();
     const byDate = new Map();
@@ -490,7 +466,6 @@
     }));
   }
 
-  // I draw the page from the latest answer.
   function Render() {
     loadingMessage.hidden = true;
     loadingSkeleton.hidden = true;
@@ -525,7 +500,6 @@
     if (!RunIsFree(flags, pick.from, pick.to)) ClearPick();
   }
 
-  // I load the person's busy time and choices from the server.
   async function LoadAvailability() {
     const result = await Surge.GetJson('/api/availability');
     if (result.status === 403) {
@@ -543,7 +517,6 @@
     Render();
   }
 
-  // I send the picked hours as one block and show either the refusal or the updated page.
   async function SubmitPickedHours() {
     if (pick.stage === 'none') return;
     Surge.HideText(pageError);
@@ -564,7 +537,6 @@
     });
   }
 
-  // I send a block typed into the exact-time form and show either the refusal or the updated list.
   async function SubmitBusyTime(event) {
     event.preventDefault();
     HideFieldErrors();
@@ -587,7 +559,6 @@
     });
   }
 
-  // I sign the person out and return to the first page, even if the request fails.
   async function SignOut() {
     try {
       await Surge.PostJson('/api/auth/logout', {});
@@ -596,7 +567,6 @@
     }
   }
 
-  // I run the load again from the Retry button. A second failure draws its own message, so I never throw.
   async function RetryLoadAvailability() {
     try {
       await LoadAvailability();
@@ -605,7 +575,6 @@
     }
   }
 
-  // I report a lost connection in words instead of failing silently.
   function ReportConnectionProblem() {
     Surge.ShowText(pageError, "We couldn't reach the server. Please check your connection and try again.");
   }

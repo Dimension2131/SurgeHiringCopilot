@@ -1,6 +1,5 @@
 'use strict';
 
-// I keep the numbers, codes and wording behind interview scoring here, so they can change in one place.
 const ScoreLimits = Object.freeze({
   MIN_SCORE: 1,
   MAX_SCORE: 5,
@@ -8,14 +7,11 @@ const ScoreLimits = Object.freeze({
   LIST_MAX_ROWS: 200,
 });
 
-// A rubric row is either something I can read from a CV (a skill) or something only an interview can show
-// (Communication and the other general criteria). VacancyStore.js stores these two words in assessment_scope.
 const RubricScopes = Object.freeze({
   CV: 'CV',
   INTERVIEW: 'INTERVIEW',
 });
 
-// I describe where a sheet stands: open for scoring, too early, or closed for good reasons.
 const ScoringStates = Object.freeze({
   OPEN: 'OPEN',
   NOT_YET: 'NOT_YET',

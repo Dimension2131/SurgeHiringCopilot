@@ -2,10 +2,8 @@
 
 const { Brand } = require('./Brand');
 
-// I keep the values and wording of calendar invites here, so they can change in one place.
 const CalendarMethods = Object.freeze({ REQUEST: 'REQUEST', CANCEL: 'CANCEL' });
 
-// Sri Lanka has no daylight saving, so one fixed offset turns a company date and time into UTC.
 const CalendarSettings = Object.freeze({
   COMPANY_UTC_OFFSET: '+05:30',
   FILE_NAME: 'interview.ics',

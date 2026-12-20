@@ -1,6 +1,5 @@
 'use strict';
 
-// I keep the statuses, timings and stage plans of tracked AI operations here.
 const { CanViewScreening } = require('./ScreeningPermissions');
 const { CanReviewRequests } = require('./RequestPermissions');
 const { CanManageQuestionPacks } = require('./QuestionPackRules');
@@ -16,12 +15,10 @@ const HeartbeatIntervalMs = 15000;
 const StaleHeartbeatMs = 45000;
 const FinishedRetentionDays = 30;
 
-// An indeterminate stage is one whose completion cannot be measured, so no percentage is shown during it.
 const Stage = (key, label, indeterminate = false) => Object.freeze({ key, label, indeterminate });
 const Plan = (...stages) => Object.freeze(stages);
 const DraftPlan = (label) => Plan(Stage('PREPARING', 'Preparing the request'), Stage('AI_GENERATION', label, true), Stage('SAVING', 'Saving the draft'));
 
-// A stage is listed only if the code has a real point where it begins and ends.
 const StagePlans = Object.freeze({
   CV_ASSESSMENT: Plan(
     Stage('UPLOAD', 'Upload validated and stored'),
@@ -42,16 +39,12 @@ const StagePlans = Object.freeze({
     Stage('VALIDATION', 'Validating skill names, categories and weights'),
     Stage('DEDUPLICATION', 'Checking for duplicate skills'),
     Stage('SAVING', 'Saving the skill list')),
-  // The existing advert generator streams the advert but does not expose a trustworthy completion fraction.
-  // It trims the returned text and validates the completed advert before the queue saves it.
   ADVERT: Plan(
     Stage('PREPARING', 'Analysing the requisition and preparing the prompt'),
     Stage('AI_GENERATION', 'Waiting for the AI advert', true),
     Stage('FORMATTING', 'Formatting the advert text'),
     Stage('VALIDATING', 'Validating the advert'),
     Stage('SAVING', 'Saving the advert')),
-  // The rubric's criteria and weights are built from approved skills and template rules. AI drafts only the
-  // descriptions; the plan represents both the deterministic build and the later description worker.
   RUBRIC: Plan(
     Stage('REQUIREMENT_ANALYSIS', 'Reviewing approved requirements'),
     Stage('CRITERION_GENERATION', 'Building rubric criteria'),
@@ -66,8 +59,6 @@ const StagePlans = Object.freeze({
   INTERVIEW_SUMMARY: Plan(Stage('PREPARING', 'Preparing interview scores and notes'), Stage('AI_GENERATION', 'Waiting for the AI interview summary', true), Stage('VALIDATING', 'Checking the suggested next step'), Stage('SAVING', 'Saving the summary')),
 });
 
-// Non-CV operations are visible to their owner. Work without an initiating user can be shared inside the
-// existing protected screen; CV progress is limited to HR screening users.
 const ViewRules = Object.freeze({
   CV_ASSESSMENT: CanViewScreening,
   SKILLS: CanReviewRequests,
@@ -82,8 +73,6 @@ const ViewRules = Object.freeze({
 function CanViewOperation(user, operation) {
   if (!user || !operation) return false;
   if (operation.operationType === 'CV_ASSESSMENT') return CanViewScreening(user.role);
-  // An explicitly owned operation is private to that owner. Role-based sharing is reserved for system-generated
-  // work without an initiating user (for example, automatic vacancy-closure messages).
   if (operation.ownerId !== null) return operation.ownerId === user.id;
   const rule = ViewRules[operation.operationType];
   return Boolean(rule && rule(user.role));

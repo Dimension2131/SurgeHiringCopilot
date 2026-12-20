@@ -4,10 +4,6 @@ const fs = require('node:fs/promises');
 const zlib = require('node:zlib');
 const { CvFailureCategories, MakeCvExtractionError } = require('./CvExtractionErrors');
 
-// A .docx is a ZIP file, and a ZIP file can lie about its own size. These limits are checked BEFORE mammoth
-// sees the file. I read the ZIP's own directory myself (no library), then inflate every entry with a hard output
-// cap and compare the real size with the size the file claims, so a "zip bomb" is stopped at the limit instead of
-// filling memory. Nothing is ever written to disk, no relationship (link) is followed and no macro is run.
 const DocxLimits = Object.freeze({
   maxEntries: 500,
   maxEntryBytes: 25 * 1024 * 1024,
@@ -28,7 +24,6 @@ function Corrupt(message) {
   return MakeCvExtractionError(CvFailureCategories.CORRUPT_FILE, 'Invalid DOCX: ' + message);
 }
 
-// I read the ZIP directory from the end of the file, as every ZIP reader does.
 function ReadEntries(buffer) {
   if (buffer.length < 22) throw Corrupt('the file is too small.');
   const searchStart = Math.max(0, buffer.length - 65557);
@@ -62,7 +57,6 @@ function ReadEntries(buffer) {
   return entries;
 }
 
-// I return the raw compressed bytes of one entry, checking that its local header is where the directory says.
 function ReadCompressedBytes(buffer, entry) {
   const at = entry.localOffset;
   if (at + 30 > buffer.length || buffer.readUInt32LE(at) !== LocalEntrySignature) throw Corrupt('a part of the file is damaged.');
@@ -72,8 +66,6 @@ function ReadCompressedBytes(buffer, entry) {
   return buffer.subarray(start, end);
 }
 
-// I check the whole archive and return notable warnings. verifyContents=false is the cheap header-only check;
-// the worker always verifies the real inflated sizes.
 function InspectDocxArchive(buffer, { verifyContents = true } = {}) {
   const entries = ReadEntries(buffer);
   const warnings = [];
@@ -101,7 +93,6 @@ function InspectDocxArchive(buffer, { verifyContents = true } = {}) {
       const compressed = ReadCompressedBytes(buffer, entry);
       let inflated;
       try {
-        // The cap is the declared size plus one byte: a lying header produces MORE than declared and is caught below.
         inflated = entry.method === 0 ? compressed : zlib.inflateRawSync(compressed, { maxOutputLength: Math.max(1, entry.uncompressedSize + 1) });
       } catch (error) {
         if (error && error.code === 'ERR_BUFFER_TOO_LARGE') throw Unsafe('a part is larger than its header says (compression bomb)');
@@ -118,7 +109,6 @@ function InspectDocxArchive(buffer, { verifyContents = true } = {}) {
   return { entryCount: entries.length, uncompressedBytes: declaredTotal, warnings };
 }
 
-// I return chosen parts as text. The caller must have run InspectDocxArchive first, which enforces every size limit.
 function ReadDocxParts(buffer, names) {
   const parts = {};
   for (const entry of ReadEntries(buffer)) {
@@ -130,8 +120,6 @@ function ReadDocxParts(buffer, names) {
   return parts;
 }
 
-// I extract plain text. mammoth gets the already-verified bytes, never a path, and only raw text is requested
-// (images, links and styles are not read).
 async function ExtractDocxText(filePath) {
   const buffer = await fs.readFile(filePath);
   const archive = InspectDocxArchive(buffer, { verifyContents: true });

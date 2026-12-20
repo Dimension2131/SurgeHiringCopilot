@@ -3,10 +3,6 @@
 const { Roles } = require('./Roles');
 const { InterviewerKinds } = require('./RequestWorkflow');
 
-// I keep the words and limits behind phase progress here. With interview feedback enabled, an interviewer-run phase
-// is finished when every accepted panel member has scored every criterion. With feedback disabled for Sprint 1, HR
-// confirms an interviewer-run phase after the accepted interview date. HR chat and Project Lead phases are marked
-// completed by their assigned role in either mode.
 const PhaseStates = Object.freeze({
   DONE: 'DONE',
   NOT_BOOKED: 'NOT_BOOKED',
@@ -19,8 +15,6 @@ const PhaseStates = Object.freeze({
   AWAITING_COMPLETION: 'AWAITING_COMPLETION',
 });
 
-// I say which role may mark a phase of each unscored kind as completed. For a Project Lead phase the person must
-// also be the requisition's hiring manager; the service checks that part.
 const CompletingRoles = Object.freeze({
   [InterviewerKinds.HR_RECRUITER]: Roles.HR_RECRUITER,
   [InterviewerKinds.PROJECT_LEAD]: Roles.PROJECT_LEADER,
@@ -30,7 +24,6 @@ const PhaseProgressLimits = Object.freeze({
   LIST_MAX_ROWS: 200,
 });
 
-// I give the short reason shown after a phase name when a phase blocks a decision or a booking.
 const PhaseStateReasons = Object.freeze({
   NOT_BOOKED: 'not booked yet',
   PANEL_INCOMPLETE: 'panel not complete',

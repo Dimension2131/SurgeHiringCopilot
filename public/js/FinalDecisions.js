@@ -1,10 +1,5 @@
 'use strict';
 
-// I show the assigned hiring manager each shortlisted candidate with an accepted interview. Opening one loads the
-// interview scores and notes by phase, one block per phase with each panel member by name and the panel's averages,
-// with the weighted total the server calculated, and offers hire or no hire.
-// A decision HR has not sent yet is listed too, with a button to withdraw it.
-// Everything from the server goes onto the page as text.
 (function InitialiseFinalDecisionsPage() {
   const list = document.getElementById('decisions-list');
   const status = document.getElementById('decisions-status');
@@ -12,7 +7,6 @@
   const DecisionUrl = '/api/final-decisions/';
   const DecisionButtons = [{ decision: 'HIRE', label: 'Hire' }, { decision: 'NO_HIRE', label: 'No hire' }];
 
-  // I add an element with plain text to a parent.
   function AddText(parent, tagName, text, className) {
     const element = document.createElement(tagName);
     element.textContent = text;
@@ -21,14 +15,11 @@
     return element;
   }
 
-  // I draw one criterion line: its weight, the score and the note if there is one.
   function AddCriterionLine(parent, criterion) {
     const scoreText = criterion.score === null ? 'not scored' : criterion.score + ' / 5';
     AddText(parent, 'p', criterion.name + ' (weight ' + criterion.weight + '): ' + scoreText + (criterion.note ? ' — ' + criterion.note : ''));
   }
 
-  // I draw one panel member under their name, with every score and note they gave. A member whose scores are still
-  // hidden shows only whether they have finished.
   function AddMember(parent, member, isRevealed) {
     AddText(parent, 'h4', member.interviewerName);
     if (!isRevealed) {
@@ -38,7 +29,6 @@
     member.criteria.forEach((criterion) => AddCriterionLine(parent, criterion));
   }
 
-  // I draw the panel's average for each criterion, which the server calculated.
   function AddPanelAverages(parent, phase) {
     phase.criteria.forEach((criterion) => {
       const averageText = criterion.averageScore === null ? 'not scored' : criterion.averageScore + ' / 5';
@@ -46,8 +36,6 @@
     });
   }
 
-  // I draw one phase. A phase with one interviewer reads as it always did. A panel shows the averages first and then
-  // each member by name, or only a waiting note while the panel is still being scored.
   function AddPhase(parent, phase) {
     const block = document.createElement('div');
     const isPanel = phase.panelSize > 1;
@@ -62,7 +50,6 @@
     parent.appendChild(block);
   }
 
-  // I send the decision, then reload the list and say what happened.
   async function SendDecision(applicationId, decision, note, button) {
     await Surge.RunWithButtonDisabled(button, async () => {
       const result = await Surge.PostJson(DecisionUrl + applicationId, { decision, note: note.value });
@@ -75,7 +62,6 @@
     });
   }
 
-  // I draw the note box and the two decision buttons. A decision cannot be undone, so the first click only asks.
   function AddDecisionControls(parent, applicationId, sheet) {
     if (!sheet.canDecide) {
       AddText(parent, 'p', sheet.blockedReason, 'hint');
@@ -103,8 +89,6 @@
     });
   }
 
-  // I withdraw a decision HR has not sent yet. The row leaves the list at once and a notice offers Undo; the withdrawal is only
-  // sent when that time is up, so Undo just shows the row again and the server never heard about it.
   function WithdrawWithUndo(application, row) {
     Surge.CollapseRow(row);
     Surge.ShowUndoNotice('Decision withdrawn for ' + application.label + '.', {
@@ -126,7 +110,6 @@
     });
   }
 
-  // I draw one decision that has not been sent yet. Withdrawing is one click, with Undo.
   function AddDecidedApplication(application) {
     const row = document.createElement('section');
     row.className = 'screening-row';
@@ -139,7 +122,6 @@
     list.appendChild(row);
   }
 
-  // I load the scores for one candidate into their row.
   async function OpenApplication(application, body, button) {
     await Surge.RunWithButtonDisabled(button, async () => {
       const result = await Surge.GetJson(DecisionUrl + application.applicationId);
@@ -154,7 +136,6 @@
     });
   }
 
-  // I draw one waiting candidate with a button that opens the scores.
   function AddApplication(application) {
     const row = document.createElement('section');
     row.className = 'screening-row';
@@ -168,7 +149,6 @@
     list.appendChild(row);
   }
 
-  // I reload the list of candidates waiting for a decision.
   async function LoadList() {
     const result = await Surge.GetJson(DecisionUrl);
     list.replaceChildren();
@@ -182,7 +162,6 @@
     status.textContent = hasAnything ? '' : 'No candidate is waiting for a final decision.';
   }
 
-  // I run the load again from the Retry button. A second failure draws its own message, so I never throw.
   async function RetryLoadList() {
     try {
       await LoadList();

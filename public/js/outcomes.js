@@ -1,9 +1,5 @@
 'use strict';
 
-// I show HR the outcome messages that are waiting: the AI draft for each decided application, with the subject and
-// text editable. Sending is permanent, so the first click only asks. Everything from the server goes onto the page
-// as text, and the candidate's name never appears here. HR can also keep message templates and copy one into a draft;
-// copying only fills the two fields, and sending still goes through the normal send.
 (function InitialiseOutcomesPage() {
   const list = document.getElementById('outcomes-list');
   const status = document.getElementById('outcomes-status');
@@ -31,15 +27,12 @@
   const templateError = document.getElementById('template-error');
   const templateSaveButton = document.getElementById('template-save');
   const templateCancelButton = document.getElementById('template-cancel');
-  // I keep each editable draft's row and fields here, keyed by its tick box, so bulk send uses the edited text.
   const drafts = new Map();
   let isBulkArmed = false;
   let isBulkSending = false;
-  // The saved templates, as the server last listed them, and the one being edited (null when making a new one).
   let templates = [];
   let editingTemplateId = null;
 
-  // I add an element with plain text to a parent.
   function AddText(parent, tagName, text, className) {
     const element = document.createElement(tagName);
     element.textContent = text;
@@ -48,7 +41,6 @@
     return element;
   }
 
-  // I add a labelled text field and return it.
   function AddField(parent, tagName, labelText, value, maxLength, idText) {
     const label = AddText(parent, 'label', labelText);
     const field = document.createElement(tagName);
@@ -61,7 +53,6 @@
     return field;
   }
 
-  // I add the (hidden) message that sits under a field and say so on the field, so a problem is read next to it.
   function AddFieldError(parent, field) {
     const error = AddText(parent, 'p', '', 'field-error');
     error.id = field.id + '-error';
@@ -71,7 +62,6 @@
     return error;
   }
 
-  // I show or clear the message under one field.
   function SetFieldError(field, errorElement, message) {
     errorElement.textContent = message || '';
     errorElement.hidden = !message;
@@ -79,12 +69,10 @@
     else field.removeAttribute('aria-invalid');
   }
 
-  // I list the ticked drafts.
   function ListSelectedDrafts() {
     return [...drafts].filter(([box]) => box.checked).map(([, draft]) => draft);
   }
 
-  // I keep the bulk controls true, and any change makes sending take two clicks again.
   function ShowSelection() {
     const selectedCount = ListSelectedDrafts().length;
     isBulkArmed = false;
@@ -94,15 +82,12 @@
     bulkControls.hidden = drafts.size === 0;
   }
 
-  // I wipe everything a previous action left on one draft, so no old "Not sent" or field message outlives the next try.
   function ClearDraftProblems(draft) {
     draft.problem.textContent = '';
     SetFieldError(draft.subjectField, draft.subjectError, '');
     SetFieldError(draft.bodyField, draft.bodyError, '');
   }
 
-  // I show why a send did not happen, beside the draft: the reason under the row, and any field message under its field.
-  // The draft keeps whatever HR typed. The server's own words are used when there are some.
   function ReportSendProblem(draft, result) {
     const data = result.data || {};
     const fields = data.fields || {};
@@ -113,14 +98,10 @@
     draft.DisarmSend();
   }
 
-  // I send the ticked drafts one at a time through the normal send, so each gets the same checks. One that is refused,
-  // or that fails to reach the server, never stops the others. A sent row is removed; a refused one stays, with the
-  // reason and HR's edits.
   async function SendSelected() {
     const selected = ListSelectedDrafts();
     let sentCount = 0;
     isBulkSending = true;
-    // I lock the whole page part, so nothing can be edited or sent twice while the batch runs.
     list.inert = true;
     bulkControls.inert = true;
     resultLine.textContent = '';
@@ -151,15 +132,11 @@
       ShowSelection();
     }
     const notSentCount = selected.length - sentCount;
-    // When every message went, I reload so the page is true again (a hire can queue closing messages for other candidates).
-    // When some did not, I keep their rows as they are, so HR's edits and the reasons stay in view.
     if (notSentCount === 0) await LoadList();
     resultLine.textContent = sentCount + ' sent, ' + notSentCount + ' not sent.' +
       (notSentCount > 0 ? ' The ones not sent are still listed with the reason. Reload the page to see any new messages.' : '');
   }
 
-  // I send the edited message. A success reloads the list. A refusal that means the draft changed (already sent, or the
-  // application moved on) reloads it too. Any other problem is shown beside the draft and HR's edits stay.
   async function SendMessage(draft, button) {
     resultLine.textContent = '';
     ClearDraftProblems(draft);
@@ -182,7 +159,6 @@
     });
   }
 
-  // I ask for a new draft after a failure.
   async function RetryDraft(message, button) {
     resultLine.textContent = '';
     await Surge.RunWithButtonDisabled(button, async () => {
@@ -201,7 +177,6 @@
     });
   }
 
-  // I fill a draft's template menu from the saved templates and keep the choice if that template still exists.
   function FillTemplateOptions(select) {
     const chosen = select.value;
     select.replaceChildren();
@@ -219,13 +194,10 @@
     select.disabled = templates.length === 0;
   }
 
-  // I refresh the template menu on every draft on the page, without touching what HR has typed.
   function RefreshTemplateMenus() {
     drafts.forEach((draft) => FillTemplateOptions(draft.templateSelect));
   }
 
-  // I draw a draft HR can edit and send. The first click on Send only asks for confirmation. The template picker only
-  // fills the two fields (after a confirming click, because it replaces the text), and a changed text needs a fresh confirm.
   function AddEditableDraft(row, message, limits) {
     const label = AddText(row, 'label', ' Include in bulk send', 'check');
     const box = document.createElement('input');
@@ -268,7 +240,6 @@
     drafts.set(box, draft);
     FillTemplateOptions(templateSelect);
 
-    // Typing in a field clears that field's message, so an old complaint never stays next to text HR has since fixed.
     subjectField.addEventListener('input', () => SetFieldError(subjectField, subjectError, ''));
     bodyField.addEventListener('input', () => SetFieldError(bodyField, bodyError, ''));
     row.addEventListener('input', ShowSelection);
@@ -290,7 +261,6 @@
       ClearDraftProblems(draft);
       problem.textContent = 'Template "' + template.name + '" is in the draft. Edit it if you like, then send.';
       DisarmTemplate();
-      // The text changed, so a send that was waiting for its second click must ask again, and so must a bulk send.
       DisarmSend();
       ShowSelection();
     });
@@ -305,7 +275,6 @@
     });
   }
 
-  // I draw one waiting message in the way its state allows.
   function AddMessage(message, limits) {
     const row = document.createElement('section');
     row.className = 'screening-row';
@@ -324,8 +293,6 @@
     list.appendChild(row);
   }
 
-  // I reload the list of messages waiting for HR. Anything an earlier action left on the page (the batch result line)
-  // is cleared, because it described a list that no longer exists.
   async function LoadList() {
     resultLine.textContent = '';
     let result;
@@ -346,16 +313,13 @@
     status.textContent = result.data.messages.length ? 'Name marker: ' + result.data.namePlaceholder : 'No outcome message is waiting.';
   }
 
-  // ---- Templates ----
 
-  // I clear every message on the template form.
   function ClearTemplateProblems() {
     templateError.hidden = true;
     templateError.textContent = '';
     Object.keys(templateFields).forEach((key) => SetFieldError(templateFields[key], templateFieldErrors[key], ''));
   }
 
-  // I show what the server said about a template save or delete: the form-level reason, and each field's own message.
   function ReportTemplateProblem(result) {
     const data = result.data || {};
     const fields = data.fields || {};
@@ -364,7 +328,6 @@
     templateError.hidden = false;
   }
 
-  // I put the form back to "new template".
   function ResetTemplateForm() {
     editingTemplateId = null;
     templateForm.reset();
@@ -374,7 +337,6 @@
     ClearTemplateProblems();
   }
 
-  // I load a template into the form for editing.
   function StartEditingTemplate(template) {
     ClearTemplateProblems();
     editingTemplateId = template.id;
@@ -387,7 +349,6 @@
     templateFields.name.focus();
   }
 
-  // I draw the saved templates, each with Edit and a two-click Delete.
   function RenderTemplates() {
     templatesList.replaceChildren();
     templates.forEach((template) => {
@@ -419,7 +380,6 @@
     RefreshTemplateMenus();
   }
 
-  // I reload the saved templates.
   async function LoadTemplates() {
     let result;
     try {
@@ -445,7 +405,6 @@
     return true;
   }
 
-  // I save the form as a new template, or as changes to the one being edited.
   async function SaveTemplate() {
     ClearTemplateProblems();
     const isEdit = editingTemplateId !== null;
@@ -462,7 +421,6 @@
         await LoadTemplates();
         Surge.ShowSuccessNotice(isEdit ? 'Template changed.' : 'Template saved.');
       } else if (result.status === 404) {
-        // Someone deleted it while it was being edited, so the list on screen is out of date.
         ResetTemplateForm();
         await LoadTemplates();
         templateError.textContent = (result.data && result.data.error) || 'That template was not found.';
@@ -473,7 +431,6 @@
     });
   }
 
-  // I delete a template. Drafts already filled from it keep their text.
   async function DeleteTemplate(template, button) {
     ClearTemplateProblems();
     await Surge.RunWithButtonDisabled(button, async () => {
@@ -506,7 +463,6 @@
     drafts.forEach((draft) => { draft.box.checked = selectAll.checked; });
     ShowSelection();
   });
-  // A sent message cannot be recalled, so the first click only asks.
   bulkButton.addEventListener('click', () => {
     if (isBulkSending) return;
     if (!isBulkArmed) {
@@ -517,7 +473,6 @@
     SendSelected();
   });
 
-  // The templates load first, so each draft's menu is filled when the drafts are drawn.
   LoadTemplates().catch(() => { Surge.ShowRetryableError(templatesStatus, 'I could not load the templates.', LoadTemplates); })
     .then(() => LoadList())
     .catch(() => { Surge.ShowRetryableError(status, 'I could not load the list.', LoadList); });

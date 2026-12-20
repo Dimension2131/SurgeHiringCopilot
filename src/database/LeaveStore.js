@@ -1,9 +1,7 @@
 'use strict';
 
-// I keep the SQL for staff leave here: one row for each whole day a person is away.
 const { RunInTransaction } = require('./Transactions');
 
-// I create the table on first run and return the operations on it.
 function CreateLeaveStore(db) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS leave_days (' +
@@ -20,12 +18,10 @@ function CreateLeaveStore(db) {
   };
 
   return {
-    // I list everyone's leave from a date onwards.
     ListLeaveDaysFrom(fromDate) {
       return statements.listFrom.all(fromDate).map((row) => Object.assign({}, row));
     },
 
-    // I add demo leave only while the table is empty, so a restart never adds more.
     SeedLeaveIfEmpty(userId, leaveDates) {
       RunInTransaction(db, () => {
         if (Number(statements.count.get().total) > 0) return;

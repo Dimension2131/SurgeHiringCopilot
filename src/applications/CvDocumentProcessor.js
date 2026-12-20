@@ -12,10 +12,6 @@ function CountReadable(text) {
   return String(text || '').replace(/\s/g, '').length;
 }
 
-// I turn one stored CV file into text plus a content-free diagnostics record. settings: maxPages,
-// minimumPageCharacters (a page with fewer is read by OCR), timeoutMs (wall clock for the whole CV).
-// It returns { text, diagnostics } and, when the file was readable but held almost no text, failureCategory EMPTY_TEXT.
-// It throws a named CV extraction error for everything else. Errors carry diagnostics, never text.
 function CreateCvDocumentProcessor({ settings, ocr, security = null }) {
   const MaximumPages = settings.maxPages;
   const MinimumPageCharacters = settings.minimumPageCharacters;
@@ -36,7 +32,6 @@ function CreateCvDocumentProcessor({ settings, ocr, security = null }) {
       const entry = diagnostics.pages[page.page - 1];
       entry.method = 'OCR';
       entry.rotation = result.rotation;
-      // I keep whichever reading found more text, so a sparse text layer is never thrown away for a worse scan.
       if (CountReadable(result.text) > CountReadable(page.text)) page.text = result.text;
       entry.characters = CountReadable(page.text);
       diagnostics.ocrPages += 1;
@@ -60,7 +55,6 @@ function CreateCvDocumentProcessor({ settings, ocr, security = null }) {
     try {
       Stage('FILE_SECURITY');
       const fileFindings = security ? await security.CheckFile(filePath) : [];
-      // A flagged or unscannable file is never opened by a parser.
       if (fileFindings.length) return { text: null, diagnostics, securityFindings: fileFindings };
       Stage('EXTRACTING_TEXT');
       let text;
@@ -70,7 +64,7 @@ function CreateCvDocumentProcessor({ settings, ocr, security = null }) {
       text = String(text || '').replaceAll('\u0000', '');
       diagnostics.totalCharacters = CountReadable(text);
       const pageTexts = diagnostics.pageTexts || [];
-      delete diagnostics.pageTexts; // Diagnostics must never carry CV text.
+      delete diagnostics.pageTexts; 
       Stage('CONTENT_SECURITY');
       const securityFindings = security ? await security.CheckContent({
         filePath, isDocx: mimeType === DocxMimeType, text, pageTexts, warnings: diagnostics.warnings, deadlineAtMs: started + TimeoutMs,

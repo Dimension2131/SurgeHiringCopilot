@@ -1,6 +1,5 @@
 'use strict';
 
-// I wire up the job requisitions page (the code still calls them "requests").
 (function SetUpRequestsPage() {
   const RequestFormFields = ['jobTitle', 'jobRoleId', 'seniority', 'positions', 'targetStartDate', 'reason', 'templateId', 'hiringManagerId', 'location', 'workArrangement', 'jobDescription', 'comment'];
 
@@ -20,21 +19,15 @@
   let jobRoles = null;
   let openRequest = null;
   let editingId = null;
-  // I keep a message waiting to be shown on the list (for example "that requisition doesn't exist"), because
-  // moving to the list clears the page error and the message would otherwise vanish straight away.
   let messageForList = null;
   let skillDraft = [];
-  // I remember whether the server allows hand-editing the skill list (HR_SKILL_EDIT_ENABLED). The server enforces it too.
   let skillEditingOn = false;
   let rubricDraft = [];
   const PanelPollTimers = { skills: null, advert: null };
   let loadedVacancyRequestId = null;
   let hiringManagerChoices = [];
-  // The advert length limits, matching the check in VacancyService.js.
   const AdvertMinimumCharacters = 100;
   const AdvertMaximumCharacters = 12000;
-  // The rubric groups in the order HR sees them. The codes and names match src/config/InterviewCriteriaSets.js (a test
-  // checks that they still do), because each saved row carries the code of the set it belongs to.
   const RubricSkillsGroupCode = 'SKILLS';
   const RubricGeneralGroupCode = 'GENERAL';
   const RubricInterviewScope = 'INTERVIEW';
@@ -50,8 +43,6 @@
   const RubricWaitingText = 'Waiting for the AI draft…';
   const RubricFailedText = 'The AI draft did not work. The current text is kept.';
   const RubricUnnamedText = 'Unnamed criterion';
-  // I remember which rubric groups and rows HR has open (rows by their saved id), so drawing the editor again after a
-  // save or after adding criteria puts everything back as HR left it. Both start empty, so every group starts collapsed.
   const openRubricGroups = new Set();
   const openRubricRows = new Set();
   let advertDraftDirty = false;
@@ -62,8 +53,6 @@
   let advertRevealCarry = 0;
   let advertRevealPending = false;
 
-  // I create an element with a CSS class and some text. Text goes in with textContent (never innerHTML), so
-  // anything a person typed is shown as plain text and can never run as code.
   function CreateElement(tag, className, text) {
     const element = document.createElement(tag);
     if (className) {
@@ -75,7 +64,6 @@
     return element;
   }
 
-  // I show how long the advert is against the allowed range. I count the trimmed text, as the server does.
   function UpdateAdvertCounter() {
     const length = document.getElementById('advert-text').value.trim().length;
     const counter = document.getElementById('advert-counter');
@@ -84,13 +72,11 @@
     counter.classList.toggle('is-out-of-range', length < AdvertMinimumCharacters || length > AdvertMaximumCharacters);
   }
 
-  // I clear the messages under the advert and rubric buttons, so one requisition never shows another's result.
   function ClearVacancyMessages() {
     ['advert-save-status', 'rubric-status'].forEach((id) => { document.getElementById(id).textContent = ''; });
     ['advert-error', 'rubric-error'].forEach((id) => { document.getElementById(id).hidden = true; });
   }
 
-  // I reveal generated advert text quickly without delaying the actual generation or blocking editing.
   function RevealAdvertText(target) {
     const field = document.getElementById('advert-text');
     const text = String(target || '');
@@ -116,19 +102,16 @@
     advertRevealFrame = requestAnimationFrame(StepReveal);
   }
 
-  // I stop the reveal immediately if HR starts editing or changes requisitions.
   function CancelAdvertReveal() {
     if (advertRevealFrame !== null) cancelAnimationFrame(advertRevealFrame);
     advertRevealFrame = null; advertRevealTarget = ''; advertRevealLastTime = 0; advertRevealCarry = 0;
   }
 
-  // I stop one panel's timer when its requisition is no longer visible or its job has finished.
   function StopPanelPoll(panelName) {
     if (PanelPollTimers[panelName]) clearTimeout(PanelPollTimers[panelName]);
     PanelPollTimers[panelName] = null;
   }
 
-  // I poll one panel without re-rendering the whole detail page or disturbing another panel's timer.
   function SchedulePanelPoll(panelName, requestId, refresh) {
     StopPanelPoll(panelName);
     PanelPollTimers[panelName] = setTimeout(async () => {
@@ -142,7 +125,6 @@
     }, 900);
   }
 
-  // I run a panel action once, keep its button disabled while it is in flight and report a clear result.
   async function RunPanelAction(button, errorElement, statusElement, action, successMessage, failureMessage) {
     if (!button || button.disabled) return false;
     button.disabled = true;
@@ -167,10 +149,6 @@
     }
   }
 
-  // I bring a panel on the detail page into view and give it keyboard focus, so that after a step such as "Proceed"
-  // the person lands on the work that is now waiting instead of at the top of the page. Nothing happens if the
-  // panel is hidden for this person or this status.
-  // I ask the shared progress panel to reconcile immediately after a workflow action queues background work.
   function RefreshAiProgress() { if (window.SurgeProgressUI) window.SurgeProgressUI.RefreshAll(); }
 
   function ScrollToPanel(panelId) {
@@ -181,8 +159,6 @@
     panel.scrollIntoView({ block: 'start' });
   }
 
-  // I show one of the three sections (list, form or detail) and hide the other two, then put keyboard focus on
-  // the page heading so screen reader users know the view changed.
   function ShowView(view) {
     if (view !== detailView) {
       StopPanelPoll('skills');
@@ -200,34 +176,26 @@
     }
   }
 
-  // I show a message at the top of the page for things that go wrong while loading.
   function ShowPageError(message) {
     Surge.ShowText(pageError, message);
   }
 
-  // I turn a YYYY-MM-DD date into the reader's own format (for example 5 Dec 2026).
   function FormatDate(text) {
     return new Date(text + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   }
 
-  // I turn an ISO time from the server into the reader's own date and time, in their own time zone.
   function FormatTimestamp(iso) {
     return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   }
 
-  // I build the coloured label that shows a requisition's status. The status is always written out in words,
-  // so the meaning never depends on colour alone.
   function CreateStatusBadge(status, label) {
     return CreateElement('span', BadgeClass(status), label);
   }
 
-  // I give the CSS class for a status badge, like "badge badge-requirements-analysis". Every underscore becomes a dash.
   function BadgeClass(status) {
     return 'badge badge-' + status.toLowerCase().replace(/_/g, '-');
   }
 
-  // I remove every red message from a form and its fields, using the prefix to find each field's message
-  // element (for example "jobTitle" finds "jobTitle-error"). I call it before showing fresh errors.
   function ClearFormErrors(prefixes, summaryId) {
     prefixes.forEach((name) => {
       const message = document.getElementById(name + '-error');
@@ -238,8 +206,6 @@
     Surge.HideText(document.getElementById(summaryId));
   }
 
-  // I show the server's per-field messages under the matching fields. "idFor" maps a field name from the
-  // server to the id used on the page (they differ for the two smaller forms on the detail view).
   function ShowFieldErrors(errors, idFor, summaryId, summaryText) {
     let first = null;
     Object.keys(errors || {}).forEach((name) => {
@@ -256,8 +222,6 @@
     }
   }
 
-  // Says in words who runs a phase, from the kind stored on the template. I use it for the preview under the
-  // template choice, where the real interviewers are not known yet (the detail page shows them by name).
   function DescribeInterviewerKind(kind) {
     if (kind === 'HR_RECRUITER') {
       return 'HR recruiter';
@@ -268,13 +232,8 @@
     return 'Same job role, one level above the hire';
   }
 
-  // Fills a numbered list with the phases of an interview template (for example 1. HR chat, 2. Assignment
-  // project), including who runs each one. The detail page's phases already say who runs them and by name
-  // ("runBy", "people", "note"); the preview under the template choice only has the kind, so I fall back to it.
-  // The panel sizes chosen on the form, by phase position.
   let formPanelSizes = {};
 
-  // I put a panel size picker under each interviewer-run phase of the form's template preview.
   function AddPanelPickers(listElement, phases) {
     phases.forEach((phase, index) => {
       if (phase.interviewerKind !== 'SAME_JOB_ROLE_NEXT_LEVEL') return;
@@ -305,9 +264,6 @@
     });
   }
 
-  // I load the interview templates once and keep them in memory, so opening the form again does not ask the
-  // server every time. I return false (and show a message) if they could not be loaded, because a requisition
-  // cannot be made without choosing a template.
   async function LoadInterviewTemplates() {
     if (interviewTemplates) {
       return true;
@@ -321,8 +277,6 @@
     return true;
   }
 
-  // Loads the job roles that can be chosen and fills the job role dropdown. I load them every time the form
-  // opens (not just once), because HR may have added a new job role since the page was first loaded.
   async function LoadJobRoles() {
     const result = await Surge.GetJson('/api/job-roles');
     if (result.status !== 200) {
@@ -341,9 +295,6 @@
     return true;
   }
 
-  // I load the hiring managers a Project Leader can name and fill the dropdown. The first choice, "Me", has an
-  // empty value, which the server reads as "I am the hiring manager". I load them every time the form opens, in
-  // case IT has added or switched off a hiring manager since the page was first loaded.
   async function LoadHiringManagers() {
     const result = await Surge.GetJson('/api/requests/hiring-managers');
     if (result.status !== 200) {
@@ -354,7 +305,6 @@
     return true;
   }
 
-  // I list only the Project Leaders of the job role chosen above, keeping the current pick if it still fits.
   function ShowMatchingHiringManagers() {
     const select = document.getElementById('hiringManagerId');
     const jobRoleId = document.getElementById('jobRoleId').value;
@@ -370,10 +320,6 @@
     if (select.selectedIndex < 0) select.value = '';
   }
 
-  // I rebuild the template dropdown so it lists only the templates that fit the job role and seniority chosen
-  // above it (a template with no job role, or no seniority, fits any). I keep the current choice if that
-  // template still fits, and if exactly one template fits I pick that one, so most requisitions need no extra
-  // click. "preferredId" lets the edit form say which template was saved on the requisition.
   function ShowMatchingTemplates(preferredId) {
     const select = document.getElementById('templateId');
     const jobRoleId = document.getElementById('jobRoleId').value;
@@ -406,8 +352,6 @@
     ShowTemplatePreview();
   }
 
-  // I show the phases of whichever template is chosen in the dropdown, so the Project Leader can see what
-  // candidates will go through before submitting. I hide the list again if nothing is chosen.
   function ShowTemplatePreview() {
     const preview = document.getElementById('template-preview');
     const chosen = (interviewTemplates || []).find((template) => String(template.id) === document.getElementById('templateId').value);
@@ -418,8 +362,6 @@
     }
   }
 
-  // I ask the server who is signed in, fill in the name and role in the top bar and remember what they may do.
-  // If nobody is signed in the person goes back to the sign-in page.
   async function LoadSignedInUser() {
     const result = await Surge.GetCurrentUser();
     if (result.status === 401) {
@@ -432,8 +374,6 @@
     return true;
   }
 
-  // I load the requisitions this person may see and show them in the list, with a sentence at the top that
-  // explains what they are looking at for their role.
   async function ShowList() {
     Surge.HideText(pageError);
     if (messageForList) {
@@ -462,7 +402,6 @@
     RenderList(result.data.requests);
   }
 
-  // I run the list load again from the Retry button. A second failure draws its own message, so I never throw.
   async function RetryShowList() {
     try {
       await ShowList();
@@ -471,7 +410,6 @@
     }
   }
 
-  // The same for the detail view of one requisition.
   async function RetryShowDetail(id) {
     try {
       await ShowDetail(id);
@@ -480,7 +418,6 @@
     }
   }
 
-  // I run the first page load again from the Retry button: who is signed in, then the view the address names.
   async function RetryStartPage() {
     try {
       if (await LoadSignedInUser()) await ShowViewForAddress();
@@ -489,8 +426,6 @@
     }
   }
 
-  // I fill the table with one row per requisition. The job title is a real link to the detail view, so it
-  // works with the keyboard too. When there are none I show a friendly message instead of an empty table.
   function RenderList(requests) {
     const table = document.getElementById('request-table');
     const empty = document.getElementById('empty-state');
@@ -507,7 +442,6 @@
       empty.textContent = 'There are no job requisitions yet.';
     }
 
-    // Every cell carries its column name. A wide screen ignores it; a phone turns each row into a card and shows it as the label.
     const Labelled = (cell, label) => { cell.dataset.label = label; return cell; };
     requests.forEach((request) => {
       const row = document.createElement('tr');
@@ -530,10 +464,6 @@
     });
   }
 
-  // Loads one requisition and shows it in the detail view. If it does not exist (or is not theirs to see) the
-  // server says 404, and I send the person back to the list with a message. When HR opens a submitted one,
-  // I first ask the server to move it to In review (the agreed "starts when HR opens it" rule) and load it again,
-  // so HR sees the review buttons straight away and the Project Leader can no longer edit it underneath them.
   async function ShowDetail(id) {
     StopPanelPoll('skills');
     StopPanelPoll('advert');
@@ -557,7 +487,6 @@
     ShowView(detailView);
   }
 
-  // I fill the facts list (job role, people, reason and so on) for the detail view.
   function RenderFacts(request) {
     const facts = document.getElementById('detail-facts');
     facts.replaceChildren();
@@ -580,9 +509,6 @@
     });
   }
 
-  // This is what I say for each kind of history entry, after the person's name and role. DESCRIPTION_EDITED
-  // and STATUS_CHANGED only appear on older requisitions; I keep them so old history still reads
-  // well.
   const HistoryWording = {
     SUBMITTED: 'submitted the job requisition',
     HIRING_MANAGER_CHANGED: 'changed the hiring manager',
@@ -595,8 +521,6 @@
     DESCRIPTION_EDITED: 'edited the job description',
   };
 
-  // I write one history entry in plain words, such as "Priya (HR / recruiter) sent the job requisition back for
-  // more information". Anything without its own wording falls back to naming the two statuses.
   function DescribeHistoryEntry(entry) {
     const who = entry.actorName + ' (' + entry.actorRoleLabel + ') ';
     if (HistoryWording[entry.eventType]) {
@@ -605,7 +529,6 @@
     return who + 'changed the status from ' + entry.fromStatusLabel + ' to ' + entry.toStatusLabel;
   }
 
-  // I fill the history list, oldest first, with the time and any note that went with each step.
   function RenderHistory(history) {
     const list = document.getElementById('detail-history');
     list.replaceChildren();
@@ -620,11 +543,9 @@
     });
   }
 
-  // I build the editable skill rows with DOM methods, so every HR-entered name stays plain text.
   function RenderSkillEditor(isDisabled) {
     const editor = document.getElementById('skills-editor');
     editor.replaceChildren();
-    // With manual editing off every row is read-only, whatever the caller asked for.
     const isLocked = Boolean(isDisabled) || !skillEditingOn;
     skillDraft.forEach((skill, index) => {
       const row = CreateElement('div', 'skill-row skill-reveal');
@@ -653,8 +574,6 @@
     });
   }
 
-  // I set the skill buttons. Add and Save exist only while manual editing is on; Regenerate stays available either way,
-  // and only a running generation job disables it.
   function ApplySkillButtons(isBusy) {
     ['add-must-skill', 'add-nice-skill', 'save-skills'].forEach((id) => {
       const button = document.getElementById(id);
@@ -664,12 +583,10 @@
     document.getElementById('regenerate-skills').disabled = Boolean(isBusy);
   }
 
-  // I show the note that explains why Add and Save are missing, only while HR is reviewing with editing off.
   function ShowSkillEditNote(isReview) {
     document.getElementById('skills-edit-note').hidden = !(isReview && !skillEditingOn);
   }
 
-  // I say what HR can do with the list right now, for the status line.
   function DescribeSkillReview(isReview) {
     if (!isReview) return 'Requirements analysis is ready to retry.';
     return skillEditingOn
@@ -677,7 +594,6 @@
       : 'Review the generated skills. If they are not right, use Regenerate to ask for a new list.';
   }
 
-  // I show the skill editor only during requirements review, and keep a failed generation visible for HR to retry.
   function RenderSkills(data) {
     const panel = document.getElementById('skills-panel');
     const status = document.getElementById('skills-status');
@@ -707,7 +623,6 @@
     else StopPanelPoll('skills');
   }
 
-  // I refresh only the skills job state; I replace the editor once the job finishes, never during a user's edits.
   async function RefreshSkillsPanel(requestId) {
     let result;
     try { result = await Surge.GetJson('/api/requests/' + requestId); } catch (error) {
@@ -734,10 +649,6 @@
       SchedulePanelPoll('skills', requestId, RefreshSkillsPanel);
       return;
     }
-    // When the job finishes, the server moves the requisition on (analysis to review). The status badge, the
-    // allowed buttons, the history and above all the advert and rubric panel depend on that status, so I redraw the
-    // whole detail page from the fresh answer instead of only the skills panel. Without this, the advert and rubric
-    // panel stayed hidden until the page was reloaded.
     if (openRequest && openRequest.request.id === data.request.id && openRequest.request.status !== data.request.status) {
       openRequest = data;
       RenderDetail(data);
@@ -762,7 +673,6 @@
     StopPanelPoll('skills');
   }
 
-  // I save the full edited list in one request and keep the current editor in place after success.
   async function SaveSkills() {
     if (!skillEditingOn) return;
     const requestId = openRequest.request.id;
@@ -771,7 +681,6 @@
     if (saved) RenderSkillEditor(false);
   }
 
-  // I ask Gemini for a replacement skill list and refresh only the skills panel while it is running.
   async function RegenerateSkills() {
     const requestId = openRequest.request.id;
     const queued = await RunPanelAction(document.getElementById('regenerate-skills'), document.getElementById('skills-error'), document.getElementById('skills-status'),
@@ -779,7 +688,6 @@
     if (queued) { RefreshAiProgress(); await RefreshSkillsPanel(requestId); }
   }
 
-  // I retry an initial generation that failed after its automatic provider retries.
   async function RetrySkills() {
     const requestId = openRequest.request.id;
     const queued = await RunPanelAction(document.getElementById('retry-skills'), document.getElementById('skills-error'), document.getElementById('skills-status'),
@@ -787,9 +695,6 @@
     if (queued) { RefreshAiProgress(); await RefreshSkillsPanel(requestId); }
   }
 
-  // I copy a saved rubric row into the editor's own list. "isDescriptionEdited" records that HR typed in its
-  // descriptions, so neither a late AI draft nor a save puts other text over them. "criteriaSet" says which group
-  // the row is drawn in; the server decides it, so the editor only reads it.
   function CopyRubricRow(item) {
     return {
       id: item.id, name: item.name, category: item.category, weight: item.weight, assessmentScope: item.assessmentScope || 'CV',
@@ -800,29 +705,21 @@
     };
   }
 
-  // I say whether a row is still waiting for its AI draft.
   function IsAwaitingDraft(criterion) { return ['QUEUED', 'RUNNING'].includes(criterion.draftStatus); }
 
-  // I work out which group a row is drawn in. Every saved row carries its criteria set. For a row without one I fall
-  // back the way the server does: interview criteria are general criteria and everything else is a skill.
   function FindRubricGroupCode(criterion) {
     if (RubricGroups.some((group) => group.code === criterion.criteriaSet)) return criterion.criteriaSet;
     return criterion.assessmentScope === RubricInterviewScope ? RubricGeneralGroupCode : RubricSkillsGroupCode;
   }
 
-  // I write "1 criterion" or "3 criteria" with the right form for the number.
   function FormatCount(count, singular, plural) { return count + ' ' + (count === 1 ? singular : plural); }
 
-  // I say whether one set stored on an interview phase covers a rubric row. The set must be the row's set, and when the
-  // phase names only some criteria of the set, the row's name must be one of them (an empty list means the whole set).
   function DoesPhaseSetCoverCriterion(phaseSet, criterion) {
     if (phaseSet.code !== FindRubricGroupCode(criterion)) return false;
     const namedCriteria = phaseSet.criterionNames || [];
     return namedCriteria.length === 0 || namedCriteria.some((name) => name.toLowerCase() === String(criterion.name).trim().toLowerCase());
   }
 
-  // I list the names of the phases of this requisition's template that score one row, in phase order. If the templates
-  // did not load, or the template is no longer on offer, I list nothing, and the row simply shows no chips.
   function ListPhasesScoringCriterion(criterion) {
     const templateId = openRequest && openRequest.request.templateId;
     const template = (interviewTemplates || []).find((item) => String(item.id) === String(templateId));
@@ -832,8 +729,6 @@
       .map((phase) => phase.name);
   }
 
-  // I draw the chips for the phases that score one row. They follow the name as it is typed, because a phase that
-  // names a criterion stops scoring it once the row is renamed.
   function ShowRubricChips(index) {
     const holder = document.getElementById('rubric-chips-' + index);
     if (!holder) return;
@@ -845,8 +740,6 @@
     phaseNames.forEach((phaseName) => holder.appendChild(CreateElement('span', 'phase-chip', phaseName)));
   }
 
-  // I write the one-line summary above the groups and show the "waiting" flag on every group that still has a row
-  // waiting for its AI draft, so HR can see where to look without opening anything.
   function ShowRubricSummary() {
     const summary = document.getElementById('rubric-summary');
     if (!summary) return;
@@ -862,8 +755,6 @@
       + (waitingCount > 0 ? ' ' + waitingCount + ' waiting for the AI draft.' : '');
   }
 
-  // I show the calm waiting line on the closed row, and the queued or failed line and the redraft button inside the
-  // open row. A published rubric has no redraft controls, so only the closed row's line is set there.
   function ShowRubricDraftState(index) {
     const criterion = rubricDraft[index];
     const flag = document.getElementById('rubric-row-flag-' + index);
@@ -880,7 +771,6 @@
     button.disabled = IsAwaitingDraft(criterion);
   }
 
-  // I bring newly arrived drafts into the editor without redrawing it, so typing is never interrupted.
   function MergeRubricDrafts(savedRows) {
     rubricDraft.forEach((criterion, index) => {
       const saved = savedRows.find((row) => row.id === criterion.id);
@@ -903,7 +793,6 @@
     ShowRubricSummary();
   }
 
-  // I ask for a new AI draft of one row, checking first when that would replace text HR may have written.
   async function RedraftRubricRow(index) {
     if (!openRequest) return;
     const requestId = openRequest.request.id;
@@ -921,8 +810,6 @@
     }
   }
 
-  // I make a group or a row open or closed as HR left it, and remember every later change in the given set.
-  // The key is the group's code or the row's saved id.
   function KeepOpenStateOf(details, openKeys, key) {
     details.open = openKeys.has(key);
     details.addEventListener('toggle', () => {
@@ -931,8 +818,6 @@
     });
   }
 
-  // I draw the closed line of one row: its name, category, weight and origin, plus the waiting flag. Each part has its
-  // own id, so typing in the open row can keep the closed line up to date.
   function CreateRubricRowSummary(criterion, index) {
     const summary = document.createElement('summary');
     const isInterviewCriterion = criterion.assessmentScope === RubricInterviewScope;
@@ -949,8 +834,6 @@
     return summary;
   }
 
-  // I draw the three editable fields of one row (name, category, weight). Each change goes into rubricDraft and
-  // into the row's closed line.
   function CreateRubricFields(index, isDisabled) {
     const criterion = rubricDraft[index];
     const name = document.createElement('input');
@@ -990,7 +873,6 @@
     return fields;
   }
 
-  // I draw the five score descriptions of one row. Typing in one marks the row as edited, so no AI pass overwrites it.
   function CreateRubricScoreGrid(index, isDisabled) {
     const scores = CreateElement('div', 'rubric-score-grid');
     rubricDraft[index].scoreDescriptions.forEach((description, scoreIndex) => {
@@ -1010,7 +892,6 @@
     return scores;
   }
 
-  // I draw the per-row "Redraft with AI" button and the line that says whether a draft is waiting or failed.
   function CreateRubricRedraftControls(index) {
     const controls = CreateElement('div', 'rubric-redraft');
     const redraft = CreateElement('button', 'ghost small', 'Redraft with AI');
@@ -1022,7 +903,6 @@
     return controls;
   }
 
-  // I draw one row: a closed line that opens to the chips, the editable fields and the score descriptions.
   function CreateRubricRow(index, isDisabled) {
     const criterion = rubricDraft[index];
     const row = CreateElement('details', 'rubric-row');
@@ -1037,8 +917,6 @@
     return row;
   }
 
-  // I draw one group: its closed line (name, how many criteria, the waiting flag) and its rows in rubric order.
-  // "rowIndexes" are positions in rubricDraft, which stay the numbers in the element ids.
   function CreateRubricGroup(group, rowIndexes, isDisabled) {
     const details = CreateElement('details', 'rubric-group');
     details.id = 'rubric-group-' + group.code;
@@ -1053,8 +931,6 @@
     return details;
   }
 
-  // I draw the rubric as collapsible groups of collapsible rows and keep every change in rubricDraft until HR saves it.
-  // Rows keep their order inside a group. A group with no rows is not drawn.
   function RenderRubricEditor(isDisabled) {
     const editor = document.getElementById('rubric-editor');
     editor.replaceChildren();
@@ -1062,7 +938,6 @@
       const rowIndexes = rubricDraft.map((criterion, index) => index).filter((index) => FindRubricGroupCode(rubricDraft[index]) === group.code);
       if (rowIndexes.length > 0) editor.appendChild(CreateRubricGroup(group, rowIndexes, isDisabled));
     });
-    // The chips and waiting lines look their elements up by id, so I fill them in only now that every row is in the page.
     rubricDraft.forEach((criterion, index) => {
       ShowRubricChips(index);
       ShowRubricDraftState(index);
@@ -1070,7 +945,6 @@
     ShowRubricSummary();
   }
 
-  // I load only the vacancy panel data and keep existing advert and rubric edits during every background poll.
   async function LoadVacancyEditor(request) {
     const panel = document.getElementById('vacancy-panel');
     const error = document.getElementById('vacancy-error');
@@ -1085,7 +959,6 @@
       document.getElementById('advert-text').disabled = true;
       document.getElementById('save-advert').disabled = true;
       document.getElementById('save-rubric').disabled = true;
-      // The chips on each rubric row come from the template's phases, so I make sure the templates are loaded first.
       await LoadInterviewTemplates();
     }
     const result = await Surge.GetJson('/api/vacancies/manage/' + request.id);
@@ -1107,17 +980,14 @@
       CancelAdvertReveal();
       advertText.value = advert ? advert.advertText : '';
       rubricDraft = (result.data.rubric || []).map(CopyRubricRow);
-      // A different requisition starts with every group and row collapsed.
       openRubricGroups.clear();
       openRubricRows.clear();
       RenderRubricEditor(request.status !== 'REQUIREMENTS_REVIEW');
       document.getElementById('add-missing-criteria').hidden = !result.data.hasMissingCriteria;
       ClearVacancyMessages();
     } else if (isBusy && job && job.progressMode === 'STREAMING' && job.progressText && !advertDraftDirty) {
-      // I show the provider's genuine streamed text in the editor without treating it as a saved HR edit.
       RevealAdvertText(job.progressText);
     } else if (advert && !advertDraftDirty && advertText.value !== advert.advertText) {
-      // I replace stale or partial generated text as soon as the saved advert arrives, even if the first poll missed RUNNING.
       if (advertRevealPending) { RevealAdvertText(advert.advertText); advertRevealPending = false; }
       else advertText.value = advert.advertText;
     }
@@ -1161,19 +1031,16 @@
     else StopPanelPoll('advert');
   }
 
-  // I refresh the advert job state without replacing HR's text, rubric edits or scroll position.
   async function RefreshVacancyPanel(requestId) {
     const request = openRequest && openRequest.request;
     if (!request || request.id !== requestId) return;
     await LoadVacancyEditor(request);
   }
 
-  // I keep the candidate preview in sync without interpreting advert text as HTML.
   function UpdateAdvertPreview() {
     document.getElementById('preview-advert').setAttribute('aria-expanded', String(advertPreviewOpen));
   }
 
-  // I render headings, paragraphs and bullet lists as safe DOM elements in the candidate-facing preview.
   function RenderCandidatePreview() {
     const body = document.getElementById('candidate-preview-body');
     body.replaceChildren();
@@ -1194,7 +1061,6 @@
     document.getElementById('candidate-preview-location').textContent = [openRequest.request.location, openRequest.request.workArrangement].filter(Boolean).join(' · ');
   }
 
-  // I toggle the advert preview without navigating away from the editor.
   function ToggleAdvertPreview() {
     const dialog = document.getElementById('candidate-advert-preview');
     RenderCandidatePreview();
@@ -1203,7 +1069,6 @@
     UpdateAdvertPreview();
   }
 
-  // I queue AI advert drafting for the current requisition and begin polling only its advert panel.
   async function DraftAdvert() {
     if (!openRequest) return;
     const request = openRequest.request;
@@ -1212,7 +1077,6 @@
       () => Surge.PostJson('/api/vacancies/manage/' + request.id + '/draft', {}), 'Advert generation queued. Gemini text will appear below as it arrives.', 'Could not queue advert generation.');
     if (queued) {
       RefreshAiProgress();
-      // I let the next generation replace an intentionally cleared or discarded draft.
       advertDraftDirty = false;
       document.getElementById('advert-text').value = '';
       UpdateAdvertCounter();
@@ -1227,7 +1091,6 @@
     }
   }
 
-  // I save HR's advert text without replacing the field or moving the page after success.
   async function SaveAdvert() {
     if (!openRequest) return;
     const requestId = openRequest.request.id;
@@ -1243,7 +1106,6 @@
     }
   }
 
-  // I save the complete rubric at once and leave the edited rows in place after success.
   async function SaveRubric() {
     if (!openRequest) return;
     const requestId = openRequest.request.id;
@@ -1259,12 +1121,10 @@
       rubricStatus.textContent = 'Vacancy rubric saved.';
       document.getElementById('add-missing-criteria').hidden = !hasMissingCriteria;
       RenderRubricEditor(false);
-      // The reload picks up each row's new origin and any draft that is still waiting.
       await LoadVacancyEditor(openRequest.request);
     }
   }
 
-  // I add the criteria the template needs to the end of the editor, so HR's unsaved edits to other rows stay.
   async function AddMissingCriteria() {
     if (!openRequest) return;
     const requestId = openRequest.request.id;
@@ -1281,12 +1141,10 @@
       rubricDraft = rubricDraft.concat(addedRows.map(CopyRubricRow));
       button.hidden = true;
       RenderRubricEditor(false);
-      // The new rows are queued for drafting, so I reload to show their state and keep checking.
       await LoadVacancyEditor(openRequest.request);
     }
   }
 
-  // I publish the saved advert and rubric, then update only the status and vacancy panel.
   async function PublishVacancy() {
     if (!openRequest) return;
     const request = openRequest.request;
@@ -1304,9 +1162,6 @@
     }
   }
 
-  // I fill the whole detail view and decide which action panels to show. The panels come from the server's
-  // "allowedActions" for this person and this status; the server checks the same rules again whenever someone
-  // actually uses one.
   function RenderDetail(data) {
     const request = data.request;
     const actions = data.allowedActions;
@@ -1324,8 +1179,6 @@
     document.getElementById('detail-actions').hidden = !actions.canEdit;
     document.getElementById('edit-request').textContent = request.status === 'NEEDS_INFO' ? 'Edit and resubmit' : 'Edit job requisition';
 
-    // Only older requisitions can have an HR edit, so I show the note only for those. New ones show
-    // the Project Leader's text.
     document.getElementById('detail-description').textContent = request.jobDescription;
     const note = document.getElementById('description-note');
     note.hidden = !request.descriptionWasEdited;
@@ -1356,9 +1209,6 @@
     });
   }
 
-  // I pick the saved hiring manager in the dropdown. "Me" (the empty choice) stands for the Project Leader. If
-  // the saved person is no longer in the list (IT switched them off), I add them back by name, so saving an
-  // edit does not quietly hand the requisition back to the Project Leader.
   function SelectHiringManager(request) {
     const select = document.getElementById('hiringManagerId');
     if (!request || request.hiringManagerIsRequester) {
@@ -1374,8 +1224,6 @@
     select.value = savedValue;
   }
 
-  // I open the requisition form. With no requisition it is a blank "new requisition" form. With one it is the
-  // edit form, filled in with the current values and with the optional note to HR shown.
   async function ShowForm(request) {
     Surge.HideText(pageError);
     if (!(await LoadInterviewTemplates()) || !(await LoadJobRoles()) || !(await LoadHiringManagers())) {
@@ -1408,14 +1256,11 @@
     ShowView(formView);
   }
 
-  // I send the requisition form. A new requisition is created with POST and an edit uses PATCH. On success the
-  // person lands on its detail page; on a validation problem the server's messages appear by each field.
   async function SubmitRequestForm(event) {
     event.preventDefault();
     ClearFormErrors(RequestFormFields, 'form-error');
     const payload = {};
     RequestFormFields.forEach((name) => { payload[name] = document.getElementById(name).value; });
-    // I send only the sizes of pickers on screen, so a phase from a previously chosen template is left behind.
     payload.panelSizes = {};
     const chosenTemplate = (interviewTemplates || []).find((template) => String(template.id) === payload.templateId);
     (chosenTemplate ? chosenTemplate.phases : []).forEach((phase) => {
@@ -1443,9 +1288,6 @@
     }
   }
 
-  // I send a note-carrying action (send back, proceed or withdraw) for the open requisition. On success I
-  // reload the detail page to show the new status and history; otherwise the server's message appears under
-  // the note or at the bottom of the form. If someone else acted first, the server's message explains.
   const NoteActionNotices = { 'send-back': 'Sent back.', proceed: 'Moved on.', withdraw: 'Job requisition withdrawn.' };
   async function SendNoteAction(action, noteId, errorId) {
     ClearFormErrors([noteId], errorId);
@@ -1456,7 +1298,6 @@
       if (action === 'proceed') RefreshAiProgress();
       Surge.ShowSuccessNotice(NoteActionNotices[action] || 'Done.');
       await ShowDetail(openRequest.request.id);
-      // Proceeding opens requirements analysis, whose skills panel sits far below the top of the page.
       if (action === 'proceed') ScrollToPanel('skills-panel');
     } else if (result.data && result.data.fields) {
       ShowFieldErrors(result.data.fields, () => noteId, errorId, result.data.error);
@@ -1465,15 +1306,12 @@
     }
   }
 
-  // I run this when HR presses "Send back" or "Proceed". Both buttons submit the same form; the button's value
-  // says which. The button is switched off while this runs, so a double click can't send the step twice.
   async function SubmitReviewForm(event) {
     event.preventDefault();
     const action = event.submitter && event.submitter.value === 'proceed' ? 'proceed' : 'send-back';
     await Surge.RunWithButtonDisabled(event.submitter, () => SendNoteAction(action, 'review-comment', 'review-form-error'));
   }
 
-  // I run this when the Project Leader has confirmed and pressed "Withdraw".
   async function SubmitWithdrawForm(event) {
     event.preventDefault();
     if (!document.getElementById('withdraw-confirm').checked) {
@@ -1482,9 +1320,6 @@
     await Surge.RunWithButtonDisabled(event.submitter, () => SendNoteAction('withdraw', 'withdraw-comment', 'withdraw-form-error'));
   }
 
-  // I decide what to show from the part of the address after #: nothing means the list, "new" the blank form,
-  // "edit-12" the edit form for requisition 12 and "12" the detail of requisition 12. I run it on load and every
-  // time the address changes (including the Back button).
   async function ShowViewForAddress() {
     const part = window.location.hash.replace(/^#/, '');
     if (part === 'new' && signedInUser.abilities.createRequests) {
@@ -1504,7 +1339,6 @@
     }
   }
 
-  // I sign the person out and return to the sign-in page, even if the request itself fails.
   async function SignOut() {
     try {
       await Surge.PostJson('/api/auth/logout', {});
@@ -1513,8 +1347,6 @@
     }
   }
 
-  // I connect the buttons, dropdowns and forms to the functions above, then load the person and show the view
-  // for the address.
   document.getElementById('new-request').addEventListener('click', () => { window.location.hash = '#new'; });
   document.getElementById('add-must-skill').addEventListener('click', () => { if (!skillEditingOn) return; skillDraft.push({ name: '', category: 'MUST_HAVE', weight: 3 }); RenderSkillEditor(); });
   document.getElementById('add-nice-skill').addEventListener('click', () => { if (!skillEditingOn) return; skillDraft.push({ name: '', category: 'NICE_TO_HAVE', weight: 2 }); RenderSkillEditor(); });
@@ -1537,7 +1369,6 @@
   document.getElementById('publish-vacancy').addEventListener('click', PublishVacancy);
   document.getElementById('edit-request').addEventListener('click', () => { window.location.hash = '#edit-' + openRequest.request.id; });
   document.getElementById('form-cancel').addEventListener('click', () => { window.location.hash = editingId ? '#' + editingId : ''; });
-  // On a phone the history starts folded, so the actions above it are not pushed a screen away. It stays open on a wide screen.
   if (window.matchMedia('(max-width: 40rem)').matches) document.getElementById('history-section').open = false;
   document.getElementById('withdraw-confirm').addEventListener('change', (event) => {
     document.getElementById('withdraw-submit').disabled = !event.target.checked;
@@ -1554,8 +1385,6 @@
   reviewForm.addEventListener('submit', SubmitReviewForm);
   withdrawForm.addEventListener('submit', SubmitWithdrawForm);
   window.addEventListener('hashchange', ShowViewForAddress);
-  // The back links and the section crumb are real links to /requests, so they also work without scripts. With scripts I
-  // keep the page: I only move the #part, which opens the list (or the detail the form came from) and adds a history entry.
   document.addEventListener('click', (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const link = event.target.closest ? event.target.closest('a.back-link') : null;

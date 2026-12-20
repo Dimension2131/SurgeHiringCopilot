@@ -1,16 +1,5 @@
 'use strict';
 
-// I draw the sign-in artwork. It starts as a code editor made of thick, rounded lines. The lines break into
-// pieces and the whole pack flies to the right while the camera follows it. The pack slams into the word,
-// each letter flashing as the pieces hit, and the leftover code bursts into a few code words and fades. The
-// word then holds, breaks apart and flows back into the editor.
-//
-// The word comes from LOGIN_ART_WORD in the .env file. The server puts it into the page as data-word.
-//
-// Why the word stays readable: I do not scatter dots over the letters. I draw the word once into a hidden
-// canvas, read it row by row on the same grid the code lines use, and turn every filled run of pixels into a
-// thick bar. The letters are therefore built from exactly the same kind of piece as the editor. Everything is
-// seeded, so a resize rebuilds the identical picture instead of re-rolling the dice mid-animation.
 (() => {
   const host = document.getElementById('login-artwork');
   const canvas = document.getElementById('code-artwork');
@@ -22,33 +11,30 @@
   if (!mask) return;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // The server fills in data-word. If the page was opened without it (a placeholder is still there), use RASH.
   const WORD = (() => {
     const given = (host.dataset.word || '').trim();
     return given && given.indexOf('__') !== 0 ? given : 'RASH';
   })();
 
-  // ---- Timeline, in seconds. One loop lasts CYCLE_END. ----
-  const TYPE_END = 1.6;        // first loop only: the lines type themselves in
-  const BREAK_AT = 1.9;        // lines split into pieces and loosen
+  const TYPE_END = 1.6;        
+  const BREAK_AT = 1.9;        
   const BREAK_LEN = 0.8;
-  const LAUNCH_AT = 2.7;       // the pack takes off; each piece leaves after its own small delay
-  const LAUNCH_SPREAD = 0.5;   // the letters are hit one after another within this window
-  const FLY_LEN = 2.6;         // the first pieces hit the word about FLY_LEN after launch
-  const CAMERA_LAG = 0.05;     // the camera trails the middle of the pack by this much
-  const SHEEN_AT = 6.5;        // one soft highlight sweeps across the finished word
+  const LAUNCH_AT = 2.7;       
+  const LAUNCH_SPREAD = 0.5;   
+  const FLY_LEN = 2.6;         
+  const CAMERA_LAG = 0.05;     
+  const SHEEN_AT = 6.5;        
   const SHEEN_LEN = 1.4;
-  const RETURN_AT = 10.8;      // the word breaks apart and flows back into code
+  const RETURN_AT = 10.8;      
   const RETURN_SPREAD = 0.7;
   const RETURN_LEN = 2.2;
-  const RELAX_AT = 13.7;       // the pieces rejoin into whole lines
+  const RELAX_AT = 13.7;       
   const RELAX_LEN = 0.9;
   const CYCLE_END = 15.2;
-  const STATIC_AT = 9.0;       // the moment I show when motion is switched off
-  const BURST_WORDS = 14;      // how many code words burst out of the impact
+  const STATIC_AT = 9.0;       
+  const BURST_WORDS = 14;      
 
   const TOKENS = ['const', 'return', 'async', 'await', 'function', 'class', '=>', '()', '{}', '&&', '===', 'new', 'true', 'import', 'export', 'if', 'else', 'let', 'null', '[]'];
-  // ink, slate, brand red and a lighter red; the weights roughly match how a syntax-highlighted editor looks.
   const HOME_COLOURS = [[52, 56, 62], [52, 56, 62], [119, 125, 133], [197, 31, 43], [214, 90, 99], [119, 125, 133]];
   const WORD_COLOURS = [[197, 31, 43], [197, 31, 43], [188, 27, 40], [205, 40, 52]];
   const MONO = 'ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace';
@@ -60,7 +46,6 @@
   const EaseOut = (value) => 1 - Math.pow(1 - Clamp01(value), 3);
   const Mix = (from, to, amount) => from + (to - from) * amount;
 
-  // A small seeded random number generator (mulberry32), so every build looks the same.
   function SeededRandom(seed) {
     let state = seed >>> 0;
     return () => {
@@ -78,8 +63,8 @@
   let pitch = 12;
   let tokenFont = 12;
   let gutterX = 0;
-  let wordShift = 0;      // how far to the right of the editor the word sits, in the same units as the canvas
-  let hitAt = 0;          // when most of the pieces have hit the word
+  let wordShift = 0;      
+  let hitAt = 0;          
   let impact = { x: 0, y: 0 };
   let rowCentres = [];
   let wordBars = [];
@@ -88,7 +73,6 @@
   let streaks = [];
   let caret = null;
 
-  // I draw one pill-shaped bar centred on (0, 0).
   function Pill(w, h) {
     const radius = Math.min(h / 2, w / 2);
     context.beginPath();
@@ -100,7 +84,6 @@
     context.closePath();
   }
 
-  // I cut a run of filled pixels into token-sized bars with tiny gaps, so the finished letters still look like code.
   function CutRunIntoBars(start, end, row, y, thick, rand, out) {
     const gap = Math.max(2, pitch * 0.2);
     const minimum = pitch * 2.2;
@@ -116,7 +99,6 @@
     }
   }
 
-  // I measure the word in the hidden canvas and work out the letter size and the row pitch.
   function MeasureWord() {
     maskCanvas.width = Math.max(1, Math.ceil(width));
     maskCanvas.height = Math.max(1, Math.ceil(height));
@@ -132,7 +114,6 @@
     return { size, ascent: ascent100 * size / 100, descent: descent100 * size / 100, thick: pitch * 0.78 };
   }
 
-  // I build the editor lines, the word bars and the pairing between them for the current canvas size.
   function BuildComposition() {
     const rand = SeededRandom(20261212);
     const wordInfo = MeasureWord();
@@ -152,7 +133,6 @@
     rowCentres = [];
     for (let row = 0; row < rowCount; row += 1) rowCentres.push(gridTop + row * pitch + pitch / 2);
 
-    // Word bars: every grid row that crosses a letter gives one or more runs of filled pixels.
     const targets = [];
     for (let row = 0; row < rowCount; row += 1) {
       const y = rowCentres[row];
@@ -183,12 +163,10 @@
       maxY = Math.max(maxY, bar.y);
     });
     if (!targets.length) { minX = 0; maxX = width; minY = 0; maxY = height; }
-    // A bar knows where it sits on screen when the camera is on the word (lx) and where it is in the world (x).
     targets.forEach((bar) => { bar.lx = bar.x; bar.x += wordShift; });
     wordBars = targets;
     impact = { x: (minX + maxX) / 2 + wordShift, y: (minY + maxY) / 2 };
 
-    // Editor lines: indented rows of touching tokens, with the odd blank line, like real source code.
     const pieces = [];
     const left = width * 0.1;
     const available = width * 0.8;
@@ -219,7 +197,6 @@
       });
     }
 
-    // Pair each word bar with a nearby, unused line piece. A little noise keeps the paths from looking regimented.
     const order = targets.map((_, index) => index).sort(() => rand() - 0.5);
     const used = new Set();
     bars = [];
@@ -236,7 +213,6 @@
       }
       let piece;
       if (best === null) {
-        // More bars than pieces (a very small canvas): a spare piece appears out of nothing while it travels.
         piece = { homeX: target.lx + (rand() - 0.5) * pitch * 12, homeY: target.y + (rand() - 0.5) * pitch * 12, homeW: target.w, homeH: homeThick, row: target.row, colour: HOME_COLOURS[0], spreadX: 0, spreadY: 0, tilt: (rand() - 0.5) * 0.5, revealAt: 0, spare: true };
       } else {
         used.add(best);
@@ -244,15 +220,12 @@
       }
       piece.target = target;
       piece.targetColour = WORD_COLOURS[Math.floor(rand() * WORD_COLOURS.length)];
-      piece.carrier = rand() < 0.12; // a few bars show their code word while they fly
-      // The letters are hit from left to right: the pieces for the first letters leave, and arrive, first.
+      piece.carrier = rand() < 0.12; 
       const across = maxX > minX ? (target.lx - minX) / (maxX - minX) : 0;
       piece.delay = across * LAUNCH_SPREAD * 0.7 + rand() * LAUNCH_SPREAD * 0.3;
       bars.push(piece);
     }
 
-    // Every piece the word does not need still joins the flight. It crashes into the word too, and a few of
-    // them turn into code words that burst out of the impact. The rest just break up on contact.
     debris = pieces.filter((piece) => !piece.target);
     const wordy = new Set();
     const candidates = debris.map((_, index) => index).sort(() => rand() - 0.5).slice(0, BURST_WORDS);
@@ -273,7 +246,6 @@
       const dx = target.x - piece.homeX;
       const dy = target.y - piece.homeY;
       const distance = Math.hypot(dx, dy) || 1;
-      // The paths bend only a little, so the pack reads as one stream heading right.
       const bend = (rand() < 0.5 ? -1 : 1) * Math.min(distance * 0.2, height * 0.14) * (0.4 + rand() * 0.6);
       piece.controlX = (piece.homeX + target.x) / 2 + (-dy / distance) * bend;
       piece.controlY = (piece.homeY + target.y) / 2 + (dx / distance) * bend;
@@ -285,30 +257,23 @@
       ? bars.reduce((sum, piece) => sum + LAUNCH_AT + piece.delay + FLY_LEN, 0) / bars.length
       : LAUNCH_AT + FLY_LEN;
 
-    // Speed lines that rush past while the camera moves.
     streaks = [];
     for (let index = 0; index < 30; index += 1) {
       streaks.push({ x: rand() * (width + 400), y: rand() * height, length: width * (0.08 + rand() * 0.22), speed: 0.5 + rand() * 1.1, thick: 2 + rand() * 3, red: rand() < 0.3 });
     }
 
-    // A blinking caret sits at the end of one editor line, well above the word.
     caret = null;
     const caretRow = Math.max(1, Math.floor(rowCount * 0.2));
     const rowEnds = pieces.filter((piece) => piece.row === caretRow).map((piece) => piece.homeX + piece.homeW / 2);
     if (rowEnds.length) caret = { x: Math.max(...rowEnds) + pitch * 0.7, y: rowCentres[caretRow] };
   }
 
-  // ---- Motion ----
-  // Where the camera is. It uses the same speed-up curve as the pieces, timed to the middle of the pack, so
-  // the pack stays in frame with the early pieces a little ahead and the late ones a little behind. It stops
-  // as the pack hits the word. Coming back, it follows the middle of the returning pieces the same way.
   function CameraX(time) {
     const forward = Math.pow(Clamp01((time - (LAUNCH_AT + LAUNCH_SPREAD / 2 + CAMERA_LAG)) / FLY_LEN), 1.8);
     const back = EaseInOut((time - (RETURN_AT + RETURN_SPREAD / 2)) / RETURN_LEN);
     return wordShift * Clamp01(forward - back);
   }
 
-  // How far along its path a piece is: 0 in the editor, 1 on the word. It speeds up all the way in, so it hits hard.
   function ProgressOf(piece, time) {
     const forward = Math.pow(Clamp01((time - (LAUNCH_AT + piece.delay)) / FLY_LEN), 1.8);
     const back = EaseInOut((time - (RETURN_AT + piece.delayBack)) / RETURN_LEN);
@@ -321,9 +286,6 @@
     out.y = u * u * piece.homeY + 2 * u * m * piece.controlY + m * m * piece.target.y + piece.spreadY * loose;
   }
 
-  // ---- Drawing ----
-  // The pieces were drawn for a white page: dark and mid greys. On the dark theme the greys are turned light so they show,
-  // and the red stays red. A colour partway between grey and red (while a piece changes colour) is blended by how grey it is.
   let darkTheme = Boolean(window.SurgeTheme && window.SurgeTheme.IsDark());
   function ForTheme(colour) {
     if (!darkTheme) return colour;
@@ -356,7 +318,6 @@
     const landed = time - arrive;
     const loose = spread * (1 - m);
 
-    // Debris breaks up on contact; on the way back it re-forms out of nothing.
     let alpha = 1;
     if (piece.debris) alpha = back > 0 ? Smooth(back * 4) : landed > 0 ? 1 - Smooth(landed / 0.3) : 1;
     if (alpha <= 0.01) return;
@@ -370,7 +331,6 @@
     let x = here.x;
     let y = here.y;
 
-    // The code words that burst out of the impact drift away from its centre while they fade.
     const bursting = piece.burst && back === 0 && landed > 0;
     if (bursting) {
       const away = Math.hypot(x - impact.x, y - impact.y) || 1;
@@ -384,7 +344,6 @@
     const screenX = x - camX;
     if (screenX < -width * 0.3 - piece.homeW || screenX > width * 1.3 + piece.homeW) return;
 
-    // A bar that has just landed squashes and flashes white-hot for a moment.
     const bump = !piece.debris && back === 0 && landed > 0 ? Math.exp(-landed * 8) : 0;
     let w = Mix(piece.homeW, piece.target.w, m) * (m === 0 ? reveal : 1) * (1 - 0.18 * bump);
     const h = Mix(piece.homeH, piece.target.h, m) * (1 + 0.5 * bump);
@@ -396,7 +355,6 @@
 
     let rotation = piece.tilt * (loose + 1.5 * Math.sin(Math.PI * m));
     if (speed > 120 && streak > 1) {
-      // Fast pieces stretch along their path and point where they are heading.
       let heading = Math.atan2(vy, vx);
       if (heading > Math.PI / 2) heading -= Math.PI;
       if (heading < -Math.PI / 2) heading += Math.PI;
@@ -451,7 +409,6 @@
     }
   }
 
-  // The flash, the two shock rings and the faint outline of the word that the pack is flying towards.
   function DrawImpact(time, camX) {
     const age = time - hitAt;
     const centreX = impact.x - camX;
@@ -469,7 +426,6 @@
     }
     const flash = 0.32 * Math.exp(-Math.pow(age / 0.45, 2));
     if (flash > 0.01) {
-      // The glow must fade out before it reaches the top and bottom of the canvas, or its edge shows as a line.
       const gradient = context.createRadialGradient(centreX, impact.y, 0, centreX, impact.y, Math.min(width * 0.6, height * 0.5));
       gradient.addColorStop(0, 'rgba(197,31,43,' + flash + ')');
       gradient.addColorStop(1, 'rgba(197,31,43,0)');
@@ -505,7 +461,6 @@
   function DrawAt(time, isFirstLoop) {
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, canvas.width, canvas.height);
-    // The camera shakes as the pack hits the word, and settles within about a second.
     const hitAge = Math.abs(time - hitAt);
     const shake = reducedMotion || hitAge > 1.6 ? 0 : 8 * Math.exp(-hitAge * 4.5);
     context.setTransform(ratio, 0, 0, ratio, shake * Math.sin(time * 57) * ratio, shake * 0.6 * Math.cos(time * 43) * ratio);
@@ -524,7 +479,6 @@
     for (const piece of debris) DrawPiece(piece, time, spread, isFirstLoop, camX, sheenCentre);
     for (const piece of bars) DrawPiece(piece, time, spread, isFirstLoop, camX, sheenCentre);
 
-    // The caret blinks only while the editor is whole: at the start and just before the loop restarts.
     const editorVisible = time < BREAK_AT + 0.2 || time > RELAX_AT + RELAX_LEN * 0.6;
     if (caret && editorVisible && !reducedMotion && Math.floor(time * 1.8) % 2 === 0) {
       context.fillStyle = 'rgb(197,31,43)';
@@ -532,7 +486,6 @@
     }
   }
 
-  // ---- Sizing, running and pausing ----
   let frameId = 0;
   let startedAt = 0;
   let pausedAt = 0;
@@ -570,20 +523,16 @@
     pausedAt = window.performance.now();
   }
 
-  // On a theme change the next frame already uses the new colours; with reduced motion nothing is running, so I draw once.
   if (window.SurgeTheme) {
     window.SurgeTheme.OnChange((dark) => { darkTheme = dark; if (reducedMotion) DrawAt(STATIC_AT, false); });
   }
 
   Resize();
   Start();
-  // I rebuild after the size has settled, not on every pixel of a drag, and I keep the animation's clock running.
   new ResizeObserver(() => {
     window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(Resize, 120);
   }).observe(host);
-  // I pause while the tab is hidden, and I also restart after the Back button restores this page from memory
-  // (the browser keeps the page alive but my pagehide handler has stopped the frames).
   document.addEventListener('visibilitychange', () => (document.hidden ? Stop() : Start()));
   window.addEventListener('pagehide', Stop);
   window.addEventListener('pageshow', (event) => { if (event.persisted) Start(); });

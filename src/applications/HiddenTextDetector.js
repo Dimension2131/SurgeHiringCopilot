@@ -1,7 +1,5 @@
 'use strict';
 
-// Finds text a program reads but a person cannot see. The evidence validator only proves a quotation is in
-// the CV, not that anyone could see it; this closes that gap. Findings never contain CV text.
 const fs = require('node:fs/promises');
 const { ReadDocxParts } = require('./DocxExtractor');
 const { Finding, NormaliseForScan } = require('./CvTextHeuristics');
@@ -11,11 +9,9 @@ const TinySize = 2;
 const NearWhite = 0.95;
 
 function Words(text) {
-  // Latin words only: OCR in another script depends on installed language data and would cause false alarms.
   return NormaliseForScan(text).toLowerCase().match(/[a-z0-9]{3,}/g) || [];
 }
 
-// A hidden passage is a line of 4+ words of which at least three quarters are nowhere in the picture of the page.
 function CountUnseenLines(layerText, seenText) {
   const seen = new Set(Words(seenText));
   return String(layerText || '').split('\n').filter((line) => {
@@ -29,7 +25,6 @@ function IsNearWhite(value) {
   return Boolean(match) && match.slice(1).every((part) => parseInt(part, 16) / 255 >= NearWhite);
 }
 
-// I walk the drawing commands and collect text drawn white or in an invisible rendering mode.
 function CollectStyledHiddenText(operators, OPS) {
   let state = { white: false, mode: 0 };
   const stack = [];
@@ -47,7 +42,6 @@ function CollectStyledHiddenText(operators, OPS) {
   return hidden;
 }
 
-// ocr may be null. pagesToCheck are pages whose text came from the text layer (OCR pages are visible by nature).
 async function InspectPdf({ filePath, pagesToCheck, pageTexts, ocr, deadlineAtMs }) {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task = pdfjs.getDocument({ data: new Uint8Array(await fs.readFile(filePath)), isEvalSupported: false, useSystemFonts: true, verbosity: 0 });
@@ -61,7 +55,6 @@ async function InspectPdf({ filePath, pagesToCheck, pageTexts, ocr, deadlineAtMs
     for (const number of pagesToCheck) {
       const page = await document.getPage(number);
       links += (await page.getAnnotations()).filter((item) => item.subtype === 'Link' && item.url).length;
-      // Text placed off the page needs no check: pdf.js drops it, so it never reaches the extracted text.
       const items = (await page.getTextContent()).items.filter((item) => item.str && item.str.trim());
       const tiny = items.filter((item) => Math.hypot(item.transform[2], item.transform[3]) < TinySize).map((item) => item.str).join(' ');
       const styled = CollectStyledHiddenText(await page.getOperatorList(), pdfjs.OPS);
@@ -72,7 +65,6 @@ async function InspectPdf({ filePath, pagesToCheck, pageTexts, ocr, deadlineAtMs
         try { seen = (await ocr.OcrPage({ filePath, pageNumber: number, deadlineAtMs })).text; } catch (error) { seen = null; }
       }
       if (seen !== null) {
-        // White text on a dark banner is normal design: it is cleared here because the picture shows it.
         const visible = new Set(Words(seen));
         const missing = suspicious.filter((word) => !visible.has(word)).length;
         if (CountUnseenLines(pageTexts[number - 1], seen) || missing >= 4) {
@@ -100,14 +92,13 @@ function IsDark(fill) {
   return (r + g + b) / 3 < 180;
 }
 
-// I read the three properties that hide Word text, from a run's or a style's XML.
 function ReadProperties(xml) {
   const result = {};
   if (IsOn(xml, 'vanish')) result.vanish = true;
   const color = Attribute(xml, 'color', 'val');
   if (color) result.white = IsNearWhite('#' + color);
   const size = Attribute(xml, 'sz', 'val');
-  if (size) result.tiny = Number(size) <= TinySize * 2; // Word sizes are half points.
+  if (size) result.tiny = Number(size) <= TinySize * 2; 
   return result;
 }
 

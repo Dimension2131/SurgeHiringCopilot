@@ -1,17 +1,12 @@
 'use strict';
 
-// I draw the question pack in two places. HR gets a panel under a shortlisted candidate's card to draft, edit, approve
-// and delete the pack. An interviewer gets a read-only list of the approved packs for candidates they accepted.
-// Everything from the server goes onto the page as text, never as HTML.
 (function InitialiseQuestionPacks() {
   const PackStatuses = Object.freeze({ QUEUED: 'QUEUED', RUNNING: 'RUNNING', DRAFTED: 'DRAFTED', NO_GAPS: 'NO_GAPS', FAILED: 'FAILED' });
   const PollIntervalMilliseconds = 3000;
   const ConfirmWindowMilliseconds = 5000;
   const PackPath = '/api/question-packs/applications/';
-  // I use these only until the server has sent its own limits; they match QuestionPackLimits on the server.
   const DefaultLimits = Object.freeze({ maxQuestions: 8, topicMax: 80, questionMax: 400, goodAnswerMax: 600 });
 
-  // I make a small element with plain text in it.
   function MakeText(tagName, className, text) {
     const element = document.createElement(tagName);
     if (className) element.className = className;
@@ -19,7 +14,6 @@
     return element;
   }
 
-  // I make a button that runs its work on a click.
   function MakeButton(label, className, work) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -29,7 +23,6 @@
     return button;
   }
 
-  // I make a button that must be clicked twice: the first click changes its words, and it goes back after a few seconds.
   function MakeTwoClickButton(label, confirmLabel, className, work) {
     let isArmed = false;
     let timer = null;
@@ -52,7 +45,6 @@
     return button;
   }
 
-  // I draw one editable question: topic, question, what a good answer shows, and a Delete button.
   function BuildQuestionEditor(item, index, limits, fieldErrors, onChange, onDelete) {
     const box = document.createElement('div');
     box.className = 'question-pack-item';
@@ -80,7 +72,6 @@
     return box;
   }
 
-  // I build the HR panel for one shortlisted application. I load the pack, draw it, and poll while the AI is working.
   function BuildHrPanel(application) {
     const panel = document.createElement('div');
     panel.className = 'panel-fields question-pack';
@@ -95,13 +86,11 @@
     let fieldErrors = {};
     let pollTimer = null;
 
-    // I show one line under the panel's title, as an error or as plain information.
     function ShowMessage(text, isError) {
       message.textContent = text;
       message.className = isError ? 'error' : 'hint';
     }
 
-    // I take in a pack the server sent and draw it again.
     function TakePack(data) {
       pack = data.pack;
       limits = data.limits || limits;
@@ -111,7 +100,6 @@
       DrawPack();
     }
 
-    // I ask the server for the current pack.
     async function LoadPack() {
       const result = await Surge.GetJson(PackPath + application.applicationId);
       if (result.status !== 200 || !result.data) {
@@ -122,7 +110,6 @@
       TakePack(result.data);
     }
 
-    // I run the load again from the Retry button. A second failure draws its own message, so I never throw.
     async function RetryLoadPack() {
       try {
         await LoadPack();
@@ -132,7 +119,6 @@
       }
     }
 
-    // I send one action and draw the answer, or show why it was refused.
     async function SendAction(action, payload, successText) {
       const result = await Surge.PostJson(PackPath + application.applicationId + '/' + action, payload || {});
       if (result.status !== 200 || !result.data) {
@@ -147,7 +133,6 @@
       return true;
     }
 
-    // I draw the state: nothing yet, drafting, no gaps, failed, or a list of questions to review.
     function DrawPack() {
       clearTimeout(pollTimer);
       body.replaceChildren();
@@ -195,7 +180,6 @@
       RefreshApproveButton();
     }
 
-    // Approve only makes sense for saved text, so I switch it off while there are unsaved edits.
     function RefreshApproveButton() {
       const approveButton = Array.from(body.querySelectorAll('button')).find((button) => button.textContent === 'Approve');
       if (!approveButton) return;
@@ -208,7 +192,6 @@
     return panel;
   }
 
-  // I draw the approved packs an interviewer may read into one container. Nothing here can be edited.
   function DrawReadablePacks(container, packs) {
     container.replaceChildren();
     if (!packs.length) { container.appendChild(MakeText('p', 'hint', 'No question packs are ready for your interviews.')); return; }
@@ -229,7 +212,6 @@
     });
   }
 
-  // I load the interviewer's readable packs and draw them.
   async function LoadReadablePacks(container) {
     const result = await Surge.GetJson('/api/question-packs/mine');
     if (result.status !== 200 || !result.data) {
@@ -241,7 +223,6 @@
     DrawReadablePacks(container, result.data.packs);
   }
 
-  // I run the load again from the Retry button. A second failure draws its own message, so I never throw.
   async function RetryLoadReadablePacks(container) {
     try {
       await LoadReadablePacks(container);

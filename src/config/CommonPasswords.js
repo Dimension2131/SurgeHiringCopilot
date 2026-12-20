@@ -1,10 +1,5 @@
 'use strict';
 
-// I keep the 1,000 most used passwords that would otherwise pass my rules (8 or more characters, a letter and a
-// number). Shorter or letters-only ones are refused anyway, so listing them would add nothing.
-// Source: SecLists by Daniel Miessler (MIT licence), Passwords/Common-Credentials/100k-most-used-passwords-NCSC.txt,
-// most used first, lowercased, ASCII without spaces, duplicates removed.
-// I use String.raw so a backslash in a password stays a backslash.
 const CommonPasswords = new Set(String.raw`
 password1 1q2w3e4r5t 1qaz2wsx myspace1 1q2w3e4r qwerty123 target123 1g2w3e4r zag12wsx gwerty123 1234qwer
 iloveyou1 fuckyou1 princess1 passer2009 abcd1234 football1 jordan23 12qwaszx 123456789a fqrg7cs493 michael1

@@ -3,7 +3,6 @@
 const fs = require('node:fs/promises');
 const { CvFailureCategories, MakeCvExtractionError } = require('./CvExtractionErrors');
 
-// A page whose items are wider than this share of the page is a full-width line (a heading, a one-column paragraph).
 const FullWidthShare = 0.6;
 const GutterBins = 120;
 
@@ -13,7 +12,6 @@ function Median(values) {
   return sorted[Math.floor(sorted.length / 2)];
 }
 
-// I join the items of one visual line, left to right, adding a space only where there is a real gap.
 function BuildLine(items) {
   const sorted = [...items].sort((a, b) => a.x - b.x);
   let text = '';
@@ -27,7 +25,6 @@ function BuildLine(items) {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-// I group items into lines from top to bottom, and return the text of each line.
 function BuildLines(items) {
   const sorted = [...items].sort((a, b) => b.y - a.y || a.x - b.x);
   const lines = [];
@@ -39,7 +36,6 @@ function BuildLines(items) {
   return lines.sort((a, b) => b.y - a.y).map((line) => BuildLine(line.items)).filter(Boolean);
 }
 
-// I look for an empty vertical strip with real text on both sides. I return its x position, or null for a one-column page.
 function FindGutter(items, pageWidth) {
   const narrow = items.filter((item) => item.width <= pageWidth * FullWidthShare);
   if (narrow.length < 8) return null;
@@ -68,7 +64,6 @@ function FindGutter(items, pageWidth) {
   const left = narrow.filter((item) => item.x + item.width / 2 < gutterX);
   const right = narrow.filter((item) => item.x + item.width / 2 >= gutterX);
   if (left.length < narrow.length * 0.2 || right.length < narrow.length * 0.2) return null;
-  // Real columns share the same height on the page. A tall block next to an unrelated short one is not a column pair.
   const Range = (list) => [Math.min(...list.map((item) => item.y)), Math.max(...list.map((item) => item.y))];
   const [leftLow, leftHigh] = Range(left);
   const [rightLow, rightHigh] = Range(right);
@@ -78,9 +73,6 @@ function FindGutter(items, pageWidth) {
   return gutterX;
 }
 
-// I put the text items of one page in reading order. A two-column page is read column by column; a heading that
-// crosses both columns splits the page into bands that are read from top to bottom.
-// items: [{ str, x, y, width, height }] with y counted upwards from the bottom of the page.
 function OrderTextItems(rawItems, pageWidth) {
   const items = rawItems.filter((item) => typeof item.str === 'string' && item.str.trim() !== '');
   if (!items.length) return '';
@@ -112,8 +104,6 @@ function ClassifyLoadError(error) {
   return MakeCvExtractionError(CvFailureCategories.CORRUPT_FILE, 'The PDF could not be opened (' + (name || 'error') + ').');
 }
 
-// I read a PDF page by page. A page that cannot be read comes back empty, so OCR gets a chance at it.
-// maxPages is checked before any page is read, so a huge file is refused without doing the work.
 async function ExtractPdfPages(filePath, { maxPages }) {
   let fileData;
   try {

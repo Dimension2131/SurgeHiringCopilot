@@ -1,29 +1,21 @@
 'use strict';
 
-// I let HR keep reusable outcome message templates: a name, a subject and a message. A template is only text to copy
-// into a draft. I never send anything and I never touch an outcome message, so the draft, the send-once rule and the
-// status checks all stay exactly as the outcome service has them. The template text follows the same limits as a message
-// HR sends, so a template can always be applied and sent as it is.
 const { CanViewScreening } = require('../config/ScreeningPermissions');
 const { OutcomeLimits, TemplateLimits, TemplateMessages, CandidateNamePlaceholder } = require('../config/OutcomeMessageRules');
 
-// I say whether a value is a whole number above zero. I use it for every id that arrives from a browser.
 function IsPositiveInteger(value) {
   return Number.isInteger(value) && value > 0;
 }
 
-// I use one response shape for the expected failures, the same as the outcome service.
 function Refuse(status, error, fields) {
   return { ok: false, status, error, fields };
 }
 
-// I give the browser a template without the internal ids of who changed it.
 function ToPublicTemplate(row) {
   return { id: row.id, name: row.name, subject: row.subject, body: row.body, updatedAt: row.updatedAt };
 }
 
 function CreateOutcomeTemplateService({ templateStore, logger }) {
-  // I check what HR typed and say which field is wrong. On success I return the trimmed values.
   function ReadTemplateInput(input) {
     const fields = {};
     const body = input || {};
@@ -38,7 +30,6 @@ function CreateOutcomeTemplateService({ templateStore, logger }) {
     return Object.keys(fields).length > 0 ? { fields } : { values };
   }
 
-  // I list every template for HR.
   function ListTemplates(user) {
     if (!CanViewScreening(user.role)) return Refuse(403, TemplateMessages.NO_ACCESS);
     return {
@@ -48,7 +39,6 @@ function CreateOutcomeTemplateService({ templateStore, logger }) {
     };
   }
 
-  // I save a new template. Names are unique, ignoring capital letters.
   function CreateTemplate(user, input) {
     if (!CanViewScreening(user.role)) return Refuse(403, TemplateMessages.NO_ACCESS);
     const read = ReadTemplateInput(input);
@@ -59,7 +49,6 @@ function CreateOutcomeTemplateService({ templateStore, logger }) {
     return { ok: true, status: 201, template: ToPublicTemplate(templateStore.FindById(saved.id)) };
   }
 
-  // I change a template's name, subject and message.
   function UpdateTemplate(user, templateId, input) {
     if (!CanViewScreening(user.role)) return Refuse(403, TemplateMessages.NO_ACCESS);
     if (!IsPositiveInteger(templateId) || !templateStore.FindById(templateId)) return Refuse(404, TemplateMessages.NOT_FOUND);
@@ -72,7 +61,6 @@ function CreateOutcomeTemplateService({ templateStore, logger }) {
     return { ok: true, status: 200, template: ToPublicTemplate(templateStore.FindById(templateId)) };
   }
 
-  // I delete a template. Drafts already filled from it keep their text.
   function DeleteTemplate(user, templateId) {
     if (!CanViewScreening(user.role)) return Refuse(403, TemplateMessages.NO_ACCESS);
     if (!IsPositiveInteger(templateId) || !templateStore.DeleteTemplate(templateId)) return Refuse(404, TemplateMessages.NOT_FOUND);

@@ -1,8 +1,5 @@
 'use strict';
 
-// I let HR draft, edit, approve and delete the question pack of a shortlisted candidate, and I let an interviewer read
-// an approved pack. The code finds the gaps and their order; the AI only writes a question and a "good answer shows"
-// line for each gap (see DraftQuestionPack in GeminiClient). Nothing here blocks booking: no booking rule reads a pack.
 const { AnonymousLabelPrefix } = require('../applications/ScreeningService');
 const { ApplicationStatuses } = require('../config/ApplicationWorkflow');
 const { RequestStatuses } = require('../config/RequestWorkflow');
@@ -13,13 +10,10 @@ const {
 const ScoredStatus = 'ASSESSED';
 const MustHaveCategory = 'MUST_HAVE';
 
-// I use one response shape for the expected failures.
 function Refuse(status, error, fields) {
   return { ok: false, status, error, fields };
 }
 
-// I order two gaps: must-haves first, then the heavier weight, then "no evidence" before "partly met", then by name,
-// so the order is the same every time for the same CV.
 function CompareGaps(first, second) {
   const firstIsMustHave = first.category === MustHaveCategory ? 0 : 1;
   const secondIsMustHave = second.category === MustHaveCategory ? 0 : 1;
@@ -29,8 +23,6 @@ function CompareGaps(first, second) {
   return String(first.skillName).localeCompare(String(second.skillName));
 }
 
-// I find the gaps in a stored list of CV judgements: skills marked partial or not found, ordered by CompareGaps, at
-// most the pack limit. Each gap gets a number the AI answers by. Only a partly met skill keeps its evidence quote.
 function FindQuestionGaps(judgements) {
   return (Array.isArray(judgements) ? judgements : [])
     .filter((judgement) => judgement && GapJudgements.includes(judgement.judgement) && typeof judgement.skillName === 'string' && judgement.skillName.trim())
@@ -46,7 +38,6 @@ function FindQuestionGaps(judgements) {
     }));
 }
 
-// I check one question HR typed and say what is wrong with it, if anything.
 function FindQuestionProblems(item) {
   const problems = {};
   if (!item || typeof item !== 'object' || typeof item.question !== 'string' || typeof item.goodAnswer !== 'string') {
@@ -65,9 +56,7 @@ function FindQuestionProblems(item) {
   return problems;
 }
 
-// I build the question service. onDraftQueued wakes the AI worker after a draft has been queued.
 function CreateQuestionPackService({ questionStore, logger, onDraftQueued = () => {}, operationProgressService = null }) {
-  // I describe a pack for HR: its state, the text HR sees for the two states with no questions, and the questions.
   function DescribePackForHr(pack) {
     if (!pack) return { status: null, questions: [], isApproved: false, canApprove: false, message: '' };
     const failureDetail = pack.status === QuestionPackStatuses.FAILED && typeof pack.errorMessage === 'string'
@@ -84,19 +73,16 @@ function CreateQuestionPackService({ questionStore, logger, onDraftQueued = () =
     };
   }
 
-  // I say what the limits are, so the page and the server agree.
   function DescribeLimits() {
     return { maxQuestions: QuestionPackLimits.MAX_QUESTIONS, topicMax: QuestionPackLimits.TOPIC_MAX_CHARACTERS, questionMax: QuestionPackLimits.QUESTION_MAX_CHARACTERS, goodAnswerMax: QuestionPackLimits.GOOD_ANSWER_MAX_CHARACTERS };
   }
 
-  // I check the caller may manage packs and that the application id is a whole number.
   function CheckManager(user, applicationId) {
     if (!user || !CanManageQuestionPacks(user.role)) return Refuse(403, QuestionPackMessages.NO_ACCESS);
     if (!Number.isInteger(applicationId) || applicationId < 1) return Refuse(404, QuestionPackMessages.NOT_FOUND);
     return null;
   }
 
-  // I return the pack of one application (or the empty state) for HR.
   function GetPackForHr(user, applicationId) {
     const refusal = CheckManager(user, applicationId);
     if (refusal) return refusal;
@@ -104,8 +90,6 @@ function CreateQuestionPackService({ questionStore, logger, onDraftQueued = () =
     return { ok: true, status: 200, pack: DescribePackForHr(questionStore.FindPack(applicationId)), limits: DescribeLimits() };
   }
 
-  // I start a draft when HR clicks "Draft question pack". With no gaps I say so and skip the AI. If questions already
-  // exist, I refuse until HR confirms, because drafting again replaces them and removes the approval.
   function DraftPack(user, applicationId, body) {
     const refusal = CheckManager(user, applicationId);
     if (refusal) return refusal;
@@ -122,7 +106,6 @@ function CreateQuestionPackService({ questionStore, logger, onDraftQueued = () =
     const gaps = FindQuestionGaps(input.judgements);
     if (!questionStore.StartPack(applicationId, gaps, user.id)) return Refuse(409, QuestionPackMessages.ALREADY_DRAFTING);
     if (gaps.length) {
-      // The queued operation is visible immediately; the worker reuses it by its application subject.
       try { if (operationProgressService) operationProgressService.Create({ operationType: 'QUESTION_PACK', subjectType: 'APPLICATION', subjectId: applicationId, ownerId: user.id }); }
       catch (error) { if (logger && typeof logger.LogWarn === 'function') logger.LogWarn('Question-pack progress could not be created: ' + error.name); }
       onDraftQueued();
@@ -131,7 +114,6 @@ function CreateQuestionPackService({ questionStore, logger, onDraftQueued = () =
     return { ok: true, status: 200, pack: DescribePackForHr(questionStore.FindPack(applicationId)), limits: DescribeLimits() };
   }
 
-  // I save HR's whole edited list (edit, delete and add are all a new list). Saving removes any approval.
   function SavePack(user, applicationId, body) {
     const refusal = CheckManager(user, applicationId);
     if (refusal) return refusal;
@@ -154,7 +136,6 @@ function CreateQuestionPackService({ questionStore, logger, onDraftQueued = () =
     return { ok: true, status: 200, pack: DescribePackForHr(questionStore.FindPack(applicationId)), limits: DescribeLimits() };
   }
 
-  // I approve a drafted pack that has at least one question. Approving twice changes nothing.
   function ApprovePack(user, applicationId) {
     const refusal = CheckManager(user, applicationId);
     if (refusal) return refusal;
@@ -166,7 +147,6 @@ function CreateQuestionPackService({ questionStore, logger, onDraftQueued = () =
     return { ok: true, status: 200, pack: DescribePackForHr(questionStore.FindPack(applicationId)), limits: DescribeLimits() };
   }
 
-  // I delete a pack, so interviewers lose it at once. HR may draft a new one later.
   function DeletePack(user, applicationId) {
     const refusal = CheckManager(user, applicationId);
     if (refusal) return refusal;
@@ -174,7 +154,6 @@ function CreateQuestionPackService({ questionStore, logger, onDraftQueued = () =
     return { ok: true, status: 200, pack: DescribePackForHr(null), limits: DescribeLimits() };
   }
 
-  // I list the approved packs an interviewer may read. Each has the neutral application number only, never a name.
   function ListPacksForInterviewer(user) {
     if (!user || !CanReadQuestionPacks(user.role)) return Refuse(403, QuestionPackMessages.NO_ACCESS);
     const packs = questionStore.ListReadableForInterviewer(user.id).map((pack) => ({

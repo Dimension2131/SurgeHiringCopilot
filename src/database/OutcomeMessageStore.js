@@ -2,20 +2,16 @@
 
 const { EnsureJobScheduleTable, NotDeferredCondition } = require('./JobSchedule');
 
-// I keep the SQL for outcome messages here. One row belongs to one decided application: what kind of outcome it is,
-// the draft the AI wrote, what HR finally sent, who sent it and when. Every value goes in as a bound parameter.
 const { RunInTransaction } = require('./Transactions');
 const { ToSqlList, AddColumnIfMissing } = require('./SchemaHelpers');
 const { ApplicationStatuses } = require('../config/ApplicationWorkflow');
 const { OutcomeKinds, OutcomeStatuses, OutcomeLimits, ClosureOutcomeLabels } = require('../config/OutcomeMessageRules');
 const { RequestStatuses } = require('../config/RequestWorkflow');
 
-// I copy a database row into an ordinary object.
 function ConvertRowToObject(row) {
   return row ? Object.assign({}, row) : undefined;
 }
 
-// I write the table's definition once, so the live table and the rebuilt one always match.
 function OutcomeTableDefinition(tableName) {
   return 'CREATE TABLE IF NOT EXISTS ' + tableName + ' (' +
     ' id INTEGER PRIMARY KEY AUTOINCREMENT,' +
@@ -36,9 +32,6 @@ function OutcomeTableDefinition(tableName) {
 
 const OutcomeQueueIndex = 'CREATE INDEX IF NOT EXISTS idx_outcome_messages_queue ON outcome_messages(status, id);';
 
-// SQLite cannot change a CHECK rule in place, so when an older table does not allow every current kind of outcome I
-// rebuild it: make the new table, copy every row, drop the old one and rename, all in one transaction. Nothing else
-// points at this table, and every row keeps its id.
 function UpgradeOutcomeKindRule(db) {
   const table = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'outcome_messages'").get();
   if (!table || Object.values(OutcomeKinds).every((kind) => table.sql.includes("'" + kind + "'"))) return;
@@ -55,15 +48,10 @@ function UpgradeOutcomeKindRule(db) {
 
 const OutcomeColumnsToCopy = 'id, application_id, outcome, status, attempts, error_message, subject, body, sent_by, requested_by, sent_at, created_at, updated_at';
 
-// These are the stages where a candidate is still in the process. When a vacancy fills or is withdrawn, each of them
-// ends as NOT_SELECTED with a message waiting for HR.
 const StagesStillInProcess = Object.freeze([ApplicationStatuses.RECEIVED, ApplicationStatuses.SHORTLISTED, ApplicationStatuses.REJECTION_RECOMMENDED]);
 
-// I create the table on first run, queue a draft for any decided application that has none yet, and return the
-// operations on it. I must be created after the hiring decision store, because I read its table.
 function CreateOutcomeMessageStore(db) {
   db.exec(OutcomeTableDefinition('outcome_messages') + OutcomeQueueIndex);
-  // Keep existing SQLite databases compatible while recording who requested a generated outcome draft.
   AddColumnIfMissing(db, 'outcome_messages', 'requested_by', 'INTEGER REFERENCES users(id)');
   UpgradeOutcomeKindRule(db);
 
@@ -140,23 +128,16 @@ function CreateOutcomeMessageStore(db) {
     ),
   };
 
-  // I recover drafts that were being written when the process stopped, and I cover decided applications from
-  // before this phase, so no outcome path stays silent. A rejection confirmed earlier now waits for HR as well.
   statements.recoverRunning.run();
   statements.backfillDecisions.run();
   statements.backfillRejections.run(ApplicationStatuses.NOT_SELECTED);
 
-  // I queue one closing message for every application still in the process on a vacancy, then end those applications
-  // as NOT_SELECTED so they leave HR's lists. I must be called inside a unit, so the messages and the stage change
-  // are saved together. I return how many messages I queued.
   function QueueClosureMessages(requestId, outcomeKind) {
     const queued = Number(statements.queueClosureMessages.run(outcomeKind, requestId).changes);
     statements.moveClosureApplications.run(ApplicationStatuses.NOT_SELECTED, requestId);
     return queued;
   }
 
-  // A vacancy closed by an older version, or by a crash between the closing and the messages, would leave people
-  // waiting for ever. I cover them on start, in one unit, so every closed vacancy ends up with its messages.
   RunInTransaction(db, () => {
     statements.listClosedWithPeople.all(RequestStatuses.FILLED, RequestStatuses.WITHDRAWN).forEach((row) => {
       const kind = row.requestStatus === RequestStatuses.FILLED ? OutcomeKinds.NOT_SELECTED_FILLED : OutcomeKinds.VACANCY_WITHDRAWN;
@@ -166,14 +147,12 @@ function CreateOutcomeMessageStore(db) {
   });
 
   return {
-    // I queue a draft for one decided application. Asking twice changes nothing.
     EnqueueDraft(applicationId, outcome, requestedBy = null) {
       statements.enqueue.run(applicationId, outcome, requestedBy);
       const queued = statements.findByApplication.get(applicationId);
       return queued && ['QUEUED', 'RUNNING'].includes(queued.status) ? queued.id : null;
     },
 
-    // I claim the oldest queued draft so two workers cannot take the same row.
     ClaimNextDraft() {
       const job = statements.nextDraft.get();
       if (!job) return undefined;
@@ -181,87 +160,69 @@ function CreateOutcomeMessageStore(db) {
       return Object.assign({}, job, { attempts: job.attempts + 1 });
     },
 
-    // I save the written draft. It only lands if the row is still being worked on, so a withdrawn decision wins.
     SaveDraft(id, subject, body) {
       return Number(statements.saveDraft.run(subject, body, id).changes) === 1;
     },
 
-    // I put a temporary failure back in the queue for another attempt.
     RetryDraft(id, message, options = {}) {
       statements.retryDraft.run(options.preserveAttempt ? 1 : 0, message, id);
     },
 
-    // I record a final failure so HR can ask for the draft again.
     FailDraft(id, message) {
       statements.failDraft.run(message, id);
     },
 
-    // I let HR ask again for a draft that failed.
     RequeueFailedDraft(id, requestedBy = null) {
       return Number(statements.requeueFailed.run(requestedBy, id).changes) === 1;
     },
 
-    // I list the outcome messages that have not been sent, oldest first. No candidate name is ever included.
     ListUnsentMessages() {
       return statements.listUnsent.all(OutcomeLimits.LIST_MAX_ROWS).map(ConvertRowToObject);
     },
 
-    // I find what the send step needs: the stage, the candidate and the name to fill in.
     FindForSend(id) {
       return ConvertRowToObject(statements.findForSend.get(id));
     },
 
-    // I mark a draft as sent with the final text and the sender. It only works on a draft, so it cannot happen twice.
     MarkSent(id, sentBy, subject, body) {
       return Number(statements.markSent.run(subject, body, sentBy, id).changes) === 1;
     },
 
-    // I stamp the hiring decision as released. A rejection confirmed in 8c has no decision row, so nothing changes.
     ReleaseDecision(applicationId) {
       statements.releaseDecision.run(applicationId);
     },
 
-    // I find who a fixed rejection goes to.
     FindRejectionRecipient(applicationId) {
       return ConvertRowToObject(statements.findRecipient.get(applicationId));
     },
 
-    // I record a message that was sent without a draft. It says false if one is already on file, so nobody gets two.
     RecordSentMessage(applicationId, outcome, subject, body, sentBy) {
       return Number(statements.insertSent.run(applicationId, outcome, subject, body, sentBy).changes) === 1;
     },
 
-    // I list held rejections on closed vacancies, for one requisition or, with no id, for all of them.
     ListHeldRejections(requestId = null) {
       return statements.listHeldRejections.all(ApplicationStatuses.REJECTION_RECOMMENDED, RequestStatuses.FILLED,
         RequestStatuses.WITHDRAWN, requestId, requestId).map((row) => row.applicationId);
     },
 
-    // I end a held rejection as NOT_SELECTED.
     EndHeldRejection(applicationId) {
       statements.endHeldRejection.run(ApplicationStatuses.NOT_SELECTED, applicationId);
     },
 
-    // I queue the closing messages for a vacancy that has just filled or been withdrawn (see QueueClosureMessages).
     QueueClosureMessages,
 
-    // I list this candidate's applications whose closing message was sent, with its kind, so the label can say
-    // "position filled" or "vacancy withdrawn" instead of "not selected".
     ListReleasedClosureOutcomes(candidateId) {
       return statements.listReleasedClosure.all(candidateId).map(ConvertRowToObject);
     },
 
-    // I throw away an unsent message when the hiring manager withdraws the decision. A sent one is never touched.
     DeleteUnsentForApplication(applicationId) {
       statements.deleteUnsent.run(applicationId);
     },
 
-    // I list this candidate's applications whose outcome has not been sent, so their label and interviews stay as before.
     ListHeldOutcomeApplicationIds(candidateId) {
       return statements.listHeld.all(candidateId).map((row) => row.applicationId);
     },
 
-    // I run several steps as one unit, so the send, the release and the in-app message are saved together or not at all.
     RunAsOneUnit(work) {
       return RunInTransaction(db, work);
     },

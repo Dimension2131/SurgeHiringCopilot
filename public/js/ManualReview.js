@@ -1,6 +1,5 @@
 'use strict';
 
-// The manual review panel. All text goes in with textContent.
 window.SurgeManualReview = (function CreateManualReview() {
   const Make = (tag, text, className) => {
     const element = document.createElement(tag);

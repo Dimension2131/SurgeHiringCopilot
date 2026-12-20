@@ -1,9 +1,6 @@
 'use strict';
 
-// I cover for a hiring manager who can no longer act. HR may only replace someone who is unavailable, so HR cannot
-// swap out a working approver for a friendlier one.
 function CreateManagerCoverService({ requestStore }) {
-  // I list the affected open vacancies, each with the people who may take over.
   function ListUnavailableHiringManagers() {
     const vacancies = requestStore.ListOpenWithUnavailableManager().map((row) => ({
       vacancyId: row.vacancyId,
@@ -14,7 +11,6 @@ function CreateManagerCoverService({ requestStore }) {
     return { ok: true, status: 200, vacancies };
   }
 
-  // I save the replacement after checking both that it is needed and that the person is allowed.
   function ReassignHiringManager(vacancyId, managerId, actorId) {
     const vacancy = ListUnavailableHiringManagers().vacancies.find((entry) => entry.vacancyId === vacancyId);
     if (!vacancy) return { ok: false, status: 409, error: 'This vacancy does not need a new hiring manager.' };

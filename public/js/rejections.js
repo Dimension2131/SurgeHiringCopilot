@@ -1,7 +1,5 @@
 'use strict';
 
-// I show the assigned hiring manager each pending rejection with HR's reason and the anonymised evidence.
-// Everything from the server goes onto the page as text.
 (function InitialiseRejectionsPage() {
   const list = document.getElementById('rejections-list');
   const status = document.getElementById('rejections-status');
@@ -15,13 +13,11 @@
   const vacancyFilter = document.getElementById('rejections-vacancy');
   const stateFilter = document.getElementById('rejections-state');
   const selectionLine = document.getElementById('rejections-selection');
-  // The server refuses a bigger batch (MaximumBatchSize in RejectionService.js).
   const MaximumBatchSize = 100;
   const ConfirmLabel = confirmButton.textContent;
   let isConfirmArmed = false;
   Surge.SetUpBackButtonProtection({ signedInPage: true });
 
-  // I add an element with plain text to a parent.
   function AddText(parent, tagName, text, className) {
     const element = document.createElement(tagName);
     element.textContent = text;
@@ -30,17 +26,14 @@
     return element;
   }
 
-  // I return the ids that are ticked.
   function ListSelectedIds() {
     return [...list.querySelectorAll('input:checked')].map((box) => Number(box.value));
   }
 
-  // I return the tick boxes of the cards the filters are showing.
   function ListShownBoxes() {
     return [...list.querySelectorAll('.screening-row:not([hidden]) input')];
   }
 
-  // I keep "Select all" and the count true, and switch the buttons off when nothing is ticked.
   function ShowSelection() {
     const shownBoxes = ListShownBoxes();
     const selectedCount = ListSelectedIds().length;
@@ -51,8 +44,6 @@
       : 'No applications match.';
   }
 
-  // I show the matching cards. A card that gets hidden is also unticked, because
-  // nobody should be rejected while they are out of sight.
   function ApplyFilters() {
     const searchText = searchBox.value.trim().toLowerCase();
     list.querySelectorAll('.screening-row').forEach((card) => {
@@ -65,7 +56,6 @@
     ShowSelection();
   }
 
-  // I offer each vacancy that has something waiting, and keep the current choice if it is still there.
   function FillVacancyFilter(applications) {
     const chosenId = vacancyFilter.value;
     const titles = new Map(applications.map((application) => [String(application.vacancyId), application.jobTitle]));
@@ -79,13 +69,11 @@
     vacancyFilter.value = titles.has(chosenId) ? chosenId : '';
   }
 
-  // I make confirming take two clicks again after anything changes.
   function DisarmConfirm() {
     isConfirmArmed = false;
     confirmButton.textContent = ConfirmLabel;
   }
 
-  // I draw one application with its tick box, reason and evidence.
   function AddApplication(application) {
     const row = document.createElement('section');
     row.className = 'screening-row';
@@ -113,12 +101,10 @@
     list.appendChild(row);
   }
 
-  // I reload the pending list.
   async function LoadPending() {
     const result = await Surge.GetJson('/api/rejections/pending');
     list.replaceChildren();
     DisarmConfirm();
-    // With nothing to act on, I show only the sentence, never an empty tick box or buttons.
     controls.hidden = !(result.status === 200 && result.data && result.data.applications.length);
     if (result.status !== 200 || !result.data) {
       Surge.ShowRetryableError(status, 'I could not load the list.', LoadPending);
@@ -130,7 +116,6 @@
     status.textContent = result.data.applications.length ? '' : 'Nothing is waiting for your decision.';
   }
 
-  // I send one decision for everything ticked, then reload and say what happened.
   async function SendDecision(action, button) {
     await Surge.RunWithButtonDisabled(button, async () => {
       const result = await Surge.PostJson('/api/rejections/' + action, { applicationIds: ListSelectedIds(), note: note.value, isHold: holdChoice.checked });
@@ -139,7 +124,6 @@
         note.value = '';
         const confirmedNotice = holdChoice.checked ? 'Rejection held.' : 'Rejection confirmed.';
         Surge.ShowSuccessNotice(action === 'confirm' ? confirmedNotice : 'Rejection overridden.');
-        // The default is put back, so one held batch does not quietly hold the next.
         document.getElementById('rejections-now').checked = true;
       } else {
         status.textContent = (result.data && result.data.error) || 'I could not save that. Please try again.';
@@ -156,7 +140,6 @@
   vacancyFilter.addEventListener('change', ApplyFilters);
   stateFilter.addEventListener('change', ApplyFilters);
   document.getElementById('rejections-mode').addEventListener('change', DisarmConfirm);
-  // A rejection sent at once cannot be undone, so the first click only asks.
   confirmButton.addEventListener('click', () => {
     if (!isConfirmArmed) {
       isConfirmArmed = true;

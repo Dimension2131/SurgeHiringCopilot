@@ -13,7 +13,6 @@ const ViewReasons = Object.freeze({ SCORE: 'Read the CV to score it', CHECK_FLAG
 const Blocked = new Set(['MALWARE', 'MALWARE_SCAN_FAILED']);
 const Refuse = (status, error) => ({ ok: false, status, error });
 
-// I draw one PDF page as a picture, so the browser never receives the candidate's file.
 async function RenderPage(filePath, page, pdftoppm) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'surge-view-'));
   try {
@@ -26,9 +25,7 @@ async function RenderPage(filePath, page, pdftoppm) {
   }
 }
 
-// renderer is an optional async (filePath, page) => PNG bytes. Without it I fall back to the pdftoppm program.
 function CreateManualReviewService({ store, vacancyStore, extractionStore, pdftoppmPath = 'pdftoppm', maxPages = 30, renderer = null }) {
-  // Only an open vacancy's CV that was set aside for a person, and is still retained, can be reviewed.
   function Load(applicationId) {
     const application = store.FindApplication(applicationId);
     if (!application || !vacancyStore.FindPublicVacancy(application.vacancyId)) return Refuse(404, 'That application was not found.');
@@ -48,7 +45,6 @@ function CreateManualReviewService({ store, vacancyStore, extractionStore, pdfto
     return loaded;
   }
 
-  // I open a review: the reasons, the skills to judge and any saved draft. No CV content is returned here.
   function GetReview(applicationId) {
     const loaded = Load(applicationId);
     if (!loaded.ok) return loaded;
@@ -60,7 +56,6 @@ function CreateManualReviewService({ store, vacancyStore, extractionStore, pdfto
     };
   }
 
-  // Every look at the CV is written down first.
   async function OpenCv(applicationId, actorId, reasonCode) {
     const loaded = CheckView(applicationId, reasonCode);
     if (!loaded.ok) return loaded;
@@ -89,7 +84,6 @@ function CreateManualReviewService({ store, vacancyStore, extractionStore, pdfto
     }
   }
 
-  // I check a draft or a finished review. Only a finished one is scored, by the same code that scores AI results.
   function SaveReview(applicationId, actorId, body = {}) {
     const loaded = Load(applicationId);
     if (!loaded.ok) return loaded;

@@ -1,6 +1,5 @@
 'use strict';
 
-// I submit the one-time token from the email link with the new password, then return to sign-in.
 (function SetUpResetPasswordPage() {
   const form = document.getElementById('reset-form');
   const message = document.getElementById('message');

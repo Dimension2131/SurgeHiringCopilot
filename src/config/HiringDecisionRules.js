@@ -2,13 +2,11 @@
 
 const { ApplicationStatuses } = require('./ApplicationWorkflow');
 
-// I keep the words and limits behind the hiring manager's final decision here, so they change in one place.
 const FinalDecisions = Object.freeze({
   HIRE: 'HIRE',
   NO_HIRE: 'NO_HIRE',
 });
 
-// I say which application stage each decision leads to. The stage locks interview scoring by itself.
 const StageAfterDecision = Object.freeze({
   HIRE: ApplicationStatuses.HIRED,
   NO_HIRE: ApplicationStatuses.NOT_SELECTED,
@@ -38,12 +36,10 @@ const DecisionMessages = Object.freeze({
   PANEL_HIDDEN_PREFIX: 'Panel scores stay hidden until every member has scored. ',
 });
 
-// I name the panel size at or below which a phase has one interviewer only, so nothing is hidden from anyone.
 const PanelScoreLimits = Object.freeze({
   SINGLE_INTERVIEWER_SIZE: 1,
 });
 
-// I name the history entry and its wording for the moment the last position is filled and the vacancy closes.
 const VacancyClosure = Object.freeze({
   EVENT_TYPE: 'FILLED',
   COMMENT: 'All positions were filled, so the vacancy closed.',

@@ -8,19 +8,15 @@ const { ClosureOutcomeLabels } = require('../config/OutcomeMessageRules');
 
 const { PdfMimeType, DocxMimeType, MinimumUsableCvCharacters } = require('./CvDocumentProcessor');
 
-// I keep application submission separate from vacancy publishing so a candidate can only apply to an open vacancy.
 function CreateApplicationService({ applicationStore, vacancyStore, applicationQueue, logger, decisionStore, outcomeStore, operationProgressService }) {
-  // I use one response shape for expected validation and permission failures.
   function Refuse(status, error) {
     return { ok: false, status, error };
   }
 
-  // I remove an uploaded temporary file whenever validation or saving does not complete.
   async function RemoveUploadedFile(file) {
     if (file && file.path) await fs.unlink(file.path).catch(() => { });
   }
 
-  // I inspect the bytes, not just the browser's file name or content type, before selecting an extractor.
   async function IdentifyCvType(file) {
     const handle = await fs.open(file.path, 'r');
     const header = Buffer.alloc(8);
@@ -50,8 +46,6 @@ function CreateApplicationService({ applicationStore, vacancyStore, applicationQ
     return null;
   }
 
-  // I accept one verified CV for one open vacancy and rely on SQLite's unique constraint for the final duplicate check.
-  // I never read the CV here: that can take minutes for a scan, so the worker does it after the candidate has their answer.
   async function SubmitApplication(user, vacancyId, file) {
     if (!user || user.role !== 'CANDIDATE') {
       return Refuse(403, 'Only candidate accounts can apply for vacancies.');
@@ -112,7 +106,6 @@ function CreateApplicationService({ applicationStore, vacancyStore, applicationQ
         originalName,
         storagePath: storedPath,
         mimeType: type.mimeType,
-        // The upload only validates and stores. The worker reads the CV (text layer, OCR or DOCX) and queues the assessment.
         extractedText: '',
         assessmentStatus: 'PENDING',
         awaitExtraction: true,
@@ -132,9 +125,6 @@ function CreateApplicationService({ applicationStore, vacancyStore, applicationQ
       return Refuse(500, 'Your application could not be saved. Please try again.');
     }
 
-    // The upload has passed the existing file, vacancy, size and duplicate checks and is safely stored. I record
-    // that completed synchronous stage, then hand the same operation to the extraction worker without claiming it
-    // is still running while the durable queue is waiting.
     if (operationProgressService) {
       try {
         const operationId = operationProgressService.Create({ operationType: 'CV_ASSESSMENT', subjectType: 'APPLICATION', subjectId: saved.id, ownerId: user.id });
@@ -156,17 +146,13 @@ function CreateApplicationService({ applicationStore, vacancyStore, applicationQ
     };
   }
 
-  // I return only the candidate's own application details and never expose the stored CV path or extracted text.
   function ListApplications(user) {
     if (!user || user.role !== 'CANDIDATE') {
       return Refuse(403, 'Only candidates can view application status.');
     }
 
-    // An outcome that HR has not sent yet keeps the candidate's label neutral. The outcome store covers decisions and
-    // confirmed rejections; the decision store alone is the fallback. Both are optional, so older callers still work.
     const heldSource = outcomeStore || decisionStore;
     const heldApplicationIds = new Set(heldSource ? heldSource.ListHeldOutcomeApplicationIds(user.id) : []);
-    // A sent "position filled" or "vacancy withdrawn" message has its own wording, not "Not selected for this role".
     const closureOutcomes = new Map((outcomeStore && outcomeStore.ListReleasedClosureOutcomes ? outcomeStore.ListReleasedClosureOutcomes(user.id) : []).map((row) => [row.applicationId, row.outcome]));
     return {
       ok: true,

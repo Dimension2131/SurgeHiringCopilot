@@ -1,7 +1,5 @@
 'use strict';
 
-// I decide, in one place, what a failed Gemini call means: is it worth retrying, should another model be tried,
-// or is something configured wrongly so that retrying only wastes quota? Every queue and the client share this.
 const ErrorCategories = Object.freeze({
   AUTH: 'AUTH',                         // bad/missing key or key not allowed: permanent until configuration changes
   BAD_REQUEST: 'BAD_REQUEST',           // HTTP 400 (not a key problem): our request is wrong, retrying cannot help
@@ -17,14 +15,11 @@ const ErrorCategories = Object.freeze({
   UNKNOWN: 'UNKNOWN',
 });
 
-// INVALID_RESPONSE is deliberately NOT here: it is retried a limited number of times by the queue, not with
-// the full provider-outage budget. See the queue's failure policy.
 const RetryableCategories = new Set([
   ErrorCategories.QUOTA_DAILY, ErrorCategories.QUOTA_RATE, ErrorCategories.PROVIDER_CAPACITY, ErrorCategories.PROVIDER_ERROR,
   ErrorCategories.TIMEOUT, ErrorCategories.NETWORK, ErrorCategories.TASK_BUDGET,
 ]);
 
-// I remove anything that looks like an API key from text before it is logged or stored.
 function ScrubSecrets(value, extraSecret) {
   let text = String(value === undefined || value === null ? '' : value);
   const secrets = Array.isArray(extraSecret) ? extraSecret : [extraSecret];
@@ -44,9 +39,6 @@ function IsApiKeyProblem(error) {
   return /api[ _-]?key|API_KEY_INVALID|API key not valid|permission[ _]denied.*key|invalid authentication/i.test(text);
 }
 
-// I turn any failure into { category, retryable, errorCode }. A provider-side or network problem is retryable; a
-// configuration problem is permanent. An unexpected programming error (a plain TypeError, say) is deliberately
-// NOT retryable, so a code bug is reported instead of being repeated.
 function ClassifyFailure(error) {
   if (!error) return { category: ErrorCategories.UNKNOWN, retryable: false, errorCode: 'UNKNOWN' };
   if (error.errorCategory && ErrorCategories[error.errorCategory]) {
@@ -70,13 +62,10 @@ function ClassifyFailure(error) {
   return { category, retryable, errorCode: category };
 }
 
-// A failure that is the model's own fault (not the key's, the request's or the task budget's).
 function IsModelSpecificFailure(category) {
   return category !== ErrorCategories.AUTH && category !== ErrorCategories.BAD_REQUEST && category !== ErrorCategories.TASK_BUDGET;
 }
 
-// I pick the wait before the next attempt: exponential growth from baseMs capped at maxMs, never shorter than
-// what the provider asked for (a daily-quota wait may be longer than maxMs on purpose), plus up to 15% jitter.
 function CalculateRetryDelayMs({ error, attempt, baseMs, maxMs, explicitDelays, random }) {
   const index = Math.max(0, (Number(attempt) || 1) - 1);
   const scheduled = Array.isArray(explicitDelays) && explicitDelays.length

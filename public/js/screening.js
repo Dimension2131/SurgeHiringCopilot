@@ -1,9 +1,5 @@
 'use strict';
 
-// I show HR the ranked, anonymised applications for one open vacancy as cards. Everything from the server goes onto
-// the page as text, never as HTML. The buttons HR needs (Shortlist, View contact, Recommend reject) sit on the card
-// itself, and a filter bar above the list narrows it by status, ties or application number. Filtering only hides
-// cards in the browser: the order always comes from the server, which ranks with RankApplications.
 (function InitialiseScreeningPage() {
   const ProfileSectionTitles = [
     { key: 'qualifications', title: 'Qualifications' },
@@ -21,7 +17,6 @@
     NOT_SELECTED: 'NOT_SELECTED',
     HIRED: 'HIRED',
   });
-  // I list the status chips in the filter bar. "stages: null" means every stage.
   const AllStagesFilterKey = 'ALL';
   const StageFilters = Object.freeze([
     { key: AllStagesFilterKey, label: 'All', stages: null },
@@ -32,8 +27,8 @@
   ]);
   const RejectionActions = Object.freeze({ RECOMMEND: 'recommend', WITHDRAW: 'withdraw' });
   const PanelNames = Object.freeze({ REVEAL: 'reveal', REJECT: 'reject', QUESTIONS: 'questions' });
-  const PercentRoundingFactor = 10; // I round to one decimal place.
-  const OtherReasonMaximumCharacters = 300; // The server enforces the same limit.
+  const PercentRoundingFactor = 10; 
+  const OtherReasonMaximumCharacters = 300; 
   const PercentMaximum = 100;
 
   const picker = document.getElementById('screening-vacancy');
@@ -75,7 +70,6 @@
   let manualChipButton = null;
   Surge.SetUpBackButtonProtection({ signedInPage: true });
 
-  // I make a small element with plain text in it.
   function MakeTextElement(tagName, className, text) {
     const element = document.createElement(tagName);
     if (className) element.className = className;
@@ -83,7 +77,6 @@
     return element;
   }
 
-  // I make a button with a label, a style class and a click handler.
   function MakeButton(label, className, onClick) {
     const button = MakeTextElement('button', className, label);
     button.type = 'button';
@@ -91,25 +84,19 @@
     return button;
   }
 
-  // I turn a percentage into a short readable value, such as "87.5%".
   function FormatPercent(value) {
     return (Math.round(Number(value) * PercentRoundingFactor) / PercentRoundingFactor) + '%';
   }
 
-  // I show or clear the one error message at the top of the page.
   function ShowError(message) {
     errorBox.textContent = message || '';
     errorBox.hidden = !message;
   }
 
-  // I show a load failure with a Retry button that runs the same load again.
   function ShowLoadError(message, retry) {
     Surge.ShowRetryableError(errorBox, message, retry);
   }
 
-  // I keep the AI activity strip folded under the queue, and open it myself when something needs attention: work that is
-  // running or queued, work waiting to retry, or assessments that failed. I say why next to the title. If HR folds it
-  // again, I leave it folded until the reason changes.
   function UpdateActivityStrip() {
     const queued = currentQueueStats ? (Number(currentQueueStats.queued) || 0) : 0;
     const running = currentQueueStats ? (Number(currentQueueStats.running) || 0) : 0;
@@ -129,22 +116,18 @@
     }
   }
 
-  // I show or hide the loading message and tell assistive technology the list is busy.
   function SetLoading(isLoading, message) {
     loading.textContent = message || '';
     loading.hidden = !isLoading;
     rankedSection.setAttribute('aria-busy', isLoading ? 'true' : 'false');
   }
 
-  // I show a short message inside one card (a success or an error) and tell assistive technology about it.
   function ShowRowMessage(messageElement, message, isError) {
     messageElement.textContent = message || '';
     messageElement.className = (messageElement.dataset.baseClass ? messageElement.dataset.baseClass + ' ' : '') + (isError ? 'error' : 'hint');
     messageElement.setAttribute('role', isError ? 'alert' : 'status');
   }
 
-  // I build one score (name, value and a bar) so HR can compare candidates at a glance. The bar is a native
-  // progress element, so it needs no inline style and screen readers read the percentage.
   function BuildScoreItem(name, value, isMustHave) {
     const item = document.createElement('div');
     item.className = 'score-item';
@@ -159,7 +142,6 @@
     return item;
   }
 
-  // I count how many vacancy skills were met, partly met or not found, and show the counts as small chips.
   function BuildSkillSummary(judgements) {
     const summary = document.createElement('div');
     summary.className = 'skill-summary';
@@ -172,7 +154,6 @@
     return summary;
   }
 
-  // I list one profile section (for example Experience) with the CV quotation behind each item.
   function BuildProfileSection(section, items) {
     const wrapper = document.createElement('div');
     wrapper.appendChild(MakeTextElement('h5', '', section.title));
@@ -193,7 +174,6 @@
     return wrapper;
   }
 
-  // I show each vacancy skill with its judgement and the CV quotation, or the agreed no-evidence sentence.
   function BuildJudgementList(judgements) {
     const list = document.createElement('ul');
     list.className = 'skill-list';
@@ -214,7 +194,6 @@
     return list;
   }
 
-  // I build the box that shows a revealed name and email, with a button that clears it again.
   function BuildContactBox(contact, onHide) {
     const box = document.createElement('div');
     box.className = 'screening-contact';
@@ -226,7 +205,6 @@
     return box;
   }
 
-  // I build the test email button and show the Ethereal preview link it returns.
   function BuildTestEmailControl(application) {
     const wrapper = document.createElement('div');
     const message = document.createElement('p');
@@ -246,7 +224,6 @@
     return wrapper;
   }
 
-  // I display aggregate queue health and enable retries only for failed assessments with retained CV text.
   async function LoadAssessmentQueueStatus() {
     const result = await Surge.GetJson('/api/screening/assessment-queue');
     if (result.status !== 200 || !result.data || !result.data.queue) {
@@ -278,7 +255,6 @@
     return true;
   }
 
-  // I confirm against fresh queue counts, then let the server atomically requeue eligible failures and wake the worker.
   async function RetryFailedAssessments() {
     if (queueRetryInProgress) return;
     let didRequeue = false;
@@ -323,7 +299,6 @@
     }
   }
 
-  // I warn HR about vacancies whose hiring manager cannot act, and offer a replacement. The warning sits above the filter bar.
   async function ShowUnavailableManagers() {
     const result = await Surge.GetJson('/api/screening/unavailable-managers');
     if (result.status !== 200 || !result.data) return;
@@ -351,8 +326,6 @@
     });
   }
 
-  // I build the reveal form for a shortlisted application: a reason list, a text box that only shows for "Other",
-  // and a button. The server checks the reason again and writes the audit row before it sends anything back.
   function BuildRevealPanel(application) {
     const form = document.createElement('div');
     form.className = 'panel-fields screening-reveal';
@@ -404,7 +377,6 @@
     return form;
   }
 
-  // I send a rejection recommendation or its withdrawal, then reload the list so the card shows its new stage.
   async function SendRejectionAction(application, action, reasonText) {
     const result = await Surge.PostJson('/api/rejections/' + action + '/' + application.applicationId, { reason: reasonText });
     if (result.status !== 200) return { ok: false, error: (result.data && result.data.error) || 'I could not save that. Please try again.' };
@@ -413,7 +385,6 @@
     return { ok: true };
   }
 
-  // I build the reason box for "Recommend reject". The reason is optional and never shown to the candidate.
   function BuildRejectionPanel(application, closePanel) {
     const form = document.createElement('div');
     form.className = 'panel-fields';
@@ -436,7 +407,6 @@
     return form;
   }
 
-  // I build the chips next to the application name: Tied, Shortlisted, Rejection recommended, Not selected or Hired.
   function BuildStageChips(application) {
     const chips = [];
     if (application.isTied) chips.push(MakeTextElement('span', 'badge screening-tied', 'Tied'));
@@ -447,7 +417,6 @@
     return chips;
   }
 
-  // I choose which edge colour and look a card gets from the application's stage.
   function GetCardClassName(application) {
     const classNames = ['app-card'];
     if (application.stage === ApplicationStages.SHORTLISTED) classNames.push('is-shortlisted');
@@ -456,7 +425,6 @@
     return classNames.join(' ');
   }
 
-  // I build the evidence area: vacancy skills on the left and the anonymised profile on the right.
   function BuildEvidenceDetails(application, wasOpen) {
     const details = document.createElement('details');
     details.className = 'app-card-details';
@@ -477,8 +445,6 @@
     return details;
   }
 
-  // I build one card. The quick actions are on the card; the reason forms open underneath them, one at a time,
-  // and the long evidence stays folded away until HR asks for it.
   function BuildApplicationCard(application, wasOpen) {
     const card = document.createElement('article');
     card.className = GetCardClassName(application);
@@ -521,7 +487,6 @@
     let openPanelName = '';
     const triggerButtons = [];
 
-    // I close whichever form is open under this card.
     function ClosePanel() {
       panelSlot.replaceChildren();
       panelSlot.hidden = true;
@@ -529,7 +494,6 @@
       triggerButtons.forEach((button) => button.setAttribute('aria-expanded', 'false'));
     }
 
-    // I open one form under the card, or close it if it is already open, and move the keyboard into it.
     function TogglePanel(panelName, triggerButton, BuildPanel) {
       if (openPanelName === panelName) { ClosePanel(); triggerButton.focus(); return; }
       ClosePanel();
@@ -544,7 +508,6 @@
       });
     }
 
-    // I add a button that opens one of the forms under this card.
     function AddPanelTrigger(label, className, panelName, BuildPanel) {
       const button = MakeButton(label, className, () => TogglePanel(panelName, button, BuildPanel));
       button.setAttribute('aria-expanded', 'false');
@@ -585,7 +548,6 @@
     return card;
   }
 
-  // I say whether one application passes the status chip, the Ties only switch and the search box.
   function MatchesFilters(application) {
     const stageFilter = StageFilters.find((filter) => filter.key === activeStageKey);
     if (stageFilter && stageFilter.stages && !stageFilter.stages.includes(application.stage)) return false;
@@ -595,7 +557,6 @@
     return application.label.toLowerCase().includes(searchText);
   }
 
-  // I update the counts on the chips, which chip is pressed, and the "Showing x of y" line.
   function UpdateFilterBar(shownCount) {
     StageFilters.forEach((filter) => {
       const entry = stageChipButtons.get(filter.key);
@@ -610,8 +571,6 @@
     summaryLine.textContent = loadedApplications.length ? 'Showing ' + shownCount + ' of ' + loadedApplications.length + ' applications' : '';
   }
 
-  // Filters live in the address (?vacancy=3&status=SHORTLISTED&ties=1&q=12), so a reload or a shared link brings them back.
-  // They change often, so I replace the address instead of adding history entries.
   let addressFiltersToApply = null;
 
   function WriteAddress() {
@@ -623,7 +582,6 @@
     });
   }
 
-  // I read the filters from an address once, and apply them after the vacancy's list has loaded and been reset.
   function ReadFiltersFromAddress(params) {
     const status = params.get('status') || '';
     return {
@@ -640,7 +598,6 @@
     searchText = values.q.trim().toLowerCase();
   }
 
-  // I put every filter back to its starting point.
   function ResetFilters() {
     activeStageKey = AllStagesFilterKey;
     showTiedOnly = false;
@@ -648,7 +605,6 @@
     searchBox.value = '';
   }
 
-  // I draw the cards that pass the filters, or an explanation when none do.
   function DrawApplicationList() {
     WriteAddress();
     rankedSection.replaceChildren();
@@ -680,8 +636,6 @@
     UpdateFilterBar(matches.length);
   }
 
-  // I rebuild one card in place after a change, so HR keeps their place in the list. If the card no longer passes
-  // the filters (for example it was shortlisted while "To review" is on), I take it out of the list.
   function RefreshApplicationCard(application) {
     const oldCard = cardElements.get(application.applicationId);
     if (!oldCard) { DrawApplicationList(); return; }
@@ -690,7 +644,6 @@
       const newCard = BuildApplicationCard(application, wasOpen);
       oldCard.replaceWith(newCard);
       cardElements.set(application.applicationId, newCard);
-      // The button HR just pressed is gone, so I put the keyboard on the card's first new action instead of losing it.
       const firstAction = newCard.querySelector('.app-card-actions button');
       if (firstAction) firstAction.focus();
     } else {
@@ -701,7 +654,6 @@
     if (!cardElements.size) DrawApplicationList();
   }
 
-  // I build one chip button for the filter bar, with its label and a count.
   function BuildFilterChip(label, onClick) {
     const button = MakeButton('', 'filter-chip', onClick);
     button.appendChild(MakeTextElement('span', '', label));
@@ -710,7 +662,6 @@
     return { button, count };
   }
 
-  // I build the status chips, the Ties only switch and the manual-review shortcut once, then only update them.
   function BuildFilterChips() {
     StageFilters.forEach((filter) => {
       const entry = BuildFilterChip(filter.label, () => { activeStageKey = filter.key; DrawApplicationList(); });
@@ -729,8 +680,6 @@
     filterChipArea.appendChild(manualChipButton.button);
   }
 
-  // I draw the ranked list, the manual-review group and the notices for one vacancy. When the list is only being
-  // refreshed after an action I keep HR's filters; for a different vacancy I start again from "All".
   function ShowApplications(data, keepFilters) {
     revealReasons = Array.isArray(data.revealReasons) ? data.revealReasons : [];
     canSendTestEmail = data.canSendTestEmail === true;
@@ -758,7 +707,6 @@
     notice.textContent = waiting ? waiting + (waiting === 1 ? ' application is' : ' applications are') + ' still being assessed or failed, so ' + (waiting === 1 ? 'it is' : 'they are') + ' not listed here yet.' : '';
   }
 
-  // I load one vacancy's list. I ignore an answer that arrives after HR has already picked a different vacancy.
   async function LoadApplications(vacancyId, keepFilters) {
     latestRequestNumber += 1;
     const thisRequestNumber = latestRequestNumber;
@@ -768,8 +716,6 @@
       manualSection.hidden = true;
       notice.hidden = true;
     }
-    // A refresh after an action keeps the list on screen, so I only mark it busy. The loading line and its skeleton
-    // are for a first load, where they sit in the empty space the cards will fill.
     if (keepFilters) rankedSection.setAttribute('aria-busy', 'true');
     else SetLoading(true, 'Loading applications…');
     const result = await Surge.GetJson('/api/screening/vacancies/' + encodeURIComponent(vacancyId) + '/applications');
@@ -785,7 +731,6 @@
     Surge.PageState.SetTitle(chosen);
   }
 
-  // I fill the picker with the open vacancies and load the first one.
   async function LoadVacancies() {
     const result = await Surge.GetJson('/api/screening/vacancies');
     if (result.status !== 200 || !result.data) {
@@ -808,7 +753,6 @@
       picker.appendChild(option);
     });
     picker.disabled = false;
-    // A vacancy named in the address wins when it is still open; otherwise the first one shows, as before.
     const params = Surge.PageState.Read();
     const wanted = params.get('vacancy');
     if (wanted && Array.from(picker.options).some((option) => option.value === wanted)) {
@@ -819,7 +763,6 @@
       vacancyHandlersBound = true;
       picker.addEventListener('change', () => LoadApplications(picker.value, false));
     }
-    // Back or Forward onto another state of this page: show the vacancy and filters that the address now names.
     if (!popStateBound) Surge.PageState.OnPopState((query) => {
       const vacancy = query.get('vacancy');
       if (vacancy && vacancy !== picker.value && Array.from(picker.options).some((option) => option.value === vacancy)) {
@@ -835,7 +778,6 @@
     await LoadApplications(picker.value, false);
   }
 
-  // I run the vacancy load again for the Retry button and show the loading line while it runs.
   async function RetryLoadVacancies() {
     SetLoading(true, 'Loading open vacancies…');
     try {
@@ -860,7 +802,6 @@
     assessmentQueueStatus.textContent = 'Could not reach the assessment queue.';
     assessmentQueueButton.disabled = true;
   });
-  // I refresh aggregate counts while HR leaves the screening page open, so a long-running retry stays visible.
   window.setInterval(() => LoadAssessmentQueueStatus().catch(() => {}), 15000);
   searchBox.addEventListener('input', () => {
     searchText = searchBox.value.trim().toLowerCase();

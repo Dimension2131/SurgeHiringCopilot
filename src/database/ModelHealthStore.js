@@ -1,8 +1,5 @@
 'use strict';
 
-// I persist how each Gemini model has been behaving, so a cooldown or a "model does not exist" finding survives
-// a restart instead of being rediscovered by spending requests. Only counters and timestamps are stored: never
-// prompts, CV text or API keys.
 function CreateModelHealthStore(db) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS ai_model_health (' +

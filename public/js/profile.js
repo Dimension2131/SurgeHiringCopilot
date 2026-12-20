@@ -1,7 +1,5 @@
 'use strict';
 
-// I run the profile page. Staff can change their photo, phone and bio; candidates can change their name and email.
-// The password form has its own script (PasswordForm.js).
 (async function SetUpProfilePage() {
   const MaximumPhotoBytes = 2 * 1024 * 1024;
   const SeniorityLabels = { INTERN: 'Intern', JUNIOR: 'Junior', SENIOR: 'Senior', LEAD: 'Lead' };
@@ -9,12 +7,10 @@
   const Find = (id) => document.getElementById(id);
   let initials = '';
 
-  // I write a YYYY-MM-DD date in words without letting the viewer's time zone move it.
   function FormatLeaveDate(date) {
     return new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   }
 
-  // I fill the read-only account details, and the job role, level and leave for an interviewer.
   function ShowDetails(profile) {
     Find('profile-name').textContent = profile.name;
     Find('profile-username').textContent = profile.username;
@@ -33,7 +29,6 @@
     if (!interviewer.leaveDates.length) Surge.ShowText(Find('leave-empty'), 'No leave in the next ' + interviewer.leaveWindowDays + ' days.');
   }
 
-  // I show the current photo (or the initials) on this page and tell the avatar in the top bar.
   function ShowPhoto(hasPhoto) {
     const version = Date.now();
     const preview = Find('photo-preview');
@@ -51,19 +46,16 @@
     document.dispatchEvent(new CustomEvent('surge:photo-changed', { detail: { hasPhoto, version } }));
   }
 
-  // I show how much of the bio allowance is used.
   function UpdateBioCount() {
     Find('bio-count').textContent = Find('bio').value.length + ' of 300 characters';
   }
 
-  // I show or clear the message under one field.
   function ShowFieldError(name, message) {
     Find(name).setAttribute('aria-invalid', String(Boolean(message)));
     if (message) Surge.ShowText(Find(name + '-error'), message);
     else Surge.HideText(Find(name + '-error'));
   }
 
-  // I send the chosen photo straight away, after a size check that saves a pointless upload.
   async function UploadPhoto(file) {
     Surge.HideText(Find('photo-error'));
     if (file.size > MaximumPhotoBytes) {
@@ -91,8 +83,6 @@
     }
   }
 
-  // I send one of the candidate's two forms and put any refusal under the field it belongs to. "fieldIds" maps
-  // the server's field names to the ids on this page.
   async function SubmitAccountChange(address, payload, fieldIds, errorId) {
     Surge.HideText(Find(errorId));
     const sent = await Surge.PostJson(address, payload);
@@ -103,14 +93,12 @@
     return null;
   }
 
-  // I say which new address is still waiting to be confirmed.
   function ShowPendingEmail(pendingEmail, currentEmail) {
     if (!pendingEmail) return;
     const stays = currentEmail ? ' Until then your address stays ' + currentEmail + '.' : '';
     Surge.ShowText(Find('email-pending'), 'Check your new inbox. We sent a link to ' + pendingEmail + '.' + stays);
   }
 
-  // I set up the name and email forms, which only candidates see.
   async function SetUpCandidateAccount(profile) {
     Find('candidate-account').hidden = false;
     Find('new-name').value = profile.name;
@@ -162,7 +150,6 @@
     await SetUpCandidateAccount(profile);
     return;
   }
-  // Only staff details come from the IT administrator; candidates typed their own when they signed up.
   Find('details-hint').hidden = false;
 
   const words = profile.name.trim().split(/\s+/);
@@ -178,7 +165,6 @@
   Find('photo-file').addEventListener('change', () => {
     const file = Find('photo-file').files[0];
     if (!file) return;
-    // I clear the picker afterwards, so choosing the same file again still counts as a change.
     Surge.RunWithButtonDisabled(Find('photo-choose'), () => UploadPhoto(file).finally(() => { Find('photo-file').value = ''; }));
   });
   Find('photo-remove').addEventListener('click', () => {
