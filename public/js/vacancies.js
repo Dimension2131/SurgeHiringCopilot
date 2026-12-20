@@ -154,20 +154,28 @@
     return SendApplication(file);
   }
 
-  function ShowNoVacancies() {
+  function ShowNoVacancies(rechecked) {
     const panel = document.createElement('div');
     panel.className = 'empty-results empty-state';
     const body = document.createElement('div');
     const heading = document.createElement('h2');
     heading.textContent = 'No open vacancies right now';
     const text = document.createElement('p');
-    text.textContent = 'New roles appear here as soon as they are published.';
+    text.setAttribute('role', 'status');
+    text.textContent = rechecked
+      ? 'Still nothing open. Checked just now.'
+      : 'New roles appear here as soon as they are published.';
     body.append(heading, text);
     const again = document.createElement('button');
     again.type = 'button';
     again.className = 'ghost';
     again.textContent = 'Check again';
-    again.addEventListener('click', () => { again.disabled = true; RetryLoadVacancies(); });
+    // The panel stays where it is while the check runs, so the page does not jump.
+    again.addEventListener('click', () => {
+      again.disabled = true;
+      again.textContent = 'Checking…';
+      RetryLoadVacancies(again);
+    });
     panel.append(body, again);
     list.replaceChildren(panel);
   }
@@ -189,18 +197,25 @@
     if (!result.data.vacancies.length) { ShowNoVacancies(); return; }
     result.data.vacancies.forEach(AddVacancyCard);
   }
-  async function RetryLoadVacancies() {
+  async function RetryLoadVacancies(trigger) {
+    // Called from the "Check again" button: keep the panel in place and only change the button.
+    // Otherwise (the error banner's Retry), show the page's loading message as before.
+    const fromButton = trigger instanceof HTMLElement;
     const loading = document.getElementById('vacancy-loading');
-    if (loading) loading.hidden = false;
+    if (loading && !fromButton) loading.hidden = false;
+    const RestoreButton = () => {
+      if (fromButton && trigger.isConnected) { trigger.disabled = false; trigger.textContent = 'Check again'; }
+    };
     try {
       const result = await Surge.GetJson('/api/vacancies');
       if (loading) loading.hidden = true;
-      if (result.status !== 200 || !result.data) { Surge.ShowRetryableError(error, 'Could not load vacancies. Please try again.', RetryLoadVacancies); return; }
-      if (!result.data.vacancies.length) { ShowNoVacancies(); return; }
+      if (result.status !== 200 || !result.data) { RestoreButton(); Surge.ShowRetryableError(error, 'Could not load vacancies. Please try again.', RetryLoadVacancies); return; }
+      if (!result.data.vacancies.length) { ShowNoVacancies(fromButton); return; }
       list.replaceChildren();
       result.data.vacancies.forEach(AddVacancyCard);
     } catch (loadError) {
       if (loading) loading.hidden = true;
+      RestoreButton();
       Surge.ShowRetryableError(error, 'Could not reach the server. Please try again.', RetryLoadVacancies);
     }
   }
