@@ -19,7 +19,7 @@ window.SurgeManualReview = (function CreateManualReview() {
     if (result.status !== 200 || !result.data) { message.textContent = (result.data && result.data.error) || 'The review could not be loaded.'; return; }
     const data = result.data;
     message.textContent = 'Opening the CV can show the candidate’s name and contact details. Every view is recorded. Leave names out of your evidence.';
-    const flags = Make('ul');
+    const flags = Make('ul', '', 'manual-flags');
     data.flags.forEach((flag) => flags.appendChild(Make('li', flag.detail + (flag.page ? ' (page ' + flag.page + ')' : ''))));
     panel.appendChild(flags);
 
@@ -27,7 +27,7 @@ window.SurgeManualReview = (function CreateManualReview() {
     if (data.canView) {
       const why = Make('select');
       Object.entries(data.viewReasons).forEach(([code, label]) => Option(why, code, label));
-      const open = Make('button', 'Open CV', 'ghost');
+      const open = Make('button', 'Open CV', 'ghost small');
       open.type = 'button';
       open.addEventListener('click', async () => {
         open.disabled = true;
@@ -48,20 +48,23 @@ window.SurgeManualReview = (function CreateManualReview() {
         text.append(Make('summary', 'Extracted text (may include hidden content)'), Make('pre', view.data.text || 'No text was extracted.'));
         viewer.appendChild(text);
       });
-      panel.append(Field('Why are you opening it?', why), open, viewer);
+      // The reason and the Open button share one row; the CV viewer opens under them.
+      const top = Make('div', '', 'manual-top');
+      top.append(Field('Why are you opening it?', why), open);
+      panel.append(top, viewer);
     } else panel.appendChild(Make('p', 'This file did not pass the virus check and cannot be opened here.', 'error'));
 
     const saved = new Map(data.judgements.map((item) => [item.skillName, item]));
     const rows = data.skills.map((skill) => {
       const before = saved.get(skill.name) || {};
-      const group = Make('fieldset');
+      const group = Make('fieldset', '', 'manual-skill');
       group.appendChild(Make('legend', skill.name + (skill.category === 'MUST_HAVE' ? ' (must have)' : '')));
       const judgement = Make('select');
       [['', 'Not judged yet'], ['MET', 'Met'], ['PARTIAL', 'Partly met'], ['NOT_FOUND', 'Not found']].forEach(([value, label]) => Option(judgement, value, label));
       judgement.value = before.judgement || '';
       const page = Make('input'); page.type = 'number'; page.min = '1'; page.value = before.page || '';
-      const evidence = Make('textarea'); evidence.maxLength = 300; evidence.value = before.evidence || '';
-      const justification = Make('textarea'); justification.maxLength = 200; justification.value = before.justification || '';
+      const evidence = Make('textarea'); evidence.rows = 2; evidence.maxLength = 300; evidence.value = before.evidence || '';
+      const justification = Make('textarea'); justification.rows = 2; justification.maxLength = 200; justification.value = before.justification || '';
       group.append(Field('Judgement', judgement), Field('Page', page), Field('Evidence from the CV', evidence), Field('Why', justification));
       panel.appendChild(group);
       return { skill, judgement, page, evidence, justification };
@@ -78,12 +81,14 @@ window.SurgeManualReview = (function CreateManualReview() {
       outcome.textContent = reply.status === 200 ? (complete ? 'Review completed.' : 'Draft saved.') : (reply.data && reply.data.error) || 'The review could not be saved.';
       if (reply.status === 200 && complete) onDone();
     };
+    const buttons = Make('div', '', 'manual-buttons');
     [['Save draft', false], ['Complete and score', true]].forEach(([label, complete]) => {
-      const button = Make('button', label, complete ? 'primary inline' : 'ghost');
+      const button = Make('button', label, complete ? 'primary inline' : 'ghost small');
       button.type = 'button';
       button.addEventListener('click', () => Save(complete));
-      panel.appendChild(button);
+      buttons.appendChild(button);
     });
+    panel.appendChild(buttons);
     panel.appendChild(outcome);
   }
 

@@ -55,6 +55,43 @@
     return booking.label + ' · ' + booking.jobTitle + ' · ' + (booking.phaseName || 'Phase ' + booking.phasePosition) + ' · ' + booking.interviewDate + ' ' + booking.startTime;
   }
 
+  const CompanyTimeZoneLabel = 'Asia/Colombo (Sri Lanka time)';
+
+  function ToMinutes(clock) {
+    const parts = String(clock).split(':');
+    return Number(parts[0]) * 60 + Number(parts[1]);
+  }
+
+  function FormatClock(totalMinutes) {
+    const wrapped = totalMinutes % (24 * 60);
+    return String(Math.floor(wrapped / 60)).padStart(2, '0') + ':' + String(wrapped % 60).padStart(2, '0');
+  }
+
+  function DescribeTimeRange(booking) {
+    if (!booking.durationMinutes) return booking.startTime;
+    return booking.startTime + '\u2013' + FormatClock(ToMinutes(booking.startTime) + booking.durationMinutes);
+  }
+
+  function FormatDayHeading(isoDate) {
+    return new Date(isoDate + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  }
+
+  function FindOverlappingIds(bookings) {
+    const overlapping = new Set();
+    bookings.forEach((first, index) => {
+      bookings.slice(index + 1).forEach((second) => {
+        if (first.interviewDate !== second.interviewDate || !first.durationMinutes || !second.durationMinutes) return;
+        const firstStart = ToMinutes(first.startTime);
+        const secondStart = ToMinutes(second.startTime);
+        if (firstStart < secondStart + second.durationMinutes && secondStart < firstStart + first.durationMinutes) {
+          overlapping.add(first.bookingId);
+          overlapping.add(second.bookingId);
+        }
+      });
+    });
+    return overlapping;
+  }
+
   function ShowError(result) {
     status.textContent = (result.data && result.data.error) || 'I could not save that. Please try again.';
   }
@@ -331,12 +368,12 @@
     extra.appendChild(answer);
   }
 
-  function StartBookingRow(booking, parentList) {
+  function StartBookingRow(booking, parentList, titleText) {
     const row = document.createElement('section');
     row.className = 'booking-row is-' + String(booking.status).toLowerCase();
     const info = document.createElement('div');
     info.className = 'booking-info';
-    AddText(info, 'p', DescribeBooking(booking), 'booking-title');
+    AddText(info, 'p', titleText || DescribeBooking(booking), 'booking-title');
     const actions = document.createElement('div');
     actions.className = 'booking-actions';
     const extra = document.createElement('div');
@@ -597,11 +634,13 @@
     if (!bookings.data.bookings.length) AddText(bookingsList, 'p', 'No bookings yet.', 'hint');
   }
 
-  function AddMyBooking(booking) {
-    const { info, actions, extra } = StartBookingRow(booking, mineList);
+  function AddMyBooking(booking, overlappingIds, parentList) {
+    const title = DescribeTimeRange(booking) + ' \u00b7 ' + booking.label + ' \u00b7 ' + booking.jobTitle + ' \u00b7 ' + (booking.phaseName || 'Phase ' + booking.phasePosition);
+    const { info, actions, extra } = StartBookingRow(booking, parentList, title);
     const meta = document.createElement('div');
     meta.className = 'booking-meta';
     AddBookingStatusChip(meta, booking.status);
+    if (overlappingIds.has(booking.bookingId)) AddText(meta, 'span', 'Overlaps another interview you have', 'badge badge-booking badge-booking-declined');
     info.appendChild(meta);
     if (booking.status === 'PENDING') {
       const reasonBox = AddField(extra, 'Reason if declining (optional)', 'text');
@@ -621,6 +660,25 @@
     }
   }
 
+  function DrawMySchedule(bookings) {
+    if (!bookings.length) return;
+    AddText(mineList, 'p', 'Your schedule, by day. All times are ' + CompanyTimeZoneLabel + '. Check them against meetings in your own calendar.', 'hint');
+    const overlappingIds = FindOverlappingIds(bookings);
+    const days = [];
+    bookings.forEach((booking) => {
+      const last = days[days.length - 1];
+      if (last && last.date === booking.interviewDate) last.items.push(booking);
+      else days.push({ date: booking.interviewDate, items: [booking] });
+    });
+    days.forEach((day) => {
+      const group = document.createElement('section');
+      group.className = 'schedule-day';
+      AddText(group, 'h3', FormatDayHeading(day.date) + ' \u00b7 ' + day.items.length + (day.items.length === 1 ? ' interview' : ' interviews'), 'schedule-day-title');
+      mineList.appendChild(group);
+      day.items.forEach((booking) => AddMyBooking(booking, overlappingIds, group));
+    });
+  }
+
   async function LoadMine() {
     const result = await Surge.GetJson('/api/interviews/mine');
     mineList.replaceChildren();
@@ -628,7 +686,7 @@
       Surge.ShowRetryableError(status, 'I could not load your interviews.', LoadMine);
       return;
     }
-    result.data.bookings.forEach(AddMyBooking);
+    DrawMySchedule(result.data.bookings);
     if (!result.data.bookings.length) AddText(mineList, 'p', 'You have no upcoming interviews.', 'hint');
     await Surge.QuestionPacks.LoadReadablePacks(document.getElementById('packs-list'));
   }

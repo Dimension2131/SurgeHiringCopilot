@@ -1017,6 +1017,8 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .booking-row.is-pending { background: var(--warn-bg); border-color: var(--warn-line); }
 .booking-row.is-accepted { background: var(--ok-bg); border-color: var(--ok-line); }
 .booking-info { flex: 1 1 20rem; min-width: 0; }
+.schedule-day { display: grid; gap: 0.6rem; margin: 1.25rem 0 0; }
+.schedule-day-title { margin: 0; font-size: var(--text-base, 1rem); font-weight: 700; }
 .booking-title { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .booking-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; margin-top: 0.4rem; font-size: var(--text-sm); color: var(--muted); }
 .booking-info > p.hint { margin: 0.4rem 0 0; }
@@ -1075,6 +1077,23 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .screening-page .manual-panel { flex-basis: 100%; display: grid; gap: 0.75rem; min-width: 0; }
 .manual-panel fieldset { border: 1px solid var(--line); border-radius: var(--radius); display: grid; gap: 0.4rem; min-width: 0; }
 .manual-panel .manual-field { display: grid; gap: 0.2rem; }
+/* Compact layout: reason and Open CV on one row, and each skill is one short row instead of four stacked fields. */
+.manual-panel { gap: 0.5rem; }
+.manual-panel .manual-flags { list-style: none; margin: 0; padding: 0; font-size: 0.9rem; }
+.manual-panel .manual-flags li { padding: 0; border: 0; }
+.manual-panel .manual-top { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 0.75rem; }
+.manual-panel .manual-top .manual-field { flex: 1 1 16rem; }
+.manual-panel .manual-top button { flex: 0 0 auto; width: auto; }
+.manual-panel .manual-skill { grid-template-columns: 11rem 5.5rem minmax(0, 1fr) minmax(0, 1fr); gap: 0.35rem 0.75rem; padding: 0.4rem 0.75rem 0.6rem; margin: 0; align-items: start; }
+.manual-panel .manual-skill legend { padding: 0 0.3rem; font-size: 0.95rem; }
+.manual-panel .manual-skill .manual-field { font-size: 0.85rem; }
+.manual-panel .manual-skill :is(select, input, textarea) { min-height: 0; padding: 0.35rem 0.55rem; font-size: 0.95rem; }
+.manual-panel .manual-skill textarea { height: 3.1rem; resize: vertical; }
+.manual-panel .manual-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+@media (max-width: 56rem) {
+  .manual-panel .manual-skill { grid-template-columns: minmax(0, 1fr) 6rem; }
+  .manual-panel .manual-skill .manual-field:nth-of-type(n+3) { grid-column: 1 / -1; }
+}
 .manual-viewer { max-height: 75vh; overflow: auto; }
 .manual-viewer img { display: block; max-width: 100%; margin-bottom: 0.75rem; border: 1px solid var(--line); }
 .manual-viewer pre { white-space: pre-wrap; overflow-wrap: anywhere; }
