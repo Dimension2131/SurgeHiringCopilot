@@ -33,6 +33,36 @@
     </div>
     <p id="outcomes-result" class="hint" role="status"></p>
     <div id="outcomes-list"></div>
+
+    <section id="outcome-templates" class="panel-box" aria-labelledby="outcome-templates-title">
+      <h2 id="outcome-templates-title">Message templates</h2>
+      <p class="hint">Save wording you use often. Choosing a template on a draft only fills the subject and message; you can still edit it, and nothing is sent until you send it. <span id="template-name-marker"></span></p>
+      <p id="templates-status" class="hint" role="status"></p>
+      <div id="templates-list"></div>
+      <form id="template-form" novalidate autocomplete="off">
+        <h3 id="template-form-title">New template</h3>
+        <div class="field">
+          <label for="template-name">Template name</label>
+          <input id="template-name" type="text" maxlength="80" required aria-describedby="template-name-error">
+          <p id="template-name-error" class="field-error" role="alert" hidden></p>
+        </div>
+        <div class="field">
+          <label for="template-subject">Subject</label>
+          <input id="template-subject" type="text" maxlength="150" required aria-describedby="template-subject-error">
+          <p id="template-subject-error" class="field-error" role="alert" hidden></p>
+        </div>
+        <div class="field">
+          <label for="template-body">Message</label>
+          <textarea id="template-body" rows="8" maxlength="3000" required aria-describedby="template-body-error"></textarea>
+          <p id="template-body-error" class="field-error" role="alert" hidden></p>
+        </div>
+        <p id="template-error" class="error" role="alert" hidden></p>
+        <div class="button-row">
+          <button type="submit" id="template-save" class="primary inline">Save template</button>
+          <button type="button" id="template-cancel" class="ghost" hidden>Cancel editing</button>
+        </div>
+      </form>
+    </section>
   </main>
 </body>
 </html>

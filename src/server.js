@@ -63,6 +63,8 @@ const { CreateOutcomeMessageService } = require('./outcomes/OutcomeMessageServic
 const { CreateVacancyClosureService } = require('./outcomes/VacancyClosureService');
 const { CreateFixedRejectionSender } = require('./outcomes/FixedRejectionSender');
 const { CreateOutcomeMessageRouter } = require('./http/OutcomeMessageRoutes');
+const { CreateOutcomeTemplateService } = require('./outcomes/OutcomeTemplateService');
+const { CreateOutcomeTemplateRouter } = require('./http/OutcomeTemplateRoutes');
 const { CreateQuestionPackRouter } = require('./http/QuestionPackRoutes');
 const { CreateQuestionPackService } = require('./interviews/QuestionPackService');
 const { CreateInterviewSummaryRouter } = require('./http/InterviewSummaryRoutes');
@@ -268,6 +270,11 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
     app.use('/api/outcome-messages', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '16kb', strict: true }), CreateOutcomeMessageRouter({ outcomeService: options.outcomeService }));
   }
 
+  // I mount HR's saved outcome message templates only when a template service is passed in.
+  if (options && options.outcomeTemplateService) {
+    app.use('/api/outcome-templates', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '16kb', strict: true }), CreateOutcomeTemplateRouter({ templateService: options.outcomeTemplateService }));
+  }
+
   // I mount the question pack only when a pack service is passed in.
   if (options && options.packService) {
     app.use('/api/question-packs', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '32kb', strict: true }), CreateQuestionPackRouter({ packService: options.packService }));
@@ -372,6 +379,9 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
 // tunnel address) and shut down cleanly when I press Ctrl+C.
 async function StartApplication() {
   const config = LoadEnvironment();
+  if (!config.hrSkillEditEnabled) {
+    Logger.LogInfo('Manual skill editing is off (HR_SKILL_EDIT_ENABLED is not true). HR can still generate and regenerate skills.');
+  }
   if (!config.interviewFeedbackEnabled) {
     Logger.LogInfo('Interview feedback is disabled (ENABLE_INTERVIEW_FEEDBACK=false). Interview scheduling and phase progression remain available.');
   }
@@ -442,6 +452,7 @@ async function StartApplication() {
     aiStore: database.ai,
     skillQueue,
     logger: Logger,
+    hrSkillEditEnabled: config.hrSkillEditEnabled,
     // The closing service is built further down; this runs only when a requisition is withdrawn, long after start-up.
     onWithdrawn: (requestId) => vacancyClosure.HandleWithdrawnVacancy(requestId),
   });
@@ -485,10 +496,11 @@ async function StartApplication() {
     : null;
   const vacancyClosure = CreateVacancyClosureService({ decisionStore: database.hiringDecisions, requestStore: database.hiringRequests, bookingStore: database.interviewBookings, outcomeStore: database.outcomeMessages, logger: Logger, onOutcomeQueued: skillQueue.Wake, rejectionSender, calendarService });
   const outcomeService = CreateOutcomeMessageService({ outcomeStore: database.outcomeMessages, messageService, logger: Logger, onOutcomeQueued: skillQueue.Wake, vacancyClosure, operationProgressService });
+  const outcomeTemplateService = CreateOutcomeTemplateService({ templateStore: database.outcomeTemplates, logger: Logger });
   const packService = CreateQuestionPackService({ questionStore: database.questionPacks, logger: Logger, onDraftQueued: skillQueue.Wake, operationProgressService });
   const templateService = CreateInterviewTemplateService(database.interviewTemplates);
   const jobRoleService = CreateJobRoleService(database.jobRoles, Logger);
-  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService, vacancyService, applicationService, uploadCv, { sessionStore, screeningService, manualReviewService, rejectionService, managerCoverService, holidayService, availabilityService, bookingService, messageService, scoreService, progressService, decisionService, outcomeService, packService, summaryService, profileService, receivePhoto: profilePhotoUpload.receivePhoto, candidateAccountService, operationProgressService });
+  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService, vacancyService, applicationService, uploadCv, { sessionStore, screeningService, manualReviewService, rejectionService, managerCoverService, holidayService, availabilityService, bookingService, messageService, scoreService, progressService, decisionService, outcomeService, outcomeTemplateService, packService, summaryService, profileService, receivePhoto: profilePhotoUpload.receivePhoto, candidateAccountService, operationProgressService });
   const server = app.listen(config.port, config.host);
   server.on('listening', () => {
     Logger.LogInfo(Brand.fullName + ' is running at http://localhost:' + config.port);

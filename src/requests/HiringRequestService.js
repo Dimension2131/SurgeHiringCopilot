@@ -11,6 +11,9 @@ const {
 } = require('../config/RequestPermissions');
 const { ValidateHiringRequest, ValidateComment } = require('../util/RequestValidation');
 
+// I give the one wording for a refused manual skill edit, so the server and the page say the same thing.
+const SkillEditingOffMessage = 'Manual skill editing is turned off. You can still regenerate the skill list.';
+
 // I build the short, human-friendly code shown for a requisition, like REQ-0007, from its database id.
 function FormatReference(id) {
   return 'REQ-' + String(id).padStart(4, '0');
@@ -156,7 +159,9 @@ function DescribePhases(phases, row, interviewerStore) {
 // "hiringManagerStore" is optional too: without it nobody can be named as hiring manager, and every requisition
 // keeps its Project Leader as the default. "onWithdrawn" is optional: a later phase passes a function that
 // closes the vacancy and messages candidates.
-function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore, interviewerStore, hiringManagerStore, aiStore, skillQueue, logger, onWithdrawn }) {
+// "hrSkillEditEnabled" says whether HR may edit the skill list by hand (HR_SKILL_EDIT_ENABLED). It is off unless the caller
+// turns it on, and regenerating or retrying generation never depends on it.
+function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore, interviewerStore, hiringManagerStore, aiStore, skillQueue, logger, onWithdrawn, hrSkillEditEnabled = false }) {
   // I check the job role and interview template a requisition names. The form validation can only see that
   // they are numbers; here I check they are real and still on offer, and that the template actually fits the
   // seniority and job role chosen (a template tied to the Intern level cannot go with a Senior hire). I return
@@ -254,7 +259,9 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
       skills: CanReviewRequests(user.role) && aiStore ? aiStore.ListSkills(id) : [],
       aiJob: CanReviewRequests(user.role) && aiStore ? aiStore.LatestJob(id) : null,
       canManageSkills: CanReviewRequests(user.role),
-      canEditSkills: CanReviewRequests(user.role) && row.status === RequestStatuses.REQUIREMENTS_REVIEW,
+      canEditSkills: CanReviewRequests(user.role) && hrSkillEditEnabled === true && row.status === RequestStatuses.REQUIREMENTS_REVIEW,
+      // The page reads this to show or hide the manual-edit controls; SaveSkills enforces it on the server.
+      skillEditingEnabled: CanReviewRequests(user.role) && hrSkillEditEnabled === true,
       allowedActions: DescribeAllowedActions(user, row),
     };
   }
@@ -404,6 +411,8 @@ function CreateHiringRequestService({ requestStore, templateStore, jobRoleStore,
   // I let HR save the complete edited list, checking every name, category and 1–5 weight on the server.
   function SaveSkills(user, id, body) {
     if (!CanReviewRequests(user.role)) return RefuseNoAccess();
+    // The switch is checked before anything is read, so no one gets a different answer by guessing ids or statuses.
+    if (hrSkillEditEnabled !== true) return Refuse(403, SkillEditingOffMessage);
     const row = requestStore.FindById(id);
     if (!row) return RefuseNotFound();
     if (row.status !== RequestStatuses.REQUIREMENTS_REVIEW) return Refuse(409, 'Skills can only be edited during requirements review.');

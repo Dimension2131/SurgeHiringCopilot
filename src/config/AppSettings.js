@@ -50,6 +50,13 @@ function ReadBooleanSetting(value, fallback, name) {
   throw new Error(name + ' must be true or false.');
 }
 
+// Returns true only when the value is exactly "true" (any letter case). Unset, empty and every other text, including a
+// typo, is false. I use this for a switch that must stay off unless someone clearly turns it on, where a typo should
+// leave the feature off instead of stopping the app from starting.
+function ReadSwitchOnlyWhenTrue(value) {
+  return String(value === undefined ? '' : value).trim().toLowerCase() === 'true';
+}
+
 // Returns the word the sign-in artwork spells out: upper case, 1 to 10 letters, digits, spaces or . & ! ? -, so it
 // always fits the artwork and is safe to place in the page. Empty gives the fallback; anything else throws.
 function ReadArtworkWordSetting(value, fallback, name) {
@@ -148,6 +155,8 @@ function LoadEnvironment(source, overrides) {
   const cookieSecure = secureSetting === 'auto' ? 'auto' : secureSetting === 'true';
 
   const interviewFeedbackEnabled = ReadBooleanSetting(env.ENABLE_INTERVIEW_FEEDBACK, false, 'ENABLE_INTERVIEW_FEEDBACK');
+  // HR may edit the generated skill list by hand only when this is on. Off by default; HR can still regenerate.
+  const hrSkillEditEnabled = ReadSwitchOnlyWhenTrue(env.HR_SKILL_EDIT_ENABLED);
 
   const demoMode = env.DEMO_MODE === 'true';
   const demoSharedPassword = env.DEMO_SHARED_PASSWORD || '';
@@ -248,6 +257,7 @@ function LoadEnvironment(source, overrides) {
       emailMode,
       aiMode,
       interviewFeedbackEnabled,
+      hrSkillEditEnabled,
       geminiApiKey,
       geminiApiKey2,
       geminiApiKeys,

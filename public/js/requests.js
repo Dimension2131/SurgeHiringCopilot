@@ -24,6 +24,8 @@
   // moving to the list clears the page error and the message would otherwise vanish straight away.
   let messageForList = null;
   let skillDraft = [];
+  // I remember whether the server allows hand-editing the skill list (HR_SKILL_EDIT_ENABLED). The server enforces it too.
+  let skillEditingOn = false;
   let rubricDraft = [];
   const PanelPollTimers = { skills: null, advert: null };
   let loadedVacancyRequestId = null;
@@ -622,31 +624,57 @@
   function RenderSkillEditor(isDisabled) {
     const editor = document.getElementById('skills-editor');
     editor.replaceChildren();
+    // With manual editing off every row is read-only, whatever the caller asked for.
+    const isLocked = Boolean(isDisabled) || !skillEditingOn;
     skillDraft.forEach((skill, index) => {
       const row = CreateElement('div', 'skill-row skill-reveal');
       row.style.setProperty('--reveal-index', String(index));
       const name = document.createElement('input');
-      name.type = 'text'; name.maxLength = 100; name.required = true; name.value = skill.name; name.disabled = Boolean(isDisabled); name.setAttribute('aria-label', 'Skill name');
+      name.type = 'text'; name.maxLength = 100; name.required = true; name.value = skill.name; name.disabled = isLocked; name.setAttribute('aria-label', 'Skill name');
       name.addEventListener('input', () => { skillDraft[index].name = name.value; });
       const category = document.createElement('select'); category.setAttribute('aria-label', 'Skill category');
       [['MUST_HAVE', 'Must-have'], ['NICE_TO_HAVE', 'Nice-to-have']].forEach(([value, label]) => {
         const option = CreateElement('option', '', label); option.value = value; category.appendChild(option);
       });
-      category.value = skill.category; category.disabled = Boolean(isDisabled);
+      category.value = skill.category; category.disabled = isLocked;
       category.addEventListener('change', () => { skillDraft[index].category = category.value; });
       const weight = document.createElement('select'); weight.setAttribute('aria-label', 'Skill weight (1 to 5)');
       [1, 2, 3, 4, 5].forEach((value) => { const option = CreateElement('option', '', String(value)); option.value = String(value); weight.appendChild(option); });
-      weight.value = String(skill.weight); weight.disabled = Boolean(isDisabled);
+      weight.value = String(skill.weight); weight.disabled = isLocked;
       weight.addEventListener('change', () => { skillDraft[index].weight = Number(weight.value); });
-      const up = CreateElement('button', 'ghost compact', '↑'); up.type = 'button'; up.disabled = Boolean(isDisabled) || index === 0;
+      const up = CreateElement('button', 'ghost compact', '↑'); up.type = 'button'; up.disabled = isLocked || index === 0;
       up.addEventListener('click', () => { [skillDraft[index - 1], skillDraft[index]] = [skillDraft[index], skillDraft[index - 1]]; RenderSkillEditor(); });
-      const down = CreateElement('button', 'ghost compact', '↓'); down.type = 'button'; down.disabled = Boolean(isDisabled) || index === skillDraft.length - 1;
+      const down = CreateElement('button', 'ghost compact', '↓'); down.type = 'button'; down.disabled = isLocked || index === skillDraft.length - 1;
       down.addEventListener('click', () => { [skillDraft[index + 1], skillDraft[index]] = [skillDraft[index], skillDraft[index + 1]]; RenderSkillEditor(); });
-      const remove = CreateElement('button', 'ghost compact danger', 'Remove'); remove.type = 'button'; remove.disabled = Boolean(isDisabled);
+      const remove = CreateElement('button', 'ghost compact danger', 'Remove'); remove.type = 'button'; remove.disabled = isLocked;
       remove.addEventListener('click', () => { skillDraft.splice(index, 1); RenderSkillEditor(); });
       row.append(name, category, weight, up, down, remove);
       editor.appendChild(row);
     });
+  }
+
+  // I set the skill buttons. Add and Save exist only while manual editing is on; Regenerate stays available either way,
+  // and only a running generation job disables it.
+  function ApplySkillButtons(isBusy) {
+    ['add-must-skill', 'add-nice-skill', 'save-skills'].forEach((id) => {
+      const button = document.getElementById(id);
+      button.hidden = !skillEditingOn;
+      button.disabled = Boolean(isBusy) || !skillEditingOn;
+    });
+    document.getElementById('regenerate-skills').disabled = Boolean(isBusy);
+  }
+
+  // I show the note that explains why Add and Save are missing, only while HR is reviewing with editing off.
+  function ShowSkillEditNote(isReview) {
+    document.getElementById('skills-edit-note').hidden = !(isReview && !skillEditingOn);
+  }
+
+  // I say what HR can do with the list right now, for the status line.
+  function DescribeSkillReview(isReview) {
+    if (!isReview) return 'Requirements analysis is ready to retry.';
+    return skillEditingOn
+      ? 'Review the generated skills, choose a weight from 1 (lowest) to 5 (highest), then save.'
+      : 'Review the generated skills. If they are not right, use Regenerate to ask for a new list.';
   }
 
   // I show the skill editor only during requirements review, and keep a failed generation visible for HR to retry.
@@ -658,6 +686,7 @@
     const error = document.getElementById('skills-error');
     const job = data.aiJob;
     const canManage = Boolean(data.canManageSkills);
+    skillEditingOn = canManage && Boolean(data.skillEditingEnabled);
     const isReview = canManage && data.request.status === 'REQUIREMENTS_REVIEW';
     const isAnalysis = canManage && data.request.status === 'REQUIREMENTS_ANALYSIS';
     panel.hidden = !isReview && !isAnalysis;
@@ -669,10 +698,11 @@
     panel.setAttribute('aria-busy', String(isBusy));
     if (isBusy) status.textContent = job.status === 'QUEUED' ? 'Skill generation is queued.' : 'Gemini is analysing the job description. The complete skill list will appear when validation finishes.';
     else if (job && job.status === 'FAILED') status.textContent = 'Skill generation failed: ' + (job.errorMessage || 'Please retry generation.');
-    else status.textContent = isReview ? 'Review the generated skills, choose a weight from 1 (lowest) to 5 (highest), then save.' : 'Requirements analysis is ready to retry.';
+    else status.textContent = DescribeSkillReview(isReview);
     skillDraft = (data.skills || []).map((skill) => ({ name: skill.name, category: skill.category, weight: skill.weight }));
     RenderSkillEditor(isBusy);
-    ['add-must-skill', 'add-nice-skill', 'save-skills', 'regenerate-skills'].forEach((id) => { document.getElementById(id).disabled = isBusy; });
+    ApplySkillButtons(isBusy);
+    ShowSkillEditNote(isReview);
     if (isBusy) SchedulePanelPoll('skills', data.request.id, RefreshSkillsPanel);
     else StopPanelPoll('skills');
   }
@@ -699,7 +729,7 @@
       document.getElementById('skills-panel').setAttribute('aria-busy', 'true');
       document.getElementById('retry-skills').hidden = true;
       document.getElementById('retry-skills').disabled = true;
-      ['add-must-skill', 'add-nice-skill', 'save-skills', 'regenerate-skills'].forEach((id) => { document.getElementById(id).disabled = true; });
+      ApplySkillButtons(true);
       document.querySelectorAll('#skills-editor input, #skills-editor select, #skills-editor button').forEach((control) => { control.disabled = true; });
       SchedulePanelPoll('skills', requestId, RefreshSkillsPanel);
       return;
@@ -715,6 +745,7 @@
     }
     const isReview = data.canManageSkills && data.request.status === 'REQUIREMENTS_REVIEW';
     const isAnalysis = data.canManageSkills && data.request.status === 'REQUIREMENTS_ANALYSIS';
+    skillEditingOn = Boolean(data.canManageSkills) && Boolean(data.skillEditingEnabled);
     document.getElementById('skills-panel').hidden = !isReview && !isAnalysis;
     document.getElementById('skills-panel').setAttribute('aria-busy', 'false');
     if (!isReview && !isAnalysis) { StopPanelPoll('skills'); return; }
@@ -723,15 +754,17 @@
     document.getElementById('skills-actions').hidden = !isReview;
     document.getElementById('retry-skills').hidden = !(isAnalysis && (!job || job.status === 'FAILED'));
     document.getElementById('retry-skills').disabled = false;
-    ['add-must-skill', 'add-nice-skill', 'save-skills', 'regenerate-skills'].forEach((id) => { document.getElementById(id).disabled = false; });
+    ApplySkillButtons(false);
+    ShowSkillEditNote(isReview);
     status.textContent = job && job.status === 'FAILED'
       ? 'Skill generation failed: ' + (job.errorMessage || 'Please retry generation.')
-      : 'Skill generation is complete. Review the list and save any changes.';
+      : (skillEditingOn ? 'Skill generation is complete. Review the list and save any changes.' : 'Skill generation is complete. Review the list; use Regenerate if you want a new one.');
     StopPanelPoll('skills');
   }
 
   // I save the full edited list in one request and keep the current editor in place after success.
   async function SaveSkills() {
+    if (!skillEditingOn) return;
     const requestId = openRequest.request.id;
     const saved = await RunPanelAction(document.getElementById('save-skills'), document.getElementById('skills-error'), document.getElementById('skills-status'),
       () => Surge.SendJson('PUT', '/api/requests/' + requestId + '/skills', { skills: skillDraft }), 'Skills saved.', 'Could not save the skills.');
@@ -1483,8 +1516,8 @@
   // I connect the buttons, dropdowns and forms to the functions above, then load the person and show the view
   // for the address.
   document.getElementById('new-request').addEventListener('click', () => { window.location.hash = '#new'; });
-  document.getElementById('add-must-skill').addEventListener('click', () => { skillDraft.push({ name: '', category: 'MUST_HAVE', weight: 3 }); RenderSkillEditor(); });
-  document.getElementById('add-nice-skill').addEventListener('click', () => { skillDraft.push({ name: '', category: 'NICE_TO_HAVE', weight: 2 }); RenderSkillEditor(); });
+  document.getElementById('add-must-skill').addEventListener('click', () => { if (!skillEditingOn) return; skillDraft.push({ name: '', category: 'MUST_HAVE', weight: 3 }); RenderSkillEditor(); });
+  document.getElementById('add-nice-skill').addEventListener('click', () => { if (!skillEditingOn) return; skillDraft.push({ name: '', category: 'NICE_TO_HAVE', weight: 2 }); RenderSkillEditor(); });
   document.getElementById('save-skills').addEventListener('click', SaveSkills);
   document.getElementById('regenerate-skills').addEventListener('click', RegenerateSkills);
   document.getElementById('retry-skills').addEventListener('click', RetrySkills);

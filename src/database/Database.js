@@ -34,6 +34,7 @@ const { CreateInterviewScoreStore } = require('./InterviewScoreStore');
 const { CreateHiringDecisionStore } = require('./HiringDecisionStore');
 const { CreatePhaseCompletionStore } = require('./PhaseCompletionStore');
 const { CreateOutcomeMessageStore } = require('./OutcomeMessageStore');
+const { CreateOutcomeTemplateStore } = require('./OutcomeTemplateStore');
 const { CreateQuestionPackStore } = require('./QuestionPackStore');
 const { CreateInterviewSummaryStore } = require('./InterviewSummaryStore');
 const { CreateProgressStore } = require('./ProgressStore');
@@ -198,6 +199,8 @@ function OpenDatabase(filePath) {
   const phaseCompletions = CreatePhaseCompletionStore(db);
   // Outcome messages read the decisions table, so I create them straight after it.
   const outcomeMessages = CreateOutcomeMessageStore(db);
+  // Outcome message templates only point at users, so they can be created right after the outcome messages.
+  const outcomeTemplates = CreateOutcomeTemplateStore(db);
   // Question packs read applications, requisitions and bookings, so I create them after all three.
   const questionPacks = CreateQuestionPackStore(db);
   // Interview summaries read applications, requisitions, bookings and template phases, so I create them after all of those.
@@ -231,6 +234,7 @@ function OpenDatabase(filePath) {
     hiringDecisions,
     phaseCompletions,
     outcomeMessages,
+    outcomeTemplates,
     questionPacks,
     interviewSummaries,
     progress,

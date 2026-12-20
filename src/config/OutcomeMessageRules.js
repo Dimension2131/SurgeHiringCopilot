@@ -96,5 +96,20 @@ function ComposeOutcomeMessage(paragraph) {
   return 'Dear ' + CandidateNamePlaceholder + ',\n\n' + String(paragraph).trim() + '\n\n' + OutcomeSignOff;
 }
 
-module.exports = { OutcomeKinds, OutcomeStatuses, OutcomeLimits, CandidateNamePlaceholder, OutcomeSignOff,
+// I keep the limits and words for saved message templates here. A template's subject and message follow the same limits
+// as a message HR sends, so a template can always be applied and sent as it is.
+const TemplateLimits = Object.freeze({
+  NAME_MAX_CHARACTERS: 80,
+});
+
+const TemplateMessages = Object.freeze({
+  NO_ACCESS: OutcomeMessages.NO_ACCESS,
+  NOT_FOUND: 'That template was not found.',
+  FIX_FIELDS: OutcomeMessages.FIX_FIELDS,
+  NAME_REQUIRED: 'Give the template a name of 80 characters or fewer.',
+  NAME_TAKEN: 'A template with that name already exists. Choose another name.',
+  NOT_TEXT: OutcomeMessages.NOT_TEXT,
+});
+
+module.exports = { OutcomeKinds, OutcomeStatuses, OutcomeLimits, TemplateLimits, TemplateMessages, CandidateNamePlaceholder, OutcomeSignOff,
   FixedRejectionMessage, HiredCandidateLabel, OutcomeKindLabels, ClosureOutcomeLabels, OutcomeMessages, OutcomeInstructions, ComposeOutcomeMessage };
