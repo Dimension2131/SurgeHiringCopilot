@@ -1,5 +1,7 @@
 'use strict';
 
+const { AddColumnIfMissing } = require('./SchemaHelpers');
+
 const ScheduleTableName = 'ai_job_schedule';
 const MaximumHistoryEntries = 10;
 const HistoryRetentionDays = 30;
@@ -20,6 +22,10 @@ function EnsureJobScheduleTable(db) {
     ');' +
     'CREATE INDEX IF NOT EXISTS idx_ai_job_schedule_next ON ' + ScheduleTableName + '(next_attempt_at_ms);'
   );
+  // Streak columns: how many temporary provider problems in a row, and when the first one happened.
+  // These let the queue wait out an outage patiently instead of burning a fixed attempt budget.
+  AddColumnIfMissing(db, ScheduleTableName, 'streak_count', 'INTEGER NOT NULL DEFAULT 0');
+  AddColumnIfMissing(db, ScheduleTableName, 'streak_started_ms', 'INTEGER NOT NULL DEFAULT 0');
 }
 
 function NotDeferredCondition(queueName, jobIdExpression) {
@@ -51,6 +57,9 @@ function CreateJobScheduleStore(db) {
       ' last_error_code = excluded.last_error_code, last_error_message = excluded.last_error_message,' +
       " error_history_json = excluded.error_history_json, updated_at = datetime('now')"
     ),
+    setStreak: db.prepare('UPDATE ' + ScheduleTableName + ' SET streak_count = ?, streak_started_ms = ? WHERE queue_name = ? AND job_id = ?'),
+    findStreak: db.prepare('SELECT streak_count AS count, streak_started_ms AS startedAtMs FROM ' + ScheduleTableName + ' WHERE queue_name = ? AND job_id = ?'),
+    clearStreak: db.prepare('UPDATE ' + ScheduleTableName + ' SET streak_count = 0, streak_started_ms = 0 WHERE queue_name = ? AND job_id = ?'),
     claimed: db.prepare('UPDATE ' + ScheduleTableName + " SET next_attempt_at_ms = 0, updated_at = datetime('now') WHERE queue_name = ? AND job_id = ?"),
     earliest: db.prepare('SELECT MIN(next_attempt_at_ms) AS nextMs FROM ' + ScheduleTableName + ' WHERE next_attempt_at_ms > ' + SqlNowMs),
     listDeferred: db.prepare(
@@ -60,11 +69,17 @@ function CreateJobScheduleStore(db) {
     countDeferred: db.prepare('SELECT COUNT(*) AS total FROM ' + ScheduleTableName + ' WHERE next_attempt_at_ms > ' + SqlNowMs),
   };
 
-  function Write(queueName, jobId, nextAttemptAtMs, entry) {
+  function Write(queueName, jobId, nextAttemptAtMs, entry, { transient = false } = {}) {
     const history = ReadHistory(statements.find.get(queueName, jobId));
     history.push(entry);
     const trimmed = history.slice(-MaximumHistoryEntries);
     statements.upsert.run(queueName, jobId, Math.max(0, Math.round(nextAttemptAtMs)), entry.code, entry.message, JSON.stringify(trimmed));
+    if (transient) {
+      const streak = statements.findStreak.get(queueName, jobId) || { count: 0, startedAtMs: 0 };
+      statements.setStreak.run(Number(streak.count) + 1, Number(streak.startedAtMs) > 0 ? Number(streak.startedAtMs) : Date.now(), queueName, jobId);
+    } else {
+      statements.clearStreak.run(queueName, jobId);
+    }
   }
 
   function MakeEntry({ attempt, errorCode, message, status }) {
@@ -78,9 +93,14 @@ function CreateJobScheduleStore(db) {
   }
 
   return {
-    Defer({ queueName, jobId, nextAttemptAtMs, attempt, errorCode, message, status }) {
-      Write(queueName, jobId, nextAttemptAtMs, MakeEntry({ attempt, errorCode, message, status }));
+    Defer({ queueName, jobId, nextAttemptAtMs, attempt, errorCode, message, status, transient }) {
+      Write(queueName, jobId, nextAttemptAtMs, MakeEntry({ attempt, errorCode, message, status }), { transient: Boolean(transient) });
     },
+    GetStreak(queueName, jobId) {
+      const row = statements.findStreak.get(queueName, jobId);
+      return row ? { count: Number(row.count) || 0, startedAtMs: Number(row.startedAtMs) || 0 } : { count: 0, startedAtMs: 0 };
+    },
+    ClearStreak(queueName, jobId) { statements.clearStreak.run(queueName, jobId); },
     RecordFailure({ queueName, jobId, attempt, errorCode, message, status }) {
       Write(queueName, jobId, 0, MakeEntry({ attempt, errorCode, message, status }));
     },

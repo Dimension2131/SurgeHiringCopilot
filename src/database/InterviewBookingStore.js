@@ -110,10 +110,10 @@ function CreateInterviewBookingStore(db) {
     ),
     cancel: db.prepare('UPDATE interview_bookings SET status = ? WHERE id = ? AND status IN (' + activeList + ')'),
     listBookable: db.prepare(
-      'SELECT a.id AS applicationId, r.id AS requestId, r.job_title AS jobTitle, r.panel_sizes AS panelSizes, p.position AS phasePosition, p.name AS phaseName,' +
+      'SELECT a.id AS applicationId, r.id AS requestId, r.job_title AS jobTitle, r.panel_sizes AS panelSizes, p.position AS phasePosition, p.name AS phaseName, p.interviewer_kind AS interviewerKind,' +
       ' (SELECT COUNT(*) FROM interview_bookings d WHERE d.application_id = a.id AND d.phase_position = p.position AND d.status = ?) AS declinedCount' +
       ' FROM vacancy_applications a JOIN hiring_requests r ON r.id = a.request_id' +
-      ' JOIN interview_template_phases p ON p.template_id = r.template_id AND p.interviewer_kind = ?' +
+      ' JOIN interview_template_phases p ON p.template_id = r.template_id AND p.interviewer_kind IN (?, ?)' +
       ' WHERE a.status = ? AND r.status = ?' +
       ' AND NOT EXISTS (SELECT 1 FROM interview_bookings b WHERE b.application_id = a.id AND b.phase_position = p.position AND b.status IN (' + activeList + '))' +
       ' ORDER BY a.id, p.position'
@@ -199,7 +199,7 @@ function CreateInterviewBookingStore(db) {
     },
 
     ListBookablePhases() {
-      return statements.listBookable.all(BookingStatuses.DECLINED, InterviewerKinds.SAME_JOB_ROLE_NEXT_LEVEL,
+      return statements.listBookable.all(BookingStatuses.DECLINED, InterviewerKinds.SAME_JOB_ROLE_NEXT_LEVEL, InterviewerKinds.HR_RECRUITER,
         ApplicationStatuses.SHORTLISTED, RequestStatuses.VACANCY_OPEN).map(ConvertRowToObject);
     },
 

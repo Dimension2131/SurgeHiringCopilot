@@ -8,6 +8,12 @@ const { SummaryFailureMessages } = require('../config/SummaryRules');
 const { ClassifyFailure, CalculateRetryDelayMs, ErrorCategories, ScrubSecrets } = require('./GeminiErrorClassifier');
 
 const MaximumInvalidResponseAttempts = 2;
+// Problems on the provider's side (busy, rate-limited, offline, slow). These say nothing about the job itself,
+// so they never use up the normal attempt budget; the queue just keeps waiting, with growing gaps, until the time limit.
+const TransientCategories = new Set([
+  ErrorCategories.PROVIDER_CAPACITY, ErrorCategories.PROVIDER_ERROR, ErrorCategories.QUOTA_RATE, ErrorCategories.QUOTA_DAILY,
+  ErrorCategories.TIMEOUT, ErrorCategories.NETWORK, ErrorCategories.TASK_BUDGET,
+]);
 const ProgressIntervalMs = 15000;
 const LargestTimerDelayMs = 2147483647;
 
@@ -24,6 +30,8 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
   const RetryMaxMs = Number.isFinite(Policy.maxMs) ? Policy.maxMs : 900000;
   const WorkerConcurrency = Number.isInteger(Policy.concurrency) ? Math.max(1, Math.min(4, Policy.concurrency)) : 1;
   const ReservedInteractiveSlots = Math.max(0, Math.min(WorkerConcurrency - 1, Number.isInteger(Policy.reservedInteractiveSlots) ? Policy.reservedInteractiveSlots : 1));
+  const TransientGiveUpMs = Number.isFinite(Policy.transientGiveUpMs) ? Policy.transientGiveUpMs : 6 * 60 * 60 * 1000;
+  const PinAssessmentModel = Policy.pinAssessmentModel === true;
   const BatchQueueNames = new Set(['RUBRIC', 'CV_EXTRACTION', 'APPLICATION', 'QUESTION_PACK']);
   const ActiveJobs = new Map();
   const ActiveJobKeys = new Set();
@@ -158,17 +166,36 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     return new Promise((resolve) => setTimeout(resolve, Math.max(0, milliseconds)));
   }
 
-  function ScheduleRetry({ queueName, jobKey, job, error, label, message, errorCode, retry }) {
-    const preserveAttempt = Boolean(error && error.noProviderAttempt);
+  // When no persistent schedule is supplied the streak is kept in memory, so waiting is still bounded.
+  const MemoryStreaks = new Map();
+
+  function ReadStreak(queueName, jobKey) {
+    if (typeof Schedule.GetStreak === 'function') return Schedule.GetStreak(queueName, jobKey);
+    return MemoryStreaks.get(queueName + ':' + jobKey) || { count: 0, startedAtMs: 0 };
+  }
+
+  function NoteTransientFailure(queueName, jobKey, previous) {
+    if (typeof Schedule.GetStreak === 'function') return;
+    MemoryStreaks.set(queueName + ':' + jobKey, { count: previous.count + 1, startedAtMs: previous.startedAtMs || Date.now() });
+  }
+
+  function ScheduleRetry({ queueName, jobKey, job, error, label, message, errorCode, retry, transient = false }) {
+    const preserveAttempt = Boolean(error && error.noProviderAttempt) || transient;
     const effectiveAttempt = preserveAttempt ? Math.max(0, job.attempts - 1) : job.attempts;
+    // Transient problems back off by how many times in a row the provider has been unavailable, not by the attempt counter.
+    const streak = transient ? ReadStreak(queueName, jobKey) : { count: 0, startedAtMs: 0 };
     const delayMs = error && error.noProviderAttempt && Number.isFinite(error.retryAfterMs)
       ? Math.max(1000, error.retryAfterMs)
-      : CalculateRetryDelayMs({ error, attempt: job.attempts, baseMs: RetryBaseMs, maxMs: RetryMaxMs, explicitDelays: ExplicitDelays });
-    const nextAttemptAtMs = Date.now() + delayMs;
-    Schedule.Defer({ queueName, jobId: jobKey, nextAttemptAtMs, attempt: effectiveAttempt, errorCode, message, status: error && error.status });
+      : CalculateRetryDelayMs({ error, attempt: transient ? streak.count + 1 : job.attempts, baseMs: RetryBaseMs, maxMs: RetryMaxMs, explicitDelays: transient ? null : ExplicitDelays });
+    const cappedDelayMs = transient ? Math.min(delayMs, Math.max(RetryMaxMs, Number(error && error.retryAfterMs) || 0)) : delayMs;
+    const nextAttemptAtMs = Date.now() + cappedDelayMs;
+    Schedule.Defer({ queueName, jobId: jobKey, nextAttemptAtMs, attempt: effectiveAttempt, errorCode, message, status: error && error.status, transient });
+    if (transient) NoteTransientFailure(queueName, jobKey, streak);
     retry(message, { preserveAttempt });
-    LogWarn(label + (preserveAttempt ? ' has no currently available AI provider; no model attempt was consumed.' : ' failed (' + errorCode + '); attempt ' + job.attempts + ' of ' + MaximumAttempts + '.') +
-      ' Retry scheduled in ' + Math.ceil(delayMs / 1000) + 's. Other jobs keep running.');
+    const waitedMinutes = transient && streak.startedAtMs ? Math.round((Date.now() - streak.startedAtMs) / 60000) : 0;
+    LogWarn(label + (transient ? ' hit a temporary AI provider problem (' + errorCode + '); waiting ' + Math.ceil(cappedDelayMs / 1000) + 's before trying again' + (waitedMinutes ? ' (waiting out the problem for ' + waitedMinutes + ' min so far)' : '') + '. This does not use up an attempt.'
+      : preserveAttempt ? ' has no currently available AI provider; no model attempt was consumed.' : ' failed (' + errorCode + '); attempt ' + job.attempts + ' of ' + MaximumAttempts + '.') +
+      (transient ? '' : ' Retry scheduled in ' + Math.ceil(cappedDelayMs / 1000) + 's.') + ' Other jobs keep running.');
     return nextAttemptAtMs;
   }
 
@@ -178,12 +205,24 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     if (IsStopped) { retry(message); HandOffProgress(progressId); return; }
     const isInvalidResponse = classification.category === ErrorCategories.INVALID_RESPONSE;
     const attemptsAllowed = isInvalidResponse ? Math.min(MaximumInvalidResponseAttempts, MaximumAttempts) : MaximumAttempts;
-    if (error && error.noProviderAttempt) {
+    let gaveUpWaiting = false;
+    if (classification.retryable && TransientCategories.has(classification.category)) {
+      const streak = ReadStreak(queueName, jobKey);
+      const waitedMs = streak.startedAtMs ? Date.now() - streak.startedAtMs : 0;
+      if (waitedMs < TransientGiveUpMs) {
+        const nextAttemptAtMs = ScheduleRetry({ queueName, jobKey, job, error, label, message, errorCode: classification.errorCode, retry, transient: true });
+        RetryProgress(progressId, classification.errorCode, nextAttemptAtMs);
+        return;
+      }
+      gaveUpWaiting = true;
+      LogError(label + ' has waited ' + Math.round(waitedMs / 60000) + ' minutes for the AI provider to recover; giving up so a person can decide what to do.');
+    }
+    if (!gaveUpWaiting && error && error.noProviderAttempt) {
       const nextAttemptAtMs = ScheduleRetry({ queueName, jobKey, job, error, label, message, errorCode: classification.errorCode, retry });
       RetryProgress(progressId, classification.errorCode, nextAttemptAtMs);
       return;
     }
-    if ((classification.retryable || isInvalidResponse) && job.attempts < attemptsAllowed) {
+    if (!gaveUpWaiting && (classification.retryable || isInvalidResponse) && job.attempts < attemptsAllowed) {
       const nextAttemptAtMs = ScheduleRetry({ queueName, jobKey, job, error, label, message, errorCode: classification.errorCode, retry });
       RetryProgress(progressId, classification.errorCode, nextAttemptAtMs);
       return;
@@ -191,7 +230,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
     Schedule.RecordFailure({ queueName, jobId: jobKey, attempt: job.attempts, errorCode: classification.errorCode, message, status: error && error.status });
     fail(message);
     FailProgress(progressId, classification.errorCode);
-    const reason = classification.retryable || isInvalidResponse ? 'it ran out of attempts' : 'the problem is not temporary';
+    const reason = gaveUpWaiting ? 'the AI provider stayed unavailable for too long' : classification.retryable || isInvalidResponse ? 'it ran out of attempts' : 'the problem is not temporary';
     LogError(label + ' failed (' + classification.errorCode + ') and will not be retried automatically because ' + reason + ': ' + message);
   }
 
@@ -267,7 +306,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
 
     EnterProgress(progressId, 'ANONYMISING');
     const protectedTerms = [...vacancyStore.ListRubric(application.requestId), ...aiStore.ListSkills(application.requestId)].map((item) => item.name);
-    const redaction = RedactCvText(application.cvText, undefined, { protectedTerms });
+    const redaction = RedactCvText(application.cvText, undefined, { protectedTerms, knownNames: [application.submittedName, application.displayName, application.email] });
     if (cvExtractionStore) cvExtractionStore.RecordAnonymisation(job.applicationId, redaction.ok ? 'REDACTED' : 'MANUAL_REVIEW');
     if (!redaction.ok) {
       applicationStore.SetManualReview(job, redaction.reason);
@@ -297,7 +336,7 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
       const response = await RunWithProgress('Application assessment ' + job.id + ' for application ' + job.applicationId + ' (attempt ' + job.attempts + ')', () => geminiClient.AssessApplication(redaction.text, assessmentRubric));
       EnterProgress(progressId, 'EVIDENCE_VALIDATION');
       const preferredModel = typeof geminiClient.GetPreferredModel === 'function' ? geminiClient.GetPreferredModel('ASSESSMENT') : undefined;
-      if (response && response.meta && preferredModel && response.meta.model !== 'mock' && response.meta.model !== preferredModel) {
+      if (PinAssessmentModel && response && response.meta && preferredModel && response.meta.model !== 'mock' && response.meta.model !== preferredModel) {
         const wrongModel = new Error('The assessment was answered by ' + response.meta.model + ' instead of ' + preferredModel + '; it will be scored again so every candidate is judged by the same model.');
         wrongModel.errorCategory = ErrorCategories.PROVIDER_CAPACITY;
         wrongModel.retryable = true;
@@ -308,6 +347,8 @@ function CreateSkillJobQueue({ aiStore, requestStore, vacancyStore, applicationS
       const scores = CalculateApplicationScore(assessmentRubric, assessment.judgements);
       EnterProgress(progressId, 'SAVING');
       applicationStore.SaveAssessment(job, assessment.profile, scores.judgements, scores, response && response.meta);
+      if (typeof Schedule.ClearStreak === 'function') Schedule.ClearStreak('APPLICATION', job.id);
+      MemoryStreaks.delete('APPLICATION:' + job.id);
       CompleteProgress(progressId);
       LogInfo('Anonymous CV assessment completed for application ' + job.applicationId + '.');
     } catch (error) {

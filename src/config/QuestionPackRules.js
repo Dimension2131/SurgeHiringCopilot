@@ -13,9 +13,11 @@ const QuestionPackStatuses = Object.freeze({
 });
 
 const GapJudgements = Object.freeze(['NOT_FOUND', 'PARTIAL']);
+const VerificationJudgement = 'MET';
 
 const QuestionPackLimits = Object.freeze({
   MAX_QUESTIONS: 8,
+  MIN_QUESTIONS: 4,
   TOPIC_MAX_CHARACTERS: 80,
   QUESTION_MAX_CHARACTERS: 400,
   GOOD_ANSWER_MAX_CHARACTERS: 600,
@@ -42,7 +44,7 @@ const QuestionPackMessages = Object.freeze({
   TOO_MANY: 'A pack holds at most 8 questions. Delete one before adding another.',
   NOT_A_LIST: 'The questions must be a list.',
   NOTHING_TO_APPROVE: 'Add at least one question before approving.',
-  NO_GAPS_TEXT: 'The CV evidence covers every skill, so no questions were drafted. Booking is not affected.',
+  NO_GAPS_TEXT: 'This pack was created before verification questions existed. Choose Draft again to get questions that check the skills the CV already shows.',
   FAILED_TEXT: 'The AI could not write the questions. You can try again. Booking is not affected.',
 });
 
@@ -54,4 +56,4 @@ function CanReadQuestionPacks(role) {
   return CanRespondToInterviews(role);
 }
 
-module.exports = { QuestionPackStatuses, GapJudgements, QuestionPackLimits, QuestionPackMessages, CanManageQuestionPacks, CanReadQuestionPacks };
+module.exports = { QuestionPackStatuses, GapJudgements, VerificationJudgement, QuestionPackLimits, QuestionPackMessages, CanManageQuestionPacks, CanReadQuestionPacks };

@@ -3,11 +3,14 @@
 const { ErrorCategories, IsModelSpecificFailure } = require('./GeminiErrorClassifier');
 const { DefaultTaskModelPreferences } = require('../config/AppSettings');
 
-const DefaultPacingMs = Object.freeze({ 'gemini-3.5-flash-lite': 5000, default: 15000 });
+const DefaultPacingMs = Object.freeze({ 'gemini-3.5-flash-lite': 4000, default: 6000 });
 const ModelUnavailableDisableMs = 24 * 60 * 60 * 1000;
 const MinimumCooldownMs = 1000;
 const FailureCooldownBaseMs = 30000;
 const FailureCooldownMaxMs = 10 * 60 * 1000;
+// A 502/503/504 'high demand' spike is usually over in seconds, so it gets a short, capped cooldown.
+const CapacityCooldownBaseMs = 8000;
+const CapacityCooldownMaxMs = 60000;
 
 function NewRecord(model) {
   return {
@@ -124,8 +127,10 @@ function CreateModelSelector({ models, healthStore, now, random, dailyResetDelay
     } else if (category === ErrorCategories.QUOTA_RATE) {
       cooldownMs = Math.max(cooldownMs, 30000);
     } else {
-      const grown = Math.min(FailureCooldownMaxMs, FailureCooldownBaseMs * Math.pow(2, record.consecutiveFailures - 1));
-      cooldownMs = Math.max(cooldownMs, grown);
+      const isCapacity = category === ErrorCategories.PROVIDER_CAPACITY;
+      const grown = Math.min(isCapacity ? CapacityCooldownMaxMs : FailureCooldownMaxMs,
+        (isCapacity ? CapacityCooldownBaseMs : FailureCooldownBaseMs) * Math.pow(2, record.consecutiveFailures - 1));
+      cooldownMs = isCapacity ? Math.min(CapacityCooldownMaxMs, Math.max(cooldownMs, grown)) : Math.max(cooldownMs, grown);
     }
     cooldownMs = Math.round(cooldownMs * (1 + roll() * 0.1));
     record.cooldownUntilMs = at + Math.max(MinimumCooldownMs, cooldownMs);

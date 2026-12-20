@@ -31,8 +31,9 @@ function CreatePhaseCompletionStore(db) {
     ),
     listPhases: db.prepare('SELECT position, name, interviewer_kind AS interviewerKind FROM interview_template_phases WHERE template_id = ? ORDER BY position'),
     listLiveBookings: db.prepare(
-      'SELECT id AS bookingId, phase_position AS phasePosition, status, panel_size AS panelSize, interview_date AS interviewDate FROM interview_bookings WHERE application_id = ? AND status IN (' +
-      ToSqlList(ActiveBookingStatuses) + ') ORDER BY phase_position, id'
+      'SELECT b.id AS bookingId, b.phase_position AS phasePosition, b.status, b.panel_size AS panelSize, b.interview_date AS interviewDate,' +
+      ' b.start_time AS startTime, b.duration_minutes AS durationMinutes, u.display_name AS interviewerName FROM interview_bookings b LEFT JOIN users u ON u.id = b.interviewer_id' +
+      ' WHERE b.application_id = ? AND b.status IN (' + ToSqlList(ActiveBookingStatuses) + ') ORDER BY b.phase_position, b.id'
     ),
     listCompletions: db.prepare('SELECT phase_position AS phasePosition, completed_by AS completedBy, completed_at AS completedAt FROM interview_phase_completions WHERE application_id = ?'),
     insertCompletion: db.prepare('INSERT OR IGNORE INTO interview_phase_completions (application_id, phase_position, completed_by) VALUES (?, ?, ?)'),

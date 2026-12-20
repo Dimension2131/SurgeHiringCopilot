@@ -138,7 +138,7 @@
       body.replaceChildren();
       const status = pack && pack.status;
       const hasQuestions = status === PackStatuses.DRAFTED;
-      if (!status) ShowMessage('No question pack yet. It is aimed at the skills the CV did not fully show.', false);
+      if (!status) ShowMessage('No question pack yet. It covers the skills the CV did not fully show, plus a few it did show, so the interviewer can check them.', false);
       else if (pack.isDrafting) ShowMessage('Drafting the questions…', false);
       else if (pack.message) ShowMessage(pack.message, status === PackStatuses.FAILED);
       else ShowMessage(pack.isApproved ? 'Approved. Interviewers with an accepted interview for this candidate can read it.' : 'Waiting for your approval. Interviewers cannot see it yet.', false);

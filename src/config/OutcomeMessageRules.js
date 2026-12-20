@@ -29,12 +29,13 @@ const OutcomeLimits = Object.freeze({
 });
 
 const CandidateNamePlaceholder = '{{CANDIDATE_NAME}}';
+const JobTitlePlaceholder = '{{JOB_TITLE}}';
 
 const OutcomeSignOff = 'Kind regards,\n' + Brand.teamName;
 
 const FixedRejectionMessage = Object.freeze({
-  SUBJECT: 'Your application for ',
-  BODY: 'Dear ' + CandidateNamePlaceholder + ',\n\nThank you for applying. We have decided not to take your application further.\n\n' + OutcomeSignOff,
+  SUBJECT: 'Your application for ' + JobTitlePlaceholder,
+  BODY: 'Dear ' + CandidateNamePlaceholder + ',\n\nThank you for applying for the ' + JobTitlePlaceholder + ' role. We have decided not to take your application further.\n\n' + OutcomeSignOff,
 });
 
 const HiredCandidateLabel = 'Decision made, HR will contact you';
@@ -90,5 +91,5 @@ const TemplateMessages = Object.freeze({
   NOT_TEXT: OutcomeMessages.NOT_TEXT,
 });
 
-module.exports = { OutcomeKinds, OutcomeStatuses, OutcomeLimits, TemplateLimits, TemplateMessages, CandidateNamePlaceholder, OutcomeSignOff,
+module.exports = { OutcomeKinds, OutcomeStatuses, OutcomeLimits, TemplateLimits, TemplateMessages, CandidateNamePlaceholder, JobTitlePlaceholder, OutcomeSignOff,
   FixedRejectionMessage, HiredCandidateLabel, OutcomeKindLabels, ClosureOutcomeLabels, OutcomeMessages, OutcomeInstructions, ComposeOutcomeMessage };

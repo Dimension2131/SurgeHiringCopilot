@@ -147,8 +147,9 @@ function CreateApplicationStore(db) {
     claimAssessment: db.prepare("UPDATE application_ai_jobs SET status = 'RUNNING', attempts = attempts + 1, updated_at = datetime('now') WHERE id = ? AND status = 'QUEUED'"),
     markRunning: db.prepare("UPDATE vacancy_applications SET assessment_status = 'RUNNING', assessment_error = NULL WHERE id = ? AND assessment_status = 'PENDING'"),
     assessmentInput: db.prepare(
-      'SELECT id AS applicationId, request_id AS requestId, cv_text AS cvText, assessment_status AS assessmentStatus,' +
-      ' cv_retention_deleted_at AS cvRetentionDeletedAt FROM vacancy_applications WHERE id = ?'
+      'SELECT a.id AS applicationId, a.request_id AS requestId, a.cv_text AS cvText, a.assessment_status AS assessmentStatus,' +
+      ' a.cv_retention_deleted_at AS cvRetentionDeletedAt, a.submitted_name AS submittedName, u.display_name AS displayName, u.email AS email' +
+      ' FROM vacancy_applications a LEFT JOIN users u ON u.id = a.candidate_id WHERE a.id = ?'
     ),
     saveProfile: db.prepare(
       'INSERT INTO application_profiles (application_id, profile_json, judgements_json, must_have_coverage, overall_score, ai_model, prompt_version, thinking_level)' +

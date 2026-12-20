@@ -166,7 +166,8 @@
     answer.appendChild(picker);
   }
 
-  function AddBookablePhase(phase) {
+  function AddBookablePhase(phase, laterPhaseNames = []) {
+    const isHrChat = phase.interviewerKind === 'HR_RECRUITER';
     const card = document.createElement('article');
     card.className = 'iv-card';
     const head = document.createElement('div');
@@ -176,8 +177,9 @@
     AddText(head, 'span', phase.phaseName, 'badge badge-in-review');
     card.appendChild(head);
     if (phase.declinedCount > 0) AddText(card, 'p', phase.declinedCount + ' interviewer(s) declined this phase already. They are left out.', 'hint');
+    if (laterPhaseNames.length) AddText(card, 'p', 'Still to book after this: ' + laterPhaseNames.join(', ') + '.', 'hint');
     if (phase.waitingFor) {
-      AddText(card, 'p', 'Waiting for the earlier phases: ' + phase.waitingFor + '.', 'hint');
+      AddText(card, 'p', 'Not ready to book yet. First: ' + phase.waitingFor + '.', 'hint');
       bookableList.appendChild(card);
       return;
     }
@@ -185,9 +187,11 @@
     fields.className = 'iv-fields';
     const dateBox = AddField(fields, 'Date', 'date');
     const timeBox = AddField(fields, 'Start time', 'time');
-    const sizeBox = AddPanelSizePicker(fields, phase.suggestedPanelSize);
+    // An HR chat is always held by one HR recruiter, so it has no panel size to choose.
+    const sizeBox = isHrChat ? { value: String(PanelSizeLimits.MINIMUM), addEventListener() {} } : AddPanelSizePicker(fields, phase.suggestedPanelSize);
     card.appendChild(fields);
-    if (phase.suggestedPanelSize > PanelSizeLimits.MINIMUM) AddText(card, 'p', 'Suggested panel: ' + phase.suggestedPanelSize, 'hint');
+    if (isHrChat) AddText(card, 'p', 'Held by one HR recruiter. Anyone free at that time can be chosen.', 'hint');
+    if (!isHrChat && phase.suggestedPanelSize > PanelSizeLimits.MINIMUM) AddText(card, 'p', 'Suggested panel: ' + phase.suggestedPanelSize, 'hint');
     const answer = document.createElement('div');
     answer.className = 'iv-answer';
     answer.setAttribute('aria-live', 'polite');
@@ -208,7 +212,7 @@
       const suggestionBox = document.createElement('div');
       suggestionBox.className = 'iv-suggestion';
       AddText(suggestionBox, 'p', JoinNames(suggestion.members.map((member) => member.interviewerName)) + ' on ' + suggestion.interviewDate + ' at ' + suggestion.startTime + ' (' + suggestion.durationMinutes + ' minutes)');
-      AddButton(suggestionBox, memberIds.length > 1 ? 'Book panel' : 'Book this interview', async () => {
+      AddButton(suggestionBox, memberIds.length > 1 ? 'Book panel' : (isHrChat ? 'Book this HR chat' : 'Book this interview'), async () => {
         const booked = await Surge.PostJson('/api/interviews/book', Object.assign(slot(), { expectedInterviewerIds: memberIds, expectedDate: suggestion.interviewDate }));
         if (booked.status !== 201) ShowError(booked);
         else Surge.ShowSuccessNotice('Interview booked.');
@@ -232,7 +236,7 @@
         reloadPicker: LoadPicker,
       });
     };
-    const chooseButton = AddButton(actions, 'Choose interviewer', LoadPicker, 'ghost small');
+    const chooseButton = AddButton(actions, isHrChat ? 'Choose HR recruiter' : 'Choose interviewer', LoadPicker, 'ghost small');
     sizeBox.addEventListener('change', () => {
       answer.replaceChildren();
       chooseButton.textContent = ReadPanelSize() > PanelSizeLimits.MINIMUM ? 'Choose interviewers' : 'Choose interviewer';
@@ -240,6 +244,19 @@
     card.appendChild(actions);
     card.appendChild(answer);
     bookableList.appendChild(card);
+  }
+
+  // One card per candidate: the next phase to book. Later phases are named on that card instead of getting cards that cannot be used yet.
+  function DrawBookablePhases(phases) {
+    const groups = new Map();
+    phases.forEach((phase) => {
+      if (!groups.has(phase.applicationId)) groups.set(phase.applicationId, []);
+      groups.get(phase.applicationId).push(phase);
+    });
+    groups.forEach((rows) => {
+      const ordered = rows.slice().sort((first, second) => first.phasePosition - second.phasePosition);
+      AddBookablePhase(ordered[0], ordered.slice(1).map((row) => row.phaseName));
+    });
   }
 
   function AddPhaseToComplete(phase) {
@@ -251,16 +268,33 @@
     AddText(head, 'h3', phase.jobTitle, 'iv-card-title');
     AddText(head, 'span', phase.phaseName, 'badge badge-in-review');
     card.appendChild(head);
+    const heldText = phase.interviewDate
+      ? 'Held ' + phase.interviewDate + (phase.startTime ? ' at ' + phase.startTime : '') + (phase.heldBy && phase.heldBy.length ? ' by ' + phase.heldBy.join(', ') : '') + '.'
+      : '';
+    if (heldText) AddText(card, 'p', heldText, 'hint');
     const actions = document.createElement('div');
     actions.className = 'iv-card-actions';
-    AddButton(actions, 'Mark completed', async () => {
-      const result = await Surge.PostJson('/api/phase-completions', { applicationId: phase.applicationId, phasePosition: phase.phasePosition });
-      if (result.status !== 200) ShowError(result);
-      else Surge.ShowSuccessNotice('Phase marked completed.');
-      await LoadPhasesToComplete();
-      if (!hrPanel.hidden) await LoadHrLists();
+    const confirmBox = document.createElement('div');
+    confirmBox.className = 'iv-answer';
+    confirmBox.setAttribute('aria-live', 'polite');
+    // Completing a phase opens the next one for the candidate, so I ask for a second click that spells out what is being confirmed.
+    AddButton(actions, 'Mark completed…', async () => {
+      confirmBox.replaceChildren();
+      AddText(confirmBox, 'p', 'Confirm: ' + phase.label + ', ' + phase.jobTitle + ', ' + phase.phaseName + (heldText ? '. ' + heldText : '.') + ' The candidate then moves on to the next phase.');
+      const confirmActions = document.createElement('div');
+      confirmActions.className = 'iv-card-actions';
+      AddButton(confirmActions, 'Yes, mark completed', async () => {
+        const result = await Surge.PostJson('/api/phase-completions', { applicationId: phase.applicationId, phasePosition: phase.phasePosition });
+        if (result.status !== 200) ShowError(result);
+        else Surge.ShowSuccessNotice('Phase marked completed.');
+        await LoadPhasesToComplete();
+        if (!hrPanel.hidden) await LoadHrLists();
+      }, 'ghost small');
+      AddButton(confirmActions, 'Cancel', async () => confirmBox.replaceChildren(), 'ghost small');
+      confirmBox.appendChild(confirmActions);
     }, 'ghost small');
     card.appendChild(actions);
+    card.appendChild(confirmBox);
     completeList.appendChild(card);
   }
 
@@ -272,7 +306,7 @@
       return;
     }
     result.data.phases.forEach(AddPhaseToComplete);
-    if (!result.data.phases.length) AddText(completeList, 'p', 'No phases are waiting to be marked completed.', 'hint');
+    if (!result.data.phases.length) AddText(completeList, 'p', 'No interview phases are ready to be marked completed.', 'hint');
   }
 
   function FormatSavedTime(savedAt) {
@@ -454,15 +488,26 @@
     AddText(bulkCandidates, 'legend', 'Candidates');
     const rowsOfPhase = bulkRows.filter((row) => String(row.requestId) === bulkVacancy.value && String(row.phasePosition) === bulkPhase.value);
     bulkPanelSize.value = String((rowsOfPhase[0] && rowsOfPhase[0].suggestedPanelSize) || PanelSizeLimits.MINIMUM);
-    rowsOfPhase.forEach((row) => {
+    // An HR chat is held by one recruiter, so the panel size cannot be changed for it.
+    bulkPanelSize.disabled = Boolean(rowsOfPhase[0] && rowsOfPhase[0].interviewerKind === 'HR_RECRUITER');
+    const readyRows = rowsOfPhase.filter((row) => !row.waitingFor);
+    const notReadyRows = rowsOfPhase.filter((row) => row.waitingFor);
+    readyRows.forEach((row) => {
       const label = document.createElement('label');
       const box = document.createElement('input');
       box.type = 'checkbox';
       box.value = String(row.applicationId);
-      box.disabled = Boolean(row.waitingFor);
-      label.append(box, ' ' + row.label + (row.waitingFor ? ' (waiting for: ' + row.waitingFor + ')' : ''));
+      label.append(box, ' ' + row.label);
       bulkCandidates.appendChild(label);
     });
+    if (rowsOfPhase.length && !readyRows.length) AddText(bulkCandidates, 'p', 'Nobody is ready for this phase yet.', 'hint');
+    if (notReadyRows.length) {
+      // Candidates who cannot be booked yet are kept out of the checkbox list and explained once, in plain words.
+      const details = document.createElement('details');
+      AddText(details, 'summary', 'Not ready yet (' + notReadyRows.length + ')');
+      notReadyRows.forEach((row) => AddText(details, 'p', row.label + ' needs this first: ' + row.waitingFor + '.', 'hint'));
+      bulkCandidates.appendChild(details);
+    }
     if (!bulkRows.length) AddText(bulkCandidates, 'p', 'Nothing is waiting to be booked.', 'hint');
   }
 
@@ -546,7 +591,7 @@
       return;
     }
     LoadBulkForm(bookable.data.phases);
-    bookable.data.phases.forEach(AddBookablePhase);
+    DrawBookablePhases(bookable.data.phases);
     DrawHrBookings(bookings.data.bookings);
     if (!bookable.data.phases.length) AddText(bookableList, 'p', 'Nothing is waiting to be booked.', 'hint');
     if (!bookings.data.bookings.length) AddText(bookingsList, 'p', 'No bookings yet.', 'hint');
@@ -584,7 +629,7 @@
       return;
     }
     result.data.bookings.forEach(AddMyBooking);
-    if (!result.data.bookings.length) AddText(mineList, 'p', 'Nothing is waiting for you.', 'hint');
+    if (!result.data.bookings.length) AddText(mineList, 'p', 'You have no upcoming interviews.', 'hint');
     await Surge.QuestionPacks.LoadReadablePacks(document.getElementById('packs-list'));
   }
 

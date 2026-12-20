@@ -45,6 +45,8 @@ const PhaseProgressMessages = Object.freeze({
   NOT_UNSCORED: 'That phase is scored by an interviewer, so it is finished by scoring, not by marking it completed.',
   INTERVIEW_NOT_READY: 'This interview phase can only be marked completed after the full panel has accepted and the interview date has passed.',
   ALREADY_COMPLETED: 'That phase is already marked completed.',
+  HR_CHAT_NOT_BOOKED: 'Book the HR chat first. It can be marked completed once it has been booked and its time is over.',
+  HR_CHAT_NOT_YET: 'The HR chat has not taken place yet. It can be marked completed once its booked time is over.',
   EARLIER_PREFIX: 'These earlier phases must be finished first: ',
   DECISION_PREFIX: 'These interview phases are not finished yet: ',
 });

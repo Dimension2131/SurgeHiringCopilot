@@ -32,6 +32,7 @@ const { CreateHiringDecisionStore } = require('./HiringDecisionStore');
 const { CreatePhaseCompletionStore } = require('./PhaseCompletionStore');
 const { CreateOutcomeMessageStore } = require('./OutcomeMessageStore');
 const { CreateOutcomeTemplateStore } = require('./OutcomeTemplateStore');
+const { CreateScreeningRejectionTemplateStore } = require('./ScreeningRejectionTemplateStore');
 const { CreateQuestionPackStore } = require('./QuestionPackStore');
 const { CreateInterviewSummaryStore } = require('./InterviewSummaryStore');
 const { CreateProgressStore } = require('./ProgressStore');
@@ -132,6 +133,7 @@ function OpenDatabase(filePath) {
     findByEmail: db.prepare('SELECT id, username, email FROM users WHERE email = ? COLLATE NOCASE AND is_active = 1'),
     listProjectLeads: db.prepare('SELECT id, display_name AS displayName, job_role_id AS jobRoleId FROM users WHERE role = ? AND is_active = 1 ORDER BY display_name'),
     findProjectLead: db.prepare('SELECT id, display_name AS displayName FROM users WHERE id = ? AND role = ? AND is_active = 1 AND job_role_id = ?'),
+    listHrRecruiters: db.prepare('SELECT id, display_name AS displayName FROM users WHERE role = ? AND is_active = 1 ORDER BY display_name'),
     listInterviewersByJobRole: db.prepare(
       'SELECT id, display_name AS displayName, seniority FROM users' +
       " WHERE role IN (" + ToSqlList(InterviewingRoles) + ") AND is_active = 1 AND job_role_id = ? AND seniority IS NOT NULL ORDER BY display_name"
@@ -171,12 +173,14 @@ function OpenDatabase(filePath) {
   const phaseCompletions = CreatePhaseCompletionStore(db);
   const outcomeMessages = CreateOutcomeMessageStore(db);
   const outcomeTemplates = CreateOutcomeTemplateStore(db);
+  const screeningRejectionTemplate = CreateScreeningRejectionTemplateStore(db);
   const questionPacks = CreateQuestionPackStore(db);
   const interviewSummaries = CreateInterviewSummaryStore(db);
   const progress = CreateProgressStore(db);
   const progressQueueStateReader = CreateProgressQueueStateReader({ db, summaryStatusReader: interviewSummaries });
 
   return {
+    db,
     jobRoles,
     interviewTemplates,
     hiringRequests,
@@ -201,6 +205,7 @@ function OpenDatabase(filePath) {
     phaseCompletions,
     outcomeMessages,
     outcomeTemplates,
+    screeningRejectionTemplate,
     questionPacks,
     interviewSummaries,
     progress,
@@ -209,6 +214,11 @@ function OpenDatabase(filePath) {
     interviewers: {
       ListByJobRole(jobRoleId) {
         return statements.listInterviewersByJobRole.all(jobRoleId).map(ConvertDatabaseRowToObject);
+      },
+
+      // HR recruiters hold the HR chat. They have no job role or level, so the booking service gives them the level the candidate needs.
+      ListHrRecruiters() {
+        return statements.listHrRecruiters.all(Roles.HR_RECRUITER).map(ConvertDatabaseRowToObject);
       },
     },
 

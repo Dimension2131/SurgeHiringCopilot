@@ -21,6 +21,7 @@ const { CalendarMessages } = require('../config/CalendarRules');
 
 const NoAccessMessage = "You don't have access to that.";
 const ChangedMessage = 'The suggestion changed while you were looking, so nothing was booked. Ask for a new suggestion.';
+const HrChatOnePersonMessage = 'An HR chat is held by one HR recruiter.';
 
 function IsPositiveInteger(value) {
   return Number.isInteger(value) && value > 0;
@@ -68,6 +69,34 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return fields;
   }
 
+  // The HR chat is booked with an HR recruiter. HR staff have no job role or level, so each one is offered at the level the
+  // candidate needs, and the existing matching, availability and clash rules work unchanged.
+  function ListPool(context, phasePosition) {
+    const phase = bookingStore.FindTemplatePhase(context.templateId, phasePosition);
+    if (phase && phase.interviewerKind === InterviewerKinds.HR_RECRUITER && typeof interviewerStore.ListHrRecruiters === 'function') {
+      const level = FindInterviewerLevel(context.seniority);
+      return interviewerStore.ListHrRecruiters().map((person) => Object.assign({}, person, { seniority: level }));
+    }
+    return interviewerStore.ListByJobRole(context.jobRoleId);
+  }
+
+  function IsHrChat(phase) {
+    return Boolean(phase) && phase.interviewerKind === InterviewerKinds.HR_RECRUITER;
+  }
+
+  function FindHrPanelProblem(phase, memberIds) {
+    return IsHrChat(phase) && memberIds.length !== PanelSizeLimits.MINIMUM ? HrChatOnePersonMessage : '';
+  }
+
+  // HR recruiters do not accept or decline their own chats, so an HR chat is accepted as soon as it is booked.
+  function AcceptHrChat(applicationId, phasePosition, bookingIds, interviewerIds) {
+    const context = bookingStore.FindBookingContext(applicationId);
+    const phase = context ? bookingStore.FindTemplatePhase(context.templateId, phasePosition) : null;
+    if (!IsHrChat(phase)) return;
+    bookingIds.forEach((bookingId, index) => bookingStore.RespondToBooking(bookingId, interviewerIds[index], BookingStatuses.ACCEPTED, null));
+    ConfirmIfPanelReady(applicationId, phasePosition);
+  }
+
   function FindBookablePhase(applicationId, phasePosition, isForExistingPanel = false) {
     const context = bookingStore.FindBookingContext(applicationId);
     if (!context) return Refuse(404, 'That application was not found.');
@@ -76,8 +105,8 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     }
     const phase = bookingStore.FindTemplatePhase(context.templateId, phasePosition);
     if (!phase) return Refuse(404, 'That interview phase was not found.');
-    if (phase.interviewerKind !== InterviewerKinds.SAME_JOB_ROLE_NEXT_LEVEL) {
-      return Refuse(409, 'That phase is not run by an interviewer, so it needs no booking.');
+    if (phase.interviewerKind !== InterviewerKinds.SAME_JOB_ROLE_NEXT_LEVEL && phase.interviewerKind !== InterviewerKinds.HR_RECRUITER) {
+      return Refuse(409, 'That phase is not run by an interviewer or an HR recruiter, so it needs no booking.');
     }
     if (!isForExistingPanel && bookingStore.ListActiveBookingsForApplication(applicationId).some((booking) => booking.phasePosition === phasePosition)) {
       return Refuse(409, 'That phase already has a live booking. Cancel it first.');
@@ -90,7 +119,7 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
   function WorkOutSuggestion(applicationId, phasePosition, context, body, panelSize) {
     const declinedIds = bookingStore.ListDeclinedInterviewerIds(applicationId, phasePosition);
     const todayDate = FindTodayDate();
-    const interviewers = interviewerStore.ListByJobRole(context.jobRoleId).filter((person) => !declinedIds.includes(person.id));
+    const interviewers = ListPool(context, phasePosition).filter((person) => !declinedIds.includes(person.id));
     const suggestion = SuggestPanel({
       interviewers,
       panelSize,
@@ -135,8 +164,8 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     if (input.panelSize !== undefined && !IsPanelSize(input.panelSize)) return Refuse(400, 'Please fix the highlighted fields.', { panelSize: PanelMessages.CHOOSE_SIZE });
     const found = FindBookablePhase(input.applicationId, input.phasePosition);
     if (!found.ok) return found;
-    const suggestedPanelSize = FindSuggestedPanelSize(found.context.panelSizes, input.phasePosition);
-    const panelSize = input.panelSize === undefined ? suggestedPanelSize : input.panelSize;
+    const suggestedPanelSize = IsHrChat(found.phase) ? PanelSizeLimits.MINIMUM : FindSuggestedPanelSize(found.context.panelSizes, input.phasePosition);
+    const panelSize = IsHrChat(found.phase) ? PanelSizeLimits.MINIMUM : (input.panelSize === undefined ? suggestedPanelSize : input.panelSize);
     const { suggestion, interviewers } = WorkOutSuggestion(input.applicationId, input.phasePosition, found.context, input, panelSize);
     if (!suggestion.ok) return Refuse(suggestion.status, suggestion.error, suggestion.fields);
     return { ok: true, status: 200, suggestedPanelSize, suggestion: DescribeSuggestion(suggestion, interviewers, input.startTime, panelSize) };
@@ -154,6 +183,8 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return bookingStore.RunAsOneUnit(() => {
       const found = FindBookablePhase(input.applicationId, input.phasePosition);
       if (!found.ok) return found;
+      const hrProblem = FindHrPanelProblem(found.phase, expectedIds);
+      if (hrProblem) return Refuse(400, hrProblem);
       const { suggestion } = WorkOutSuggestion(input.applicationId, input.phasePosition, found.context, input, expectedIds.length);
       if (!suggestion.ok) return Refuse(suggestion.status, suggestion.error, suggestion.fields);
       if (suggestion.outcome === SuggestionOutcomes.NOBODY) return Refuse(409, SuggestionOutcomeMessages.NOBODY);
@@ -190,13 +221,14 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
       if (!saved.ok) return saved;
       bookingIds.push(saved.bookingId);
     }
+    AcceptHrChat(input.applicationId, input.phasePosition, bookingIds, interviewerIds);
     return { ok: true, status: 201, bookingId: bookingIds[0], bookingIds };
   }
 
   function WorkOutChoices(applicationId, phasePosition, context, body) {
     const todayDate = FindTodayDate();
     return ListInterviewerChoices({
-      interviewers: interviewerStore.ListByJobRole(context.jobRoleId),
+      interviewers: ListPool(context, phasePosition),
       candidateSeniority: context.seniority,
       requestedDate: body.requestedDate,
       startTime: body.startTime,
@@ -227,7 +259,7 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     const slotInput = isForReplacement ? { requestedDate: found.requestedDate, startTime: found.startTime } : input;
     const result = WorkOutChoices(input.applicationId, input.phasePosition, found.context, slotInput);
     if (!result.ok) return Refuse(result.status, result.error, result.fields);
-    return { ok: true, status: 200, suggestedPanelSize: FindSuggestedPanelSize(found.context.panelSizes, input.phasePosition), targetLevel: result.targetLevel, durationMinutes: InterviewRules.INTERVIEW_DURATION_MINUTES, choices: result.choices };
+    return { ok: true, status: 200, suggestedPanelSize: IsHrChat(found.phase) ? PanelSizeLimits.MINIMUM : FindSuggestedPanelSize(found.context.panelSizes, input.phasePosition), targetLevel: result.targetLevel, durationMinutes: InterviewRules.INTERVIEW_DURATION_MINUTES, choices: result.choices };
   }
 
   function BookChosenInterviewer(user, body) {
@@ -241,6 +273,8 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return bookingStore.RunAsOneUnit(() => {
       const found = FindBookablePhase(input.applicationId, input.phasePosition);
       if (!found.ok) return found;
+      const hrProblem = FindHrPanelProblem(found.phase, memberIds);
+      if (hrProblem) return Refuse(400, hrProblem);
       const result = WorkOutChoices(input.applicationId, input.phasePosition, found.context, input);
       if (!result.ok) return Refuse(result.status, result.error, result.fields);
       for (const memberId of memberIds) {
@@ -272,7 +306,7 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
   function WorkOutBulkSlot(applicationId, input, context, plannedBookings, panelSize) {
     const todayDate = FindTodayDate();
     const declinedIds = bookingStore.ListDeclinedInterviewerIds(applicationId, input.phasePosition);
-    const interviewers = interviewerStore.ListByJobRole(context.jobRoleId).filter((person) => !declinedIds.includes(person.id));
+    const interviewers = ListPool(context, input.phasePosition).filter((person) => !declinedIds.includes(person.id));
     const slot = ProposeBulkSlot({
       interviewers,
       panelSize,
@@ -307,7 +341,8 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
       const label = AnonymousLabelPrefix + applicationId;
       const found = FindBulkPhase(applicationId, input);
       if (!found.ok) return unplaced.push({ applicationId, label, reason: found.error });
-      const panelSize = input.panelSize === undefined ? FindSuggestedPanelSize(found.context.panelSizes, input.phasePosition) : input.panelSize;
+      const panelSize = IsHrChat(found.phase) ? PanelSizeLimits.MINIMUM
+        : (input.panelSize === undefined ? FindSuggestedPanelSize(found.context.panelSizes, input.phasePosition) : input.panelSize);
       const { slot, interviewers } = WorkOutBulkSlot(applicationId, input, found.context, plannedBookings, panelSize);
       if (!slot.ok) return unplaced.push({ applicationId, label, reason: slot.reason });
       slot.interviewerIds.forEach((interviewerId) => plannedBookings.push({ interviewerId, interviewDate: slot.interviewDate,
@@ -322,7 +357,7 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
 
   function FindPlannedMemberProblem(item, memberId, input, context) {
     const todayDate = FindTodayDate();
-    const person = interviewerStore.ListByJobRole(context.jobRoleId).find((each) => each.id === memberId);
+    const person = ListPool(context, input.phasePosition).find((each) => each.id === memberId);
     if (!person) return ChoiceMessages.NOT_QUALIFIED;
     const declinedIds = bookingStore.ListDeclinedInterviewerIds(item.applicationId, input.phasePosition);
     if (declinedIds.includes(person.id)) return ChoiceUnavailableReasons.DECLINED;
@@ -340,7 +375,7 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
       const reason = FindPlannedMemberProblem(item, memberId, input, context);
       if (reason) return isPanel ? BulkMessages.CHANGED : reason;
     }
-    const levels = new Set(memberIds.map((memberId) => interviewerStore.ListByJobRole(context.jobRoleId).find((each) => each.id === memberId).seniority));
+    const levels = new Set(memberIds.map((memberId) => ListPool(context, input.phasePosition).find((each) => each.id === memberId).seniority));
     if (levels.size > 1) return BulkMessages.CHANGED;
     const [level] = levels;
     if (level === FindInterviewerLevel(context.seniority)) return '';
@@ -363,6 +398,8 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
         if (!found.ok) return found;
         const memberIds = ReadMemberIds(item.interviewerIds, item.interviewerId);
         if (!memberIds) return Refuse(400, PanelMessages.CHOOSE_MEMBERS);
+        const hrProblem = FindHrPanelProblem(found.phase, memberIds);
+        if (hrProblem) return Refuse(400, hrProblem);
         const problem = FindPlannedProblem(item, memberIds, input, found.context);
         if (problem) return Refuse(409, problem);
         return SavePanel(user, { applicationId: item.applicationId, phasePosition: input.phasePosition, startTime: item.startTime },
@@ -473,10 +510,13 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
 
   function ListBookablePhasesForHr(user) {
     if (!CanBookInterviews(user.role)) return Refuse(403, NoAccessMessage);
-    const phases = bookingStore.ListBookablePhases().map((row) => {
+    // An HR chat marked completed before HR chats could be booked has no booking, but it is not waiting to be booked.
+    const IsStillToDo = (row) => row.interviewerKind !== InterviewerKinds.HR_RECRUITER || typeof progressService.IsPhaseDone !== 'function'
+      || !progressService.IsPhaseDone(row.applicationId, row.phasePosition);
+    const phases = bookingStore.ListBookablePhases().filter(IsStillToDo).map((row) => {
       const earlierUnfinished = progressService.FindUnfinishedPhases(row.applicationId, row.phasePosition) || [];
       const { panelSizes, ...rest } = row;
-      return Object.assign(AddAnonymousLabel(rest), { waitingFor: DescribeUnfinishedPhases(earlierUnfinished), suggestedPanelSize: FindSuggestedPanelSize(panelSizes, row.phasePosition) });
+      return Object.assign(AddAnonymousLabel(rest), { waitingFor: DescribeUnfinishedPhases(earlierUnfinished), suggestedPanelSize: row.interviewerKind === InterviewerKinds.HR_RECRUITER ? PanelSizeLimits.MINIMUM : FindSuggestedPanelSize(panelSizes, row.phasePosition) });
     });
     return { ok: true, status: 200, phases };
   }

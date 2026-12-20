@@ -48,10 +48,15 @@ function EntityKey(value) {
 function CreateSkillEntityFilter(protectedTerms) {
   const allowed = new Set(TechTermAllowlist);
   const skillKeys = (Array.isArray(protectedTerms) ? protectedTerms : []).map(EntityKey).filter((key) => key.length > 1);
+  // Single words that belong to a known skill phrase ("Computer" in "Computer Science"). The detector often tags these on its own
+  // as a place or organisation once the rest of the phrase has been changed. Never applied to people.
+  const skillWords = new Set();
+  for (const phrase of [...allowed, ...skillKeys]) for (const word of String(phrase).split(' ')) if (word.length >= 4) skillWords.add(word);
   return function IsSkillEntity(kind, entity, text) {
     const key = EntityKey(entity);
     if (key.length < 2) return false;
-    const isSkill = allowed.has(key) || skillKeys.some((skillKey) => (' ' + skillKey + ' ').includes(' ' + key + ' '));
+    const isSkill = allowed.has(key) || skillKeys.some((skillKey) => (' ' + skillKey + ' ').includes(' ' + key + ' ')) ||
+      (kind !== 'people' && !key.includes(' ') && skillWords.has(key));
     if (!isSkill) return false;
     if (kind === 'people' && new RegExp(PersonTitlePattern + EscapeRegExp(entity) + '(?![\\p{L}\\p{N}])', 'iu').test(text)) return false;
     return true;
@@ -90,6 +95,39 @@ function ReplaceEntities(value, entities, placeholder) {
   return result;
 }
 
+const NameStopWords = new Set(['curriculum', 'vitae', 'resume', 'cv', 'summary', 'profile', 'education', 'skills', 'experience', 'projects', 'objective', 'contact', 'references']);
+
+// Names the system already knows (the applicant's registered name and email) are removed with exact matching,
+// because a general-purpose name detector often misses Sri Lankan and other non-English names.
+function RedactKnownIdentity(text, knownNames) {
+  const tokens = new Set();
+  const phrases = new Set();
+  for (const raw of Array.isArray(knownNames) ? knownNames : []) {
+    const cleaned = String(raw || '').split('@')[0].replace(/[._+-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (cleaned.length < 3) continue;
+    phrases.add(cleaned);
+    for (const part of cleaned.split(' ')) if (part.length >= 3 && !NameStopWords.has(part.toLowerCase())) tokens.add(part);
+  }
+  let result = ReplaceEntities(text, [...phrases], '[PERSON REDACTED]');
+  result = ReplaceEntities(result, [...tokens], '[PERSON REDACTED]');
+  return result;
+}
+
+// Most CVs start with the applicant's name on its own line. If the first line looks like a person's name, remove it.
+function RedactHeaderName(text, isSkillEntity) {
+  const lines = text.split('\n');
+  const index = lines.findIndex((line) => line.trim());
+  if (index < 0) return text;
+  const line = lines[index].trim();
+  const words = line.split(/\s+/);
+  const looksLikeName = words.length >= 1 && words.length <= 4 && line.length <= 50 &&
+    words.every((word) => /^[\p{Lu}][\p{L}'’.-]*$/u.test(word)) && !words.some((word) => NameStopWords.has(word.toLowerCase())) &&
+    !isSkillEntity('people', line, text);
+  if (!looksLikeName) return text;
+  lines[index] = '[PERSON REDACTED]';
+  return lines.join('\n');
+}
+
 function RedactCvText(value, entityRecognizer, options) {
   const source = String(value || '').replaceAll('\u0000', '').trim();
   if (source.length < 20) return { ok: false, reason: 'The CV contains too little readable text for safe assessment.' };
@@ -108,6 +146,9 @@ function RedactCvText(value, entityRecognizer, options) {
     .replace(/\b(?:https?:\/\/|www\.)\S+/gi, '[URL REDACTED]')
     .replace(/\b\d{9}[vVxX]\b|\b\d{12}\b/g, '[IDENTIFIER REDACTED]')
     .replace(/\b(?:\+?\d{1,3}[ .()-]?)?(?:\d[ .()-]?){9,12}\b/g, (match) => (IsPhoneNumber(match) ? '[PHONE REDACTED]' : match));
+
+  redacted = RedactKnownIdentity(redacted, options && options.knownNames);
+  redacted = RedactHeaderName(redacted, isSkillEntity);
 
   try {
     const recognised = recognize(redacted);

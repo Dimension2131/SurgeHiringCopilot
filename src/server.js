@@ -65,6 +65,8 @@ const { CreateFixedRejectionSender } = require('./outcomes/FixedRejectionSender'
 const { CreateOutcomeMessageRouter } = require('./http/OutcomeMessageRoutes');
 const { CreateOutcomeTemplateService } = require('./outcomes/OutcomeTemplateService');
 const { CreateOutcomeTemplateRouter } = require('./http/OutcomeTemplateRoutes');
+const { CreateScreeningRejectionTemplateService } = require('./outcomes/ScreeningRejectionTemplateService');
+const { CreateScreeningRejectionTemplateRouter } = require('./http/ScreeningRejectionTemplateRoutes');
 const { CreateQuestionPackRouter } = require('./http/QuestionPackRoutes');
 const { CreateQuestionPackService } = require('./interviews/QuestionPackService');
 const { CreateInterviewSummaryRouter } = require('./http/InterviewSummaryRoutes');
@@ -240,6 +242,10 @@ function CreateApp(config, accounts, logger, requestService, templateService, jo
     app.use('/api/outcome-templates', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '16kb', strict: true }), CreateOutcomeTemplateRouter({ templateService: options.outcomeTemplateService }));
   }
 
+  if (options && options.screeningRejectionTemplateService) {
+    app.use('/api/screening-rejection-template', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '16kb', strict: true }), CreateScreeningRejectionTemplateRouter({ templateService: options.screeningRejectionTemplateService }));
+  }
+
   if (options && options.packService) {
     app.use('/api/question-packs', AccessGuards.DisableCaching, AccessGuards.CreateRequestGuard(config), express.json({ limit: '32kb', strict: true }), CreateQuestionPackRouter({ packService: options.packService }));
   }
@@ -387,7 +393,7 @@ async function StartApplication() {
       (status.missingLanguages.length ? ', missing language data: ' + status.missingLanguages.join(', ') : '') + '.');
   }).catch(() => { });
   const skillQueue = CreateSkillJobQueue({ aiStore: database.ai, requestStore: database.hiringRequests, vacancyStore: database.vacancies, applicationStore: database.applications, outcomeStore: database.outcomeMessages, questionPackStore: database.questionPacks, summaryStore: config.interviewFeedbackEnabled ? database.interviewSummaries : null, summaryService, geminiClient, logger: Logger,
-    jobSchedule: database.jobSchedule, cvExtractionStore: database.cvExtractions, cvProcessor, operationProgressService, retryPolicy: { maxAttempts: config.geminiMaxAttempts, baseMs: config.geminiRetryBaseMs, maxMs: config.geminiRetryMaxMs, concurrency: config.aiWorkerConcurrency } });
+    jobSchedule: database.jobSchedule, cvExtractionStore: database.cvExtractions, cvProcessor, operationProgressService, retryPolicy: { maxAttempts: config.geminiMaxAttempts, baseMs: config.geminiRetryBaseMs, maxMs: config.geminiRetryMaxMs, concurrency: config.aiWorkerConcurrency, transientGiveUpMs: config.aiTransientGiveUpMs, pinAssessmentModel: config.aiAssessmentPinModel } });
   skillQueue.Start();
   const requestService = CreateHiringRequestService({
     requestStore: database.hiringRequests,
@@ -421,7 +427,7 @@ async function StartApplication() {
     database.leave.SeedLeaveIfEmpty(demoInterviewerOnLeave.id, ListNextWorkingDates(FormatCompanyDate(new Date()), 5, holidayService));
   }
   const messageService = CreateMessageService({ messageStore: database.messages, emailService, logger: Logger });
-  const rejectionSender = CreateFixedRejectionSender({ outcomeStore: database.outcomeMessages, messageService });
+  const rejectionSender = CreateFixedRejectionSender({ outcomeStore: database.outcomeMessages, messageService, templateStore: database.screeningRejectionTemplate });
   const calendarService = CreateCalendarInviteService({ inviteStore: database.calendarInvites, bookingStore: database.interviewBookings, messageService });
   const interviewRelease = CreateRejectedInterviewRelease({ bookingStore: database.interviewBookings, messageService, logger: Logger, calendarService });
   const rejectionService = CreateRejectionService({ applicationStore: database.applications, screeningService, sendRejection: rejectionSender.SendFixedRejection,
@@ -440,10 +446,11 @@ async function StartApplication() {
   const vacancyClosure = CreateVacancyClosureService({ decisionStore: database.hiringDecisions, requestStore: database.hiringRequests, bookingStore: database.interviewBookings, outcomeStore: database.outcomeMessages, logger: Logger, onOutcomeQueued: skillQueue.Wake, rejectionSender, calendarService });
   const outcomeService = CreateOutcomeMessageService({ outcomeStore: database.outcomeMessages, messageService, logger: Logger, onOutcomeQueued: skillQueue.Wake, vacancyClosure, operationProgressService });
   const outcomeTemplateService = CreateOutcomeTemplateService({ templateStore: database.outcomeTemplates, logger: Logger });
+  const screeningRejectionTemplateService = CreateScreeningRejectionTemplateService({ templateStore: database.screeningRejectionTemplate, logger: Logger });
   const packService = CreateQuestionPackService({ questionStore: database.questionPacks, logger: Logger, onDraftQueued: skillQueue.Wake, operationProgressService });
   const templateService = CreateInterviewTemplateService(database.interviewTemplates);
   const jobRoleService = CreateJobRoleService(database.jobRoles, Logger);
-  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService, vacancyService, applicationService, uploadCv, { sessionStore, screeningService, manualReviewService, rejectionService, managerCoverService, holidayService, availabilityService, bookingService, messageService, scoreService, progressService, decisionService, outcomeService, outcomeTemplateService, packService, summaryService, profileService, receivePhoto: profilePhotoUpload.receivePhoto, candidateAccountService, operationProgressService });
+  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService, vacancyService, applicationService, uploadCv, { sessionStore, screeningService, manualReviewService, rejectionService, managerCoverService, holidayService, availabilityService, bookingService, messageService, scoreService, progressService, decisionService, outcomeService, outcomeTemplateService, screeningRejectionTemplateService, packService, summaryService, profileService, receivePhoto: profilePhotoUpload.receivePhoto, candidateAccountService, operationProgressService });
   const server = app.listen(config.port, config.host);
   server.on('listening', () => {
     Logger.LogInfo(Brand.fullName + ' is running at http://localhost:' + config.port);

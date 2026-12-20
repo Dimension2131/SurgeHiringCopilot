@@ -15,7 +15,7 @@
   const StatusLabels = Object.freeze({
     QUEUED: 'Queued',
     RUNNING: 'In progress',
-    WAITING_RETRY: 'Waiting for retry',
+    WAITING_RETRY: 'AI busy, retrying',
     COMPLETED: 'Completed',
     MANUAL_REVIEW: 'Manual review needed',
     FAILED: 'Failed',
@@ -32,6 +32,18 @@
     if (hours) return hours + 'h ' + minutes + 'm';
     if (minutes) return minutes + 'm ' + remainder + 's';
     return remainder + 's';
+  }
+
+  // The sentence shown while the AI is busy: a countdown to the next attempt, in plain words.
+  function DescribeRetry(nextRetryAt, nowMs) {
+    const retryMs = nextRetryAt ? new Date(nextRetryAt).getTime() : NaN;
+    if (!Number.isFinite(retryMs)) return 'The AI is busy. It will try again shortly.';
+    const waitMs = retryMs - nowMs;
+    if (waitMs <= 0) return 'The AI is retrying now.';
+    const seconds = Math.ceil(waitMs / 1000);
+    const minutes = Math.floor(seconds / 60);
+    const text = minutes ? minutes + 'm' + (seconds % 60 ? ' ' + (seconds % 60) + 's' : '') : seconds + 's';
+    return 'The AI is busy. Retrying in ' + text + '.';
   }
 
   function FormatLocalDateTime(value) {
@@ -119,7 +131,10 @@
 
     const elapsedMs = Math.max(0, Number(operation.elapsedMs) || 0) + (ActiveStatuses.has(operation.status) ? Math.max(0, Date.now() - receivedAtMs) : 0);
     const details = CreateElement(documentObject, 'div', 'ai-progress-details');
-    details.appendChild(CreateElement(documentObject, 'span', '', 'Elapsed ' + FormatDuration(elapsedMs)));
+    const elapsedText = CreateElement(documentObject, 'span', '', 'Elapsed ' + FormatDuration(elapsedMs));
+    // The page only hears from the server every few seconds, so active timers are kept moving by a one-second tick.
+    if (ActiveStatuses.has(operation.status)) elapsedText.setAttribute('data-elapsed-start', String(Date.now() - elapsedMs));
+    details.appendChild(elapsedText);
     if (Number.isInteger(operation.attempts) && operation.attempts > 0) {
       details.appendChild(CreateElement(documentObject, 'span', '', 'Attempt ' + operation.attempts));
     }
@@ -132,8 +147,9 @@
     item.appendChild(details);
 
     if (operation.status === 'WAITING_RETRY') {
-      const retryAt = FormatLocalDateTime(operation.nextRetryAt);
-      item.appendChild(CreateElement(documentObject, 'p', 'ai-progress-note', retryAt ? 'The next attempt is scheduled for ' + retryAt + '.' : 'The next attempt is scheduled.'));
+      const retryNote = CreateElement(documentObject, 'p', 'ai-progress-note', DescribeRetry(operation.nextRetryAt, Date.now()));
+      if (operation.nextRetryAt) retryNote.setAttribute('data-retry-at', String(operation.nextRetryAt));
+      item.appendChild(retryNote);
     }
     if (operation.isStale === true) {
       item.appendChild(CreateElement(documentObject, 'p', 'ai-progress-note ai-progress-note-warning', 'The worker heartbeat is overdue. The displayed state is being checked against the server.'));
@@ -236,12 +252,27 @@
       }
     }
 
+    let tickTimer = null;
+    function Tick() {
+      const nowMs = Date.now();
+      root.querySelectorAll('[data-retry-at]').forEach((note) => { note.textContent = DescribeRetry(note.getAttribute('data-retry-at'), nowMs); });
+      root.querySelectorAll('[data-elapsed-start]').forEach((span) => { span.textContent = 'Elapsed ' + FormatDuration(nowMs - Number(span.getAttribute('data-elapsed-start'))); });
+    }
+    function StartTicking() {
+      if (!tickTimer && typeof globalObject.setInterval === 'function') tickTimer = globalObject.setInterval(Tick, 1000);
+    }
+    function StopTicking() {
+      if (tickTimer && typeof globalObject.clearInterval === 'function') globalObject.clearInterval(tickTimer);
+      tickTimer = null;
+    }
     function OnPageShow() {
       stopped = false;
+      StartTicking();
       Refresh();
     }
     function OnPageHide() {
       stopped = true;
+      StopTicking();
       if (timer) globalObject.clearTimeout(timer);
       timer = null;
     }
@@ -255,6 +286,7 @@
     documentObject.addEventListener('visibilitychange', OnVisibilityChange);
     globalObject.addEventListener('surge:progress-refresh', Refresh);
     Render();
+    StartTicking();
     Refresh();
 
     return {
@@ -284,6 +316,7 @@
     AutoMount,
     RefreshAll,
     FormatDuration,
+    DescribeRetry,
     FormatLocalDateTime,
     OperationSubject,
     SelectVisibleOperations,

@@ -2,6 +2,7 @@
 
 const { InterviewRules } = require('./InterviewRules');
 const { InterviewingRoles } = require('./InterviewPermissions');
+const { Roles } = require('./Roles');
 const { MinutesInHour, FormatMinutesAsTime } = require('../util/TimeRanges');
 
 const AvailabilityLimits = Object.freeze({
@@ -26,7 +27,7 @@ const AvailabilityMessages = Object.freeze({
 });
 
 function CanManageOwnAvailability(role) {
-  return InterviewingRoles.includes(role);
+  return InterviewingRoles.includes(role) || role === Roles.HR_RECRUITER;
 }
 
 module.exports = { AvailabilityLimits, AvailabilityMessages, CanManageOwnAvailability };

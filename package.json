@@ -15,7 +15,8 @@
     "create-user": "node --env-file=.env scripts/ManageUsers.js create-user",
     "reset-password": "node --env-file=.env scripts/ManageUsers.js reset-password",
     "set-profile": "node --env-file=.env scripts/ManageUsers.js set-profile",
-    "ui-audit": "node scripts/ui-audit.js"
+    "ui-audit": "node scripts/ui-audit.js",
+    "restart-assessments": "node --env-file=.env scripts/RestartAssessments.js"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.2.1",

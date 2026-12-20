@@ -167,19 +167,15 @@
   statusFilter.addEventListener('change', RenderCards);
 
   async function StartAccountsPage() {
-    const skeleton = document.getElementById('accounts-skeleton');
-    if (skeleton) skeleton.hidden = false;
     try {
       await LoadStaffList();
     } catch (error) {
-      if (skeleton) skeleton.hidden = true;
       message.hidden = false;
       Surge.ShowRetryableError(document.getElementById('message-text'), error && error.status
         ? "We couldn't load the accounts."
         : "We couldn't reach the server.", !error || !error.status || Surge.IsRetryableStatus(error.status) ? RetryStartAccountsPage : null);
       return;
     }
-    if (skeleton) skeleton.hidden = true;
     message.hidden = true;
     FillSelect('role', choices.roles);
     roleFilter.append(...choices.roles.map(([value, label]) => new Option(label, value)));

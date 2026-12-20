@@ -184,6 +184,8 @@ function LoadEnvironment(source, overrides) {
   const geminiPacingMs = ReadPacingSetting(env.GEMINI_PACING_MS, 'GEMINI_PACING_MS');
   const geminiTaskModelPreferences = ReadTaskModelSetting(env.GEMINI_TASK_MODELS, 'GEMINI_TASK_MODELS');
 
+  const aiAssessmentPinModel = ReadBooleanSetting(env.AI_ASSESSMENT_PIN_MODEL, false, 'AI_ASSESSMENT_PIN_MODEL');
+  const aiTransientGiveUpMinutes = ReadWholeNumberSetting(env.AI_TRANSIENT_GIVE_UP_MINUTES, 360, 'AI_TRANSIENT_GIVE_UP_MINUTES', 5, 10080);
   const aiWorkerConcurrency = ReadWholeNumberSetting(env.AI_WORKER_CONCURRENCY, 2, 'AI_WORKER_CONCURRENCY', 1, 4);
   const maxCvPages = ReadWholeNumberSetting(env.MAX_CV_PAGES, 30, 'MAX_CV_PAGES', 1, 300);
   const cvOcrMinPageChars = ReadWholeNumberSetting(env.CV_OCR_MIN_PAGE_CHARS, 20, 'CV_OCR_MIN_PAGE_CHARS', 1, 500);
@@ -235,6 +237,8 @@ function LoadEnvironment(source, overrides) {
       geminiRetryMaxMs,
       aiTaskTimeoutMs,
       aiWorkerConcurrency,
+      aiAssessmentPinModel,
+      aiTransientGiveUpMs: aiTransientGiveUpMinutes * 60 * 1000,
       maxCvPages,
       cvOcrMinPageChars,
       cvExtractionTimeoutMs,

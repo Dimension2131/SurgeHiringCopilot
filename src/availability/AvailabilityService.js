@@ -1,6 +1,7 @@
 'use strict';
 
 const { InterviewRules } = require('../config/InterviewRules');
+const { Roles } = require('../config/Roles');
 const { AvailabilityLimits, AvailabilityMessages, CanManageOwnAvailability } = require('../config/AvailabilityRules');
 const { ListNextWorkingDates, IsWorkingDate } = require('../interviews/InterviewerSuggestion');
 const { FormatCompanyDate } = require('../holidays/HolidayService');
@@ -29,6 +30,8 @@ function CreateAvailabilityService({ busyStore, bookingStore, staffStore, holida
   }
 
   function HasJobRoleAndLevel(user) {
+    // HR recruiters hold HR chats at any level, so they need no job role or level.
+    if (user.role === Roles.HR_RECRUITER) return true;
     const account = staffStore.FindAccountDetails(user.id);
     return Boolean(account && account.jobRole && account.seniority);
   }

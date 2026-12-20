@@ -1041,24 +1041,56 @@
     document.getElementById('preview-advert').setAttribute('aria-expanded', String(advertPreviewOpen));
   }
 
+  function AppendAdvertInlineText(element, value) {
+    String(value).split(/(\*\*[^*]+\*\*)/g).forEach((part) => {
+      const bold = /^\*\*(.+)\*\*$/.exec(part);
+      if (bold) {
+        const strong = document.createElement('strong');
+        strong.textContent = bold[1];
+        element.appendChild(strong);
+      } else {
+        element.appendChild(document.createTextNode(part.replace(/\\([*_`])/g, '$1')));
+      }
+    });
+  }
+
   function RenderCandidatePreview() {
     const body = document.getElementById('candidate-preview-body');
     body.replaceChildren();
     let list = null;
-    document.getElementById('advert-text').value.split(/\r?\n/).forEach((line) => {
+    let hasSeenTitle = false;
+    const advertText = document.getElementById('advert-text').value;
+    advertText.split(/\r?\n/).forEach((line) => {
       const clean = line.trim();
       if (!clean) { list = null; return; }
-      if (/^(responsibilities|essential skills|nice-to-have skills|skills|experience|about the role)$/i.test(clean)) {
-        list = null; const heading = document.createElement('h3'); heading.textContent = clean; body.appendChild(heading);
+      const markdownHeading = /^(#{1,3})\s+(.+)$/.exec(clean);
+      const plainHeading = /^(role details|about the opportunity|about the role|responsibilities|what you will do|essential skills|nice-to-have skills|nice to have|experience|requirements)$/i.exec(clean.replace(/^\*\*|\*\*$/g, ''));
+      if (markdownHeading || plainHeading) {
+        list = null;
+        const headingText = markdownHeading ? markdownHeading[2].replace(/\*\*/g, '') : plainHeading[1];
+        if (markdownHeading && markdownHeading[1].length === 1 && !hasSeenTitle) {
+          hasSeenTitle = true;
+          if (headingText.toLowerCase() === openRequest.request.jobTitle.toLowerCase()) return;
+        }
+        const heading = document.createElement('h3');
+        heading.textContent = headingText;
+        body.appendChild(heading);
       } else if (/^[-•*]\s+/.test(clean)) {
         if (!list) { list = document.createElement('ul'); body.appendChild(list); }
-        const item = document.createElement('li'); item.textContent = clean.replace(/^[-•*]\s+/, ''); list.appendChild(item);
+        const item = document.createElement('li');
+        AppendAdvertInlineText(item, clean.replace(/^[-•*]\s+/, ''));
+        list.appendChild(item);
       } else {
-        list = null; const paragraph = document.createElement('p'); paragraph.textContent = clean; body.appendChild(paragraph);
+        list = null;
+        const paragraph = document.createElement('p');
+        AppendAdvertInlineText(paragraph, clean.replace(/^\*\*(.+)\*\*$/, '$1'));
+        body.appendChild(paragraph);
       }
     });
     document.getElementById('candidate-preview-job-title').textContent = openRequest.request.jobTitle;
-    document.getElementById('candidate-preview-location').textContent = [openRequest.request.location, openRequest.request.workArrangement].filter(Boolean).join(' · ');
+    const locationLine = document.getElementById('candidate-preview-location');
+    locationLine.textContent = [openRequest.request.location, openRequest.request.workArrangement].filter(Boolean).join(' · ');
+    locationLine.hidden = /^(?:#{1,3}\s*)?role details\s*$/im.test(advertText);
   }
 
   function ToggleAdvertPreview() {

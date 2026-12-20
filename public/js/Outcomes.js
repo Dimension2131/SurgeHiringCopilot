@@ -5,6 +5,7 @@
   const status = document.getElementById('outcomes-status');
   const OutcomesUrl = '/api/outcome-messages';
   const TemplatesUrl = '/api/outcome-templates';
+  const ScreeningRejectionTemplateUrl = '/api/screening-rejection-template';
   const bulkControls = document.getElementById('outcomes-bulk');
   const selectAll = document.getElementById('outcomes-all');
   const bulkButton = document.getElementById('outcomes-send-selected');
@@ -27,6 +28,19 @@
   const templateError = document.getElementById('template-error');
   const templateSaveButton = document.getElementById('template-save');
   const templateCancelButton = document.getElementById('template-cancel');
+  const screeningRejectionForm = document.getElementById('screening-rejection-template-form');
+  const screeningRejectionFields = {
+    subject: document.getElementById('screening-rejection-subject'),
+    body: document.getElementById('screening-rejection-body'),
+  };
+  const screeningRejectionFieldErrors = {
+    subject: document.getElementById('screening-rejection-subject-error'),
+    body: document.getElementById('screening-rejection-body-error'),
+  };
+  const screeningRejectionError = document.getElementById('screening-rejection-template-error');
+  const screeningRejectionStatus = document.getElementById('screening-rejection-template-status');
+  const screeningRejectionSaveButton = document.getElementById('screening-rejection-template-save');
+  const screeningRejectionUpdated = document.getElementById('screening-rejection-template-updated');
   const drafts = new Map();
   let isBulkArmed = false;
   let isBulkSending = false;
@@ -314,6 +328,66 @@
   }
 
 
+  function ClearScreeningRejectionProblems() {
+    screeningRejectionError.hidden = true;
+    screeningRejectionError.textContent = '';
+    Object.keys(screeningRejectionFields).forEach((key) => SetFieldError(screeningRejectionFields[key], screeningRejectionFieldErrors[key], ''));
+  }
+
+  function ReportScreeningRejectionProblem(result) {
+    const data = result.data || {};
+    const fields = data.fields || {};
+    Object.keys(screeningRejectionFields).forEach((key) => SetFieldError(screeningRejectionFields[key], screeningRejectionFieldErrors[key], fields[key]));
+    screeningRejectionError.textContent = data.error || (result.status === 0 ? 'I could not reach the server. Please try again.' : 'I could not save the screening rejection message. Please try again.');
+    screeningRejectionError.hidden = false;
+  }
+
+  async function LoadScreeningRejectionTemplate() {
+    let result;
+    try {
+      result = await Surge.GetJson(ScreeningRejectionTemplateUrl);
+    } catch (error) {
+      result = { status: 0, data: null };
+    }
+    if (result.status !== 200 || !result.data || !result.data.template) {
+      Surge.ShowRetryableError(screeningRejectionStatus, 'I could not load the screening rejection message.', LoadScreeningRejectionTemplate);
+      return false;
+    }
+    screeningRejectionFields.subject.value = result.data.template.subject;
+    screeningRejectionFields.body.value = result.data.template.body;
+    if (result.data.limits) {
+      screeningRejectionFields.subject.maxLength = result.data.limits.subjectMax;
+      screeningRejectionFields.body.maxLength = result.data.limits.bodyMax;
+    }
+    const markers = [result.data.candidateNamePlaceholder, result.data.jobTitlePlaceholder].filter(Boolean);
+    screeningRejectionUpdated.textContent = markers.length ? 'Use ' + markers.join(' and ') + ' where those values should appear.' : '';
+    screeningRejectionStatus.textContent = result.data.template.isCustomised && result.data.template.updatedAt
+      ? 'Last saved: ' + new Date(result.data.template.updatedAt).toLocaleString()
+      : 'Using the default screening rejection message.';
+    return true;
+  }
+
+  async function SaveScreeningRejectionTemplate() {
+    ClearScreeningRejectionProblems();
+    const payload = { subject: screeningRejectionFields.subject.value, body: screeningRejectionFields.body.value };
+    await Surge.RunWithButtonDisabled(screeningRejectionSaveButton, async () => {
+      let result;
+      try {
+        result = await Surge.SendJson('PUT', ScreeningRejectionTemplateUrl, payload);
+      } catch (error) {
+        result = { status: 0, data: null };
+      }
+      if (result.status === 200 && result.data && result.data.template) {
+        screeningRejectionFields.subject.value = result.data.template.subject;
+        screeningRejectionFields.body.value = result.data.template.body;
+        screeningRejectionStatus.textContent = 'Saved. This message will be used for future screening rejections; previously sent messages are unchanged.';
+        Surge.ShowSuccessNotice('Screening rejection message saved.');
+      } else {
+        ReportScreeningRejectionProblem(result);
+      }
+    });
+  }
+
   function ClearTemplateProblems() {
     templateError.hidden = true;
     templateError.textContent = '';
@@ -450,6 +524,14 @@
     });
   }
 
+  screeningRejectionForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    SaveScreeningRejectionTemplate();
+  });
+  Object.keys(screeningRejectionFields).forEach((key) => {
+    screeningRejectionFields[key].addEventListener('input', () => SetFieldError(screeningRejectionFields[key], screeningRejectionFieldErrors[key], ''));
+  });
+
   templateForm.addEventListener('submit', (event) => {
     event.preventDefault();
     SaveTemplate();
@@ -473,7 +555,7 @@
     SendSelected();
   });
 
-  LoadTemplates().catch(() => { Surge.ShowRetryableError(templatesStatus, 'I could not load the templates.', LoadTemplates); })
+  Promise.all([LoadTemplates(), LoadScreeningRejectionTemplate()])
     .then(() => LoadList())
     .catch(() => { Surge.ShowRetryableError(status, 'I could not load the list.', LoadList); });
 })();

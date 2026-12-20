@@ -34,8 +34,31 @@
     <p id="outcomes-result" class="hint" role="status"></p>
     <div id="outcomes-list"></div>
 
+    <section id="screening-rejection-template" class="panel-box" aria-labelledby="screening-rejection-template-title">
+      <h2 id="screening-rejection-template-title">Screening rejection message</h2>
+      <p class="hint">This message is sent automatically when a Project Leader confirms a screening rejection, or when a held rejection is released after the vacancy closes. Changes apply to future sends only. Do not include internal scores, assessment notes or confidential reasons.</p>
+      <p class="hint">Available placeholders: <code>{{CANDIDATE_NAME}}</code> for the candidate's name and <code>{{JOB_TITLE}}</code> for the vacancy title. <span id="screening-rejection-template-updated"></span></p>
+      <form id="screening-rejection-template-form" novalidate autocomplete="off">
+        <div class="field">
+          <label for="screening-rejection-subject">Subject</label>
+          <input id="screening-rejection-subject" type="text" maxlength="150" required aria-describedby="screening-rejection-subject-error">
+          <p id="screening-rejection-subject-error" class="field-error" role="alert" hidden></p>
+        </div>
+        <div class="field">
+          <label for="screening-rejection-body">Message</label>
+          <textarea id="screening-rejection-body" rows="8" maxlength="3000" required aria-describedby="screening-rejection-body-error"></textarea>
+          <p id="screening-rejection-body-error" class="field-error" role="alert" hidden></p>
+        </div>
+        <p id="screening-rejection-template-error" class="error" role="alert" hidden></p>
+        <div class="button-row">
+          <button type="submit" id="screening-rejection-template-save" class="primary inline">Save screening rejection message</button>
+        </div>
+      </form>
+      <p id="screening-rejection-template-status" class="hint" role="status"></p>
+    </section>
+
     <section id="outcome-templates" class="panel-box" aria-labelledby="outcome-templates-title">
-      <h2 id="outcome-templates-title">Message templates</h2>
+      <h2 id="outcome-templates-title">Outcome message templates</h2>
       <p class="hint">Save wording you use often. Choosing a template on a draft only fills the subject and message; you can still edit it, and nothing is sent until you send it. <span id="template-name-marker"></span></p>
       <p id="templates-status" class="hint" role="status"></p>
       <div id="templates-list"></div>

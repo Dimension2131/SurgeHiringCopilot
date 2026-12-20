@@ -17,11 +17,83 @@
   let selectedVacancyId = null;
   let signedInUser = null;
 
+  function AppendAdvertInlineText(element, value) {
+    String(value).split(/(\*\*[^*]+\*\*)/g).forEach((part) => {
+      const bold = /^\*\*(.+)\*\*$/.exec(part);
+      if (bold) {
+        const strong = document.createElement('strong');
+        strong.textContent = bold[1];
+        element.appendChild(strong);
+      } else {
+        element.appendChild(document.createTextNode(part.replace(/\\([*_`])/g, '$1')));
+      }
+    });
+  }
+
+  function RenderAdvert(target, text, jobTitle) {
+    target.replaceChildren();
+    let list = null;
+    let hasSeenTitle = false;
+    String(text || '').split(/\r?\n/).forEach((line) => {
+      const clean = line.trim();
+      if (!clean) { list = null; return; }
+      const markdownHeading = /^(#{1,3})\s+(.+)$/.exec(clean);
+      const normalized = clean.replace(/^\*\*|\*\*$/g, '');
+      const plainHeading = /^(role details|about the opportunity|about the role|responsibilities|what you will do|essential skills|nice-to-have skills|nice to have|experience|requirements)$/i.exec(normalized);
+      if (markdownHeading || plainHeading) {
+        list = null;
+        const headingText = markdownHeading ? markdownHeading[2].replace(/\*\*/g, '') : plainHeading[1];
+        if (markdownHeading && markdownHeading[1].length === 1 && !hasSeenTitle) {
+          hasSeenTitle = true;
+          if (String(headingText).toLowerCase() === String(jobTitle || '').toLowerCase()) return;
+        }
+        const heading = document.createElement('h3');
+        heading.textContent = headingText;
+        target.appendChild(heading);
+      } else if (/^[-•*]\s+/.test(clean)) {
+        if (!list) { list = document.createElement('ul'); target.appendChild(list); }
+        const item = document.createElement('li');
+        AppendAdvertInlineText(item, clean.replace(/^[-•*]\s+/, ''));
+        list.appendChild(item);
+      } else {
+        list = null;
+        const paragraph = document.createElement('p');
+        AppendAdvertInlineText(paragraph, clean.replace(/^\*\*(.+)\*\*$/, '$1'));
+        target.appendChild(paragraph);
+      }
+    });
+  }
+
+  function ExtractAdvertSummary(advertText) {
+    const lines = String(advertText || '').split(/\r?\n/);
+    let inAbout = false;
+    const about = [];
+    for (const line of lines) {
+      const clean = line.trim();
+      if (!clean) {
+        if (inAbout && about.length) break;
+        continue;
+      }
+      const heading = /^(#{1,3})\s+(.+)$/.exec(clean);
+      if (heading) {
+        if (inAbout) break;
+        if (/^about (the opportunity|the role)$/i.test(heading[2])) inAbout = true;
+        continue;
+      }
+      if (!inAbout) continue;
+      if (/^[-•*]\s+/.test(clean)) break;
+      about.push(clean.replace(/\*\*(.+?)\*\*/g, '$1'));
+    }
+    const plain = (about.length ? about : lines.filter((line) => line.trim() && !/^\s*#{1,3}\s+/.test(line)).slice(0, 3))
+      .join(' ').replace(/^[-•*]\s+/, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/\s+/g, ' ').trim();
+    return plain.slice(0, 220) + (plain.length > 220 ? '…' : '');
+  }
+
   function AddVacancyCard(vacancy) {
     const card = document.createElement('article'); card.className = 'panel-box';
     const title = document.createElement('h2'); title.textContent = vacancy.jobTitle;
     const meta = document.createElement('p'); meta.className = 'hint'; meta.textContent = vacancy.location + ' · ' + vacancy.workArrangement.replaceAll('_', ' ') + ' · ' + vacancy.seniority.toLowerCase();
-    const summary = document.createElement('p'); summary.textContent = vacancy.advertText.slice(0, 220) + (vacancy.advertText.length > 220 ? '…' : '');
+    const summary = document.createElement('p'); summary.textContent = ExtractAdvertSummary(vacancy.advertText);
     const link = document.createElement('a'); link.className = 'button-link primary-link'; link.href = '/vacancies?id=' + encodeURIComponent(vacancy.id); link.textContent = 'View vacancy';
     card.append(title, meta, summary, link); list.appendChild(card);
   }
@@ -69,8 +141,10 @@
     Surge.PageState.SetTitle(vacancy.jobTitle);
     document.getElementById('crumb-vacancy').hidden = false;
     document.getElementById('vacancy-title').textContent = vacancy.jobTitle;
-    document.getElementById('vacancy-meta').textContent = vacancy.location + ' · ' + vacancy.workArrangement.replaceAll('_', ' ') + ' · ' + vacancy.seniority.toLowerCase() + ' · ' + vacancy.positions + ' position(s)';
-    document.getElementById('vacancy-advert').textContent = vacancy.advertText;
+    const vacancyMeta = document.getElementById('vacancy-meta');
+    vacancyMeta.textContent = vacancy.location + ' · ' + vacancy.workArrangement.replaceAll('_', ' ') + ' · ' + vacancy.seniority.toLowerCase() + ' · ' + vacancy.positions + ' position(s)';
+    vacancyMeta.hidden = /^(?:#{1,3}\s*)?role details\s*$/im.test(vacancy.advertText);
+    RenderAdvert(document.getElementById('vacancy-advert'), vacancy.advertText, vacancy.jobTitle);
     await SetApplicationAccess(vacancy.id);
     document.getElementById('vacancy-title').focus();
   }
@@ -154,28 +228,20 @@
     return SendApplication(file);
   }
 
-  function ShowNoVacancies(rechecked) {
+  function ShowNoVacancies() {
     const panel = document.createElement('div');
     panel.className = 'empty-results empty-state';
     const body = document.createElement('div');
     const heading = document.createElement('h2');
     heading.textContent = 'No open vacancies right now';
     const text = document.createElement('p');
-    text.setAttribute('role', 'status');
-    text.textContent = rechecked
-      ? 'Still nothing open. Checked just now.'
-      : 'New roles appear here as soon as they are published.';
+    text.textContent = 'New roles appear here as soon as they are published.';
     body.append(heading, text);
     const again = document.createElement('button');
     again.type = 'button';
     again.className = 'ghost';
     again.textContent = 'Check again';
-    // The panel stays where it is while the check runs, so the page does not jump.
-    again.addEventListener('click', () => {
-      again.disabled = true;
-      again.textContent = 'Checking…';
-      RetryLoadVacancies(again);
-    });
+    again.addEventListener('click', () => { again.disabled = true; RetryLoadVacancies(); });
     panel.append(body, again);
     list.replaceChildren(panel);
   }
@@ -197,25 +263,18 @@
     if (!result.data.vacancies.length) { ShowNoVacancies(); return; }
     result.data.vacancies.forEach(AddVacancyCard);
   }
-  async function RetryLoadVacancies(trigger) {
-    // Called from the "Check again" button: keep the panel in place and only change the button.
-    // Otherwise (the error banner's Retry), show the page's loading message as before.
-    const fromButton = trigger instanceof HTMLElement;
+  async function RetryLoadVacancies() {
     const loading = document.getElementById('vacancy-loading');
-    if (loading && !fromButton) loading.hidden = false;
-    const RestoreButton = () => {
-      if (fromButton && trigger.isConnected) { trigger.disabled = false; trigger.textContent = 'Check again'; }
-    };
+    if (loading) loading.hidden = false;
     try {
       const result = await Surge.GetJson('/api/vacancies');
       if (loading) loading.hidden = true;
-      if (result.status !== 200 || !result.data) { RestoreButton(); Surge.ShowRetryableError(error, 'Could not load vacancies. Please try again.', RetryLoadVacancies); return; }
-      if (!result.data.vacancies.length) { ShowNoVacancies(fromButton); return; }
+      if (result.status !== 200 || !result.data) { Surge.ShowRetryableError(error, 'Could not load vacancies. Please try again.', RetryLoadVacancies); return; }
+      if (!result.data.vacancies.length) { ShowNoVacancies(); return; }
       list.replaceChildren();
       result.data.vacancies.forEach(AddVacancyCard);
     } catch (loadError) {
       if (loading) loading.hidden = true;
-      RestoreButton();
       Surge.ShowRetryableError(error, 'Could not reach the server. Please try again.', RetryLoadVacancies);
     }
   }

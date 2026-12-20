@@ -11,7 +11,7 @@ const LevelOrder = Object.freeze(['LOW', 'MEDIUM', 'HIGH', 'XHIGH']);
 
 const TaskProfiles = Object.freeze({
   'skill list': { thinkingLevel: 'LOW', maxOutputTokens: 8192, timeoutFactor: 1 },
-  'application assessment': { thinkingLevel: 'MEDIUM', maxOutputTokens: 24576, timeoutFactor: 3 },
+  'application assessment': { thinkingLevel: 'LOW', maxOutputTokens: 24576, timeoutFactor: 1.5 },
   'outcome message': { thinkingLevel: 'LOW', maxOutputTokens: 4096, timeoutFactor: 1 },
   'rubric descriptions': { thinkingLevel: 'LOW', maxOutputTokens: 20480, timeoutFactor: 2 },
   'interview questions': { thinkingLevel: 'LOW', maxOutputTokens: 12288, timeoutFactor: 2 },

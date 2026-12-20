@@ -4,7 +4,7 @@ const { AnonymousLabelPrefix } = require('../applications/ScreeningService');
 const { ApplicationStatuses } = require('../config/ApplicationWorkflow');
 const { RequestStatuses } = require('../config/RequestWorkflow');
 const {
-  QuestionPackStatuses, GapJudgements, QuestionPackLimits, QuestionPackMessages, CanManageQuestionPacks, CanReadQuestionPacks,
+  QuestionPackStatuses, GapJudgements, VerificationJudgement, QuestionPackLimits, QuestionPackMessages, CanManageQuestionPacks, CanReadQuestionPacks,
 } = require('../config/QuestionPackRules');
 
 const ScoredStatus = 'ASSESSED';
@@ -36,6 +36,28 @@ function FindQuestionGaps(judgements) {
       judgement: judgement.judgement,
       evidenceQuote: judgement.judgement === 'PARTIAL' ? String(judgement.evidenceQuote || '').slice(0, QuestionPackLimits.EVIDENCE_MAX_CHARACTERS) : '',
     }));
+}
+
+// A MET skill is not a gap, but an interviewer still needs to confirm the claim and see how deep it goes.
+function FindVerificationTargets(judgements) {
+  return (Array.isArray(judgements) ? judgements : [])
+    .filter((judgement) => judgement && judgement.judgement === VerificationJudgement && typeof judgement.skillName === 'string' && judgement.skillName.trim())
+    .sort(CompareGaps);
+}
+
+// Gaps always come first. If there are fewer than MIN_QUESTIONS, the pack is topped up with verification questions
+// on the most important MET skills, so a strong CV still gets a usable interview pack.
+function BuildQuestionTargets(judgements) {
+  const gaps = FindQuestionGaps(judgements);
+  const missing = Math.max(0, QuestionPackLimits.MIN_QUESTIONS - gaps.length);
+  const verification = FindVerificationTargets(judgements).slice(0, missing);
+  return gaps.concat(verification.map((judgement) => ({
+    skillName: judgement.skillName.trim(),
+    category: judgement.category || null,
+    weight: judgement.weight || null,
+    judgement: VerificationJudgement,
+    evidenceQuote: String(judgement.evidenceQuote || '').slice(0, QuestionPackLimits.EVIDENCE_MAX_CHARACTERS),
+  }))).map((item, index) => Object.assign({}, item, { id: index + 1 }));
 }
 
 function FindQuestionProblems(item) {
@@ -103,14 +125,14 @@ function CreateQuestionPackService({ questionStore, logger, onDraftQueued = () =
     const hasQuestionsToReplace = existing && existing.status === QuestionPackStatuses.DRAFTED && existing.questions.length > 0;
     if (hasQuestionsToReplace && !(body && body.replaceExisting === true)) return Refuse(409, QuestionPackMessages.CONFIRM_REPLACE);
 
-    const gaps = FindQuestionGaps(input.judgements);
+    const gaps = BuildQuestionTargets(input.judgements);
     if (!questionStore.StartPack(applicationId, gaps, user.id)) return Refuse(409, QuestionPackMessages.ALREADY_DRAFTING);
     if (gaps.length) {
       try { if (operationProgressService) operationProgressService.Create({ operationType: 'QUESTION_PACK', subjectType: 'APPLICATION', subjectId: applicationId, ownerId: user.id }); }
       catch (error) { if (logger && typeof logger.LogWarn === 'function') logger.LogWarn('Question-pack progress could not be created: ' + error.name); }
       onDraftQueued();
     }
-    logger.LogInfo('Question pack for application ' + applicationId + (gaps.length ? ' was queued with ' + gaps.length + ' gap(s).' : ' has no gaps, so the AI was skipped.'));
+    logger.LogInfo('Question pack for application ' + applicationId + (gaps.length ? ' was queued with ' + gaps.length + ' gap(s).' : ' has nothing to ask about, so the AI was skipped.'));
     return { ok: true, status: 200, pack: DescribePackForHr(questionStore.FindPack(applicationId)), limits: DescribeLimits() };
   }
 
@@ -166,4 +188,4 @@ function CreateQuestionPackService({ questionStore, logger, onDraftQueued = () =
   return { GetPackForHr, DraftPack, SavePack, ApprovePack, DeletePack, ListPacksForInterviewer };
 }
 
-module.exports = { CreateQuestionPackService, FindQuestionGaps };
+module.exports = { CreateQuestionPackService, FindQuestionGaps, FindVerificationTargets, BuildQuestionTargets };

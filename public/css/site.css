@@ -427,6 +427,10 @@ td.number, th.number { text-align: right; }
 .facts dd { margin: 0.15rem 0 0; font-weight: 600; }
 
 .description { max-width: 46rem; margin: 0 0 1rem; padding: 1rem 1.1rem; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--wash); border: 1px solid var(--line); border-radius: var(--radius); }
+#vacancy-advert { white-space: normal; }
+#vacancy-advert h3 { margin-top: 1.25rem; }
+#vacancy-advert p, #vacancy-advert li { line-height: 1.65; }
+#vacancy-advert ul { padding-left: 1.35rem; }
 details { max-width: 46rem; margin: 0 0 1rem; }
 summary { cursor: pointer; font-weight: 600; margin-bottom: 0.6rem; }
 .panel-box { margin-top: 2rem; padding: 1.25rem; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); }
@@ -924,6 +928,9 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .skill-summary { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.7rem; }
 .app-card-note { margin: 0.6rem 0 0; font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
 .app-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+/* A destructive action sits apart from the everyday ones so it is not hit by mistake. */
+.app-card-actions > .danger { margin-left: 1.25rem; }
+@media (max-width: 40rem) { .app-card-actions > .danger { margin-left: 0; } }
 .app-card-message { margin: 0; padding: 0.5rem 1.25rem 0.75rem; }
 .app-card-message:empty { display: none; }
 .app-card-panel { padding: 1rem 1.25rem 1.1rem; background: var(--surface-soft); border-top: 1px solid var(--line-soft); }
