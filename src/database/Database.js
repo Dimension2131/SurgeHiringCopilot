@@ -123,6 +123,7 @@ function OpenDatabase(filePath) {
     setPassword: db.prepare('UPDATE users SET password_hash = ?, must_change_password = ?, auth_version = auth_version + 1 WHERE username = ?'),
     setNames: db.prepare('UPDATE users SET first_name = ?, last_name = ?, display_name = ?, email = ? WHERE username = ?'),
     setActive: db.prepare('UPDATE users SET is_active = ? WHERE username = ?'),
+    verifySeedCandidate: db.prepare("UPDATE users SET email = COALESCE(email, ?), email_verified = 1 WHERE username = ? AND role = 'CANDIDATE'"),
     setStaffProfile: db.prepare('UPDATE users SET job_role_id = ?, seniority = ? WHERE username = ?'),
     setVerification: db.prepare('UPDATE users SET verification_token_hash = ?, verification_expires_at = ? WHERE id = ?'),
     verifyEmail: db.prepare("UPDATE users SET email_verified = 1, verification_token_hash = NULL, verification_expires_at = NULL WHERE verification_token_hash = ? AND verification_expires_at > ? AND role = 'CANDIDATE' AND is_active = 1"),
@@ -284,6 +285,16 @@ function OpenDatabase(filePath) {
 
     SetNames(username, firstName, lastName, email) {
       statements.setNames.run(firstName, lastName, firstName + ' ' + lastName, email, username);
+    },
+
+    // Demo candidates skip the email step: they get an address (if none) and are marked verified.
+    VerifySeedCandidate(username, email) {
+      try {
+        return Number(statements.verifySeedCandidate.run(email, username).changes) > 0;
+      } catch (error) {
+        if (/UNIQUE constraint failed/i.test(String(error.message))) return false;
+        throw error;
+      }
     },
 
     SetActive(username, isActive) {

@@ -1,7 +1,7 @@
 'use strict';
 
 const { CanViewScreening } = require('../config/ScreeningPermissions');
-const { OutcomeLimits, TemplateLimits, TemplateMessages, CandidateNamePlaceholder } = require('../config/OutcomeMessageRules');
+const { OutcomeLimits, TemplateLimits, TemplateKinds, TemplateKindLabels, TemplateMessages, CandidateNamePlaceholder } = require('../config/OutcomeMessageRules');
 
 function IsPositiveInteger(value) {
   return Number.isInteger(value) && value > 0;
@@ -12,7 +12,7 @@ function Refuse(status, error, fields) {
 }
 
 function ToPublicTemplate(row) {
-  return { id: row.id, name: row.name, subject: row.subject, body: row.body, updatedAt: row.updatedAt };
+  return { id: row.id, name: row.name, kind: row.kind || TemplateKinds.GENERAL, kindLabel: TemplateKindLabels[row.kind || TemplateKinds.GENERAL], subject: row.subject, body: row.body, updatedAt: row.updatedAt };
 }
 
 function CreateOutcomeTemplateService({ templateStore, logger }) {
@@ -23,7 +23,9 @@ function CreateOutcomeTemplateService({ templateStore, logger }) {
       if (typeof body[key] !== 'string') fields[key] = TemplateMessages.NOT_TEXT;
     });
     if (Object.keys(fields).length > 0) return { fields };
-    const values = { name: body.name.trim(), subject: body.subject.trim(), body: body.body.trim() };
+    const kind = body.kind === undefined ? TemplateKinds.GENERAL : body.kind;
+    if (typeof kind !== 'string' || !Object.prototype.hasOwnProperty.call(TemplateKinds, kind)) fields.kind = TemplateMessages.KIND_INVALID;
+    const values = { name: body.name.trim(), kind, subject: body.subject.trim(), body: body.body.trim() };
     if (values.name.length === 0 || values.name.length > TemplateLimits.NAME_MAX_CHARACTERS) fields.name = TemplateMessages.NAME_REQUIRED;
     if (values.subject.length === 0 || values.subject.length > OutcomeLimits.SUBJECT_MAX_CHARACTERS) fields.subject = 'Write a subject of 150 characters or fewer.';
     if (values.body.length < OutcomeLimits.BODY_MIN_CHARACTERS || values.body.length > OutcomeLimits.BODY_MAX_CHARACTERS) fields.body = 'The message must be between 20 and 3000 characters.';
@@ -36,6 +38,7 @@ function CreateOutcomeTemplateService({ templateStore, logger }) {
       ok: true, status: 200, templates: templateStore.ListTemplates().map(ToPublicTemplate),
       limits: { nameMax: TemplateLimits.NAME_MAX_CHARACTERS, subjectMax: OutcomeLimits.SUBJECT_MAX_CHARACTERS, bodyMax: OutcomeLimits.BODY_MAX_CHARACTERS },
       namePlaceholder: CandidateNamePlaceholder,
+      kinds: Object.keys(TemplateKinds).map((value) => ({ value, label: TemplateKindLabels[value] })),
     };
   }
 

@@ -118,6 +118,10 @@ function CreateInterviewBookingStore(db) {
       ' AND NOT EXISTS (SELECT 1 FROM interview_bookings b WHERE b.application_id = a.id AND b.phase_position = p.position AND b.status IN (' + activeList + '))' +
       ' ORDER BY a.id, p.position'
     ),
+    release: db.prepare(
+      "UPDATE interview_bookings SET status = ?, decline_reason = ?, responded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status IN (" + activeList + ')'
+    ),
+    findBookedBy: db.prepare('SELECT booked_by AS bookedBy FROM interview_bookings WHERE id = ?'),
     listForHr: db.prepare('SELECT ' + rowColumns + rowJoins + ' ORDER BY b.id DESC LIMIT ?'),
     listForInterviewer: db.prepare(
       'SELECT ' + rowColumns + rowJoins + ' WHERE b.interviewer_id = ? AND b.status IN (' + activeList + ') AND b.interview_date >= ?' +
@@ -209,6 +213,24 @@ function CreateInterviewBookingStore(db) {
 
     ListBookingsForInterviewer(interviewerId, fromDate) {
       return statements.listForInterviewer.all(interviewerId, fromDate, BookingLimits.LIST_MAX_ROWS).map(ConvertRowToObject);
+    },
+
+    // The interviewer can no longer attend (account deactivated). The seat is freed and counts as declined for that phase.
+    ReleaseBooking(bookingId, reason) {
+      return Number(statements.release.run(BookingStatuses.DECLINED, reason, bookingId).changes) > 0;
+    },
+
+    FindBookedBy(bookingId) {
+      const row = statements.findBookedBy.get(bookingId);
+      return row ? row.bookedBy : null;
+    },
+
+    ListDeactivatedInterviewersWithUpcoming(fromDate) {
+      // Prepared here, not at start-up, so a database without the users.is_active column is still usable.
+      return db.prepare(
+        'SELECT DISTINCT u.id AS id, u.display_name AS displayName FROM interview_bookings b JOIN users u ON u.id = b.interviewer_id' +
+        ' WHERE u.is_active = 0 AND b.status IN (' + activeList + ') AND b.interview_date >= ?'
+      ).all(fromDate).map(ConvertRowToObject);
     },
 
     RunAsOneUnit(work) {

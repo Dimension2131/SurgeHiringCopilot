@@ -35,7 +35,10 @@
     const data = result.data || {};
     if (data.ok && !data.password) {
       message.hidden = true;
-      Surge.ShowSuccessNotice('Saved.');
+      Surge.ShowSuccessNotice(data.releasedInterviews > 0
+        ? 'Saved. ' + data.releasedInterviews + ' upcoming interview seat(s) were released for HR to replace.' : 'Saved.');
+      if (data.releaseFailed) message.hidden = false;
+      if (data.releaseFailed) Surge.ShowText(document.getElementById('message-text'), 'The account was deactivated, but its interview seats could not be released. Tell HR to check this person\'s interviews.');
     } else {
       message.hidden = false;
       Surge.ShowText(document.getElementById('message-text'), !data.ok ? data.error || 'That did not work.'

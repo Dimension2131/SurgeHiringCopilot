@@ -23,7 +23,7 @@ function ToPlainName(name) {
   return name.normalize('NFD').toLowerCase().replace(/[^a-z]/g, '').slice(0, 14);
 }
 
-function CreateStaffAccountService(database) {
+function CreateStaffAccountService(database, { releaseInterviewerBookings = () => 0 } = {}) {
   function Refuse(status, error, fields) {
     return { ok: false, status, error, fields };
   }
@@ -106,8 +106,14 @@ function CreateStaffAccountService(database) {
     const user = FindStaff(username);
     if (!user) return Refuse(404, 'No staff account with that username.');
     if (user.id === actor.id) return Refuse(409, "You can't deactivate your own account.");
+    const wasActive = Boolean(user.isActive);
     database.SetActive(user.username, isActive);
-    return { ok: true };
+    if (isActive || !wasActive) return { ok: true, releasedInterviews: 0 };
+    try {
+      return { ok: true, releasedInterviews: releaseInterviewerBookings({ id: user.id, displayName: user.displayName }) };
+    } catch (error) {
+      return { ok: true, releasedInterviews: 0, releaseFailed: true };
+    }
   }
 
   return { List, Create, Update, ResetPassword, SetActive };

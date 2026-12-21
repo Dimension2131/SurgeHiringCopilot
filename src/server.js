@@ -435,6 +435,12 @@ async function StartApplication() {
   rejectionSender.SendStrandedHeldRejections();
   const bookingService = CreateInterviewBookingService({ bookingStore: database.interviewBookings, progressService, interviewerStore: database.interviewers, leaveStore: database.leave, busyStore: database.busyBlocks, holidayService, logger: Logger, messageService, calendarService,
     findHeldApplicationIds: (candidateId) => database.outcomeMessages.ListHeldOutcomeApplicationIds(candidateId) });
+  try {
+    const released = bookingService.ReleaseBookingsOfDeactivatedInterviewers();
+    if (released > 0) Logger.LogInfo('Freed ' + released + ' upcoming interview seat(s) held by deactivated accounts.');
+  } catch (error) {
+    Logger.LogWarn('Could not free seats held by deactivated accounts: ' + error.message);
+  }
   const availabilityService = CreateAvailabilityService({ busyStore: database.busyBlocks, bookingStore: database.interviewBookings, staffStore: database.staffProfiles, holidayService });
   const scoreService = config.interviewFeedbackEnabled
     ? CreateInterviewScoreService({ scoreStore: database.interviewScores, vacancyStore: database.vacancies, logger: Logger })
@@ -450,7 +456,7 @@ async function StartApplication() {
   const packService = CreateQuestionPackService({ questionStore: database.questionPacks, logger: Logger, onDraftQueued: skillQueue.Wake, operationProgressService });
   const templateService = CreateInterviewTemplateService(database.interviewTemplates);
   const jobRoleService = CreateJobRoleService(database.jobRoles, Logger);
-  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database), emailService, vacancyService, applicationService, uploadCv, { sessionStore, screeningService, manualReviewService, rejectionService, managerCoverService, holidayService, availabilityService, bookingService, messageService, scoreService, progressService, decisionService, outcomeService, outcomeTemplateService, screeningRejectionTemplateService, packService, summaryService, profileService, receivePhoto: profilePhotoUpload.receivePhoto, candidateAccountService, operationProgressService });
+  const app = CreateApp(config, accounts, Logger, requestService, templateService, jobRoleService, CreateStaffAccountService(database, { releaseInterviewerBookings: bookingService.ReleaseInterviewerBookings }), emailService, vacancyService, applicationService, uploadCv, { sessionStore, screeningService, manualReviewService, rejectionService, managerCoverService, holidayService, availabilityService, bookingService, messageService, scoreService, progressService, decisionService, outcomeService, outcomeTemplateService, screeningRejectionTemplateService, packService, summaryService, profileService, receivePhoto: profilePhotoUpload.receivePhoto, candidateAccountService, operationProgressService });
   const server = app.listen(config.port, config.host);
   server.on('listening', () => {
     Logger.LogInfo(Brand.fullName + ' is running at http://localhost:' + config.port);

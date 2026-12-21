@@ -82,7 +82,24 @@ const TemplateLimits = Object.freeze({
   NAME_MAX_CHARACTERS: 80,
 });
 
+const TemplateKinds = Object.freeze({
+  GENERAL: 'GENERAL',
+  HIRE: OutcomeKinds.HIRE,
+  NO_HIRE: OutcomeKinds.NO_HIRE,
+  NOT_SELECTED_FILLED: OutcomeKinds.NOT_SELECTED_FILLED,
+  VACANCY_WITHDRAWN: OutcomeKinds.VACANCY_WITHDRAWN,
+});
+
+const TemplateKindLabels = Object.freeze({
+  GENERAL: 'General (any outcome)',
+  HIRE: 'Hire',
+  NO_HIRE: 'No hire',
+  NOT_SELECTED_FILLED: 'Position filled',
+  VACANCY_WITHDRAWN: 'Vacancy withdrawn',
+});
+
 const TemplateMessages = Object.freeze({
+  KIND_INVALID: 'Choose which outcome this template is for.',
   NO_ACCESS: OutcomeMessages.NO_ACCESS,
   NOT_FOUND: 'That template was not found.',
   FIX_FIELDS: OutcomeMessages.FIX_FIELDS,
@@ -91,5 +108,5 @@ const TemplateMessages = Object.freeze({
   NOT_TEXT: OutcomeMessages.NOT_TEXT,
 });
 
-module.exports = { OutcomeKinds, OutcomeStatuses, OutcomeLimits, TemplateLimits, TemplateMessages, CandidateNamePlaceholder, JobTitlePlaceholder, OutcomeSignOff,
+module.exports = { OutcomeKinds, OutcomeStatuses, OutcomeLimits, TemplateLimits, TemplateKinds, TemplateKindLabels, TemplateMessages, CandidateNamePlaceholder, JobTitlePlaceholder, OutcomeSignOff,
   FixedRejectionMessage, HiredCandidateLabel, OutcomeKindLabels, ClosureOutcomeLabels, OutcomeMessages, OutcomeInstructions, ComposeOutcomeMessage };

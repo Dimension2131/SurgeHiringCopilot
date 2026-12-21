@@ -72,4 +72,10 @@ const PanelMessages = Object.freeze({
 
 const BookingCancelledForInterviewer = Object.freeze({ SUBJECT: 'An interview was cancelled' });
 
-module.exports = { PanelMessages, BookingCancelledForInterviewer, BookingStatuses, ActiveBookingStatuses, BookingLimits, ChoiceUnavailableReasons, ChoiceMessages, SuggestionOutcomeMessages, SuggestionWarningMessages, BulkStartTimes, BulkMessages };
+const InterviewerDeactivated = Object.freeze({
+  REASON: 'The interviewer account was deactivated.',
+  HR_SUBJECT: 'An interviewer was deactivated',
+  CANDIDATE_NEXT_STEP: 'One of the interviewers is no longer available. HR will find a replacement and confirm the interview again.',
+});
+
+module.exports = { PanelMessages, BookingCancelledForInterviewer, InterviewerDeactivated, BookingStatuses, ActiveBookingStatuses, BookingLimits, ChoiceUnavailableReasons, ChoiceMessages, SuggestionOutcomeMessages, SuggestionWarningMessages, BulkStartTimes, BulkMessages };

@@ -17,11 +17,13 @@
   const templateFormTitle = document.getElementById('template-form-title');
   const templateFields = {
     name: document.getElementById('template-name'),
+    kind: document.getElementById('template-kind'),
     subject: document.getElementById('template-subject'),
     body: document.getElementById('template-body'),
   };
   const templateFieldErrors = {
     name: document.getElementById('template-name-error'),
+    kind: document.getElementById('template-kind-error'),
     subject: document.getElementById('template-subject-error'),
     body: document.getElementById('template-body-error'),
   };
@@ -191,25 +193,27 @@
     });
   }
 
-  function FillTemplateOptions(select) {
+  // A draft offers the templates made for its own outcome, plus the general ones.
+  function FillTemplateOptions(select, outcome) {
     const chosen = select.value;
+    const usable = templates.filter((template) => !template.kind || template.kind === 'GENERAL' || template.kind === outcome);
     select.replaceChildren();
     const first = document.createElement('option');
     first.value = '';
-    first.textContent = templates.length ? 'Choose a template…' : 'No templates saved yet';
+    first.textContent = usable.length ? 'Choose a template…' : (templates.length ? 'No templates for this outcome' : 'No templates saved yet');
     select.appendChild(first);
-    templates.forEach((template) => {
+    usable.forEach((template) => {
       const option = document.createElement('option');
       option.value = String(template.id);
       option.textContent = template.name;
       select.appendChild(option);
     });
-    select.value = templates.some((template) => String(template.id) === chosen) ? chosen : '';
-    select.disabled = templates.length === 0;
+    select.value = usable.some((template) => String(template.id) === chosen) ? chosen : '';
+    select.disabled = usable.length === 0;
   }
 
   function RefreshTemplateMenus() {
-    drafts.forEach((draft) => FillTemplateOptions(draft.templateSelect));
+    drafts.forEach((draft) => FillTemplateOptions(draft.templateSelect, draft.message.outcome));
   }
 
   function AddEditableDraft(row, message, limits) {
@@ -252,7 +256,7 @@
     }
     const draft = { message, row, box, subjectField, bodyField, subjectError, bodyError, problem, templateSelect, DisarmSend };
     drafts.set(box, draft);
-    FillTemplateOptions(templateSelect);
+    FillTemplateOptions(templateSelect, message.outcome);
 
     subjectField.addEventListener('input', () => SetFieldError(subjectField, subjectError, ''));
     bodyField.addEventListener('input', () => SetFieldError(bodyField, bodyError, ''));
@@ -415,6 +419,7 @@
     ClearTemplateProblems();
     editingTemplateId = template.id;
     templateFields.name.value = template.name;
+    templateFields.kind.value = template.kind || 'GENERAL';
     templateFields.subject.value = template.subject;
     templateFields.body.value = template.body;
     templateFormTitle.textContent = 'Edit template';
@@ -429,6 +434,7 @@
       const row = document.createElement('section');
       row.className = 'screening-row';
       AddText(row, 'h3', template.name);
+      AddText(row, 'p', 'For: ' + (template.kindLabel || 'General (any outcome)'), 'hint');
       AddText(row, 'p', 'Subject: ' + template.subject, 'hint');
       AddText(row, 'p', template.body.length > 200 ? template.body.slice(0, 200) + '…' : template.body, 'hint');
       const buttons = document.createElement('div');
@@ -482,7 +488,7 @@
   async function SaveTemplate() {
     ClearTemplateProblems();
     const isEdit = editingTemplateId !== null;
-    const payload = { name: templateFields.name.value, subject: templateFields.subject.value, body: templateFields.body.value };
+    const payload = { name: templateFields.name.value, kind: templateFields.kind.value, subject: templateFields.subject.value, body: templateFields.body.value };
     await Surge.RunWithButtonDisabled(templateSaveButton, async () => {
       let result;
       try {

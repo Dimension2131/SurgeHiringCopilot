@@ -103,6 +103,17 @@ function CreateAccountService(database, config, logger) {
     }
     GiveDemoAccountsTheirProfiles();
     GiveSeedAccountsTheirNames();
+    GiveDemoCandidatesVerifiedEmail();
+  }
+
+  function GiveDemoCandidatesVerifiedEmail() {
+    for (const account of SeedAccounts) {
+      if (account.role !== Roles.CANDIDATE) continue;
+      const saved = database.FindByUsername(account.username);
+      if (saved && (!saved.emailVerified || !saved.email)) {
+        database.VerifySeedCandidate(account.username, account.username + '@' + Brand.domain);
+      }
+    }
   }
 
   function GiveSeedAccountsTheirNames() {

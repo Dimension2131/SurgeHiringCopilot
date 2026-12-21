@@ -11,6 +11,9 @@ const DemoAccounts = Object.freeze([
   { username: 'hr.recruiter.04', firstName: 'Nilushi', lastName: 'Gunatilleke', displayName: 'HR Recruiter Demo 4', role: Roles.HR_RECRUITER },
   { username: 'hr.recruiter.05', firstName: 'Tariq', lastName: 'Mohideen', displayName: 'HR Recruiter Demo 5', role: Roles.HR_RECRUITER },
   { username: 'candidate.001', displayName: 'Candidate Demo', role: Roles.CANDIDATE },
+  { username: 'candidate1', displayName: 'Candidate Demo 1', role: Roles.CANDIDATE },
+  { username: 'candidate2', displayName: 'Candidate Demo 2', role: Roles.CANDIDATE },
+  { username: 'candidate3', displayName: 'Candidate Demo 3', role: Roles.CANDIDATE },
   { username: 'management.viewer', firstName: 'Suresh', lastName: 'Pillai', displayName: 'Management Demo', role: Roles.MANAGEMENT_VIEWER },
 ]);
 

@@ -1,5 +1,6 @@
 'use strict';
 
+const { InterviewerDeactivated } = require('../config/InterviewBookingRules');
 const { BookingStatuses, BookingLimits, BulkStartTimes, BulkMessages, PanelMessages, ChoiceMessages, ChoiceUnavailableReasons, SuggestionOutcomeMessages, SuggestionWarningMessages } = require('../config/InterviewBookingRules');
 const { InterviewRules, SuggestionOutcomes } = require('../config/InterviewRules');
 const { CanBookInterviews, CanRespondToInterviews, CanViewOwnInterviews } = require('../config/InterviewPermissions');
@@ -537,7 +538,43 @@ function CreateInterviewBookingService({ bookingStore, progressService, intervie
     return { ok: true, status: 200, interviews: bookingStore.ListBookingsForCandidate(user.id, FindTodayDate(), findHeldApplicationIds(user.id)) };
   }
 
-  return { ListInterviewsForCandidate, SuggestBooking, BookInterview, ListChoices, BookChosenInterviewer, PlanBulkBookings, ConfirmBulkBookings, ReplacePanelMember, ShrinkPanel, CancelBooking, AcceptBooking, DeclineBooking, ListBookablePhasesForHr, ListBookingsForHr, ListBookingsForInterviewer };
+  // The person's account was deactivated: free their upcoming seats so HR can pick replacements.
+  function ReleaseInterviewerBookings(person) {
+    const upcoming = bookingStore.ListBookingsForInterviewer(person.id, FindTodayDate());
+    const released = bookingStore.RunAsOneUnit(() => upcoming.map((booking) => {
+      const liveBefore = bookingStore.ListLiveBookingsForPhase(booking.applicationId, booking.phasePosition);
+      const member = liveBefore.find((each) => each.id === booking.bookingId);
+      if (!member) return null;
+      const wasVisibleToCandidate = IsPanelReady(liveBefore);
+      const parties = bookingStore.FindBookingParties(booking.bookingId);
+      const bookedBy = bookingStore.FindBookedBy(booking.bookingId);
+      if (!bookingStore.ReleaseBooking(booking.bookingId, InterviewerDeactivated.REASON)) return null;
+      return { booking, member, wasVisibleToCandidate, parties, bookedBy };
+    }).filter(Boolean));
+    released.forEach(({ booking, member, wasVisibleToCandidate, parties, bookedBy }) => {
+      try {
+        calendarService.TellInterviewer(member, booking.applicationId, booking.phasePosition);
+        if (wasVisibleToCandidate && parties) calendarService.TellCandidate(parties, booking.phasePosition, InterviewerDeactivated.CANDIDATE_NEXT_STEP);
+        if (bookedBy) {
+          messageService.SendMessage({ userId: bookedBy, subject: InterviewerDeactivated.HR_SUBJECT,
+            body: person.displayName + ' was deactivated, so their seat for ' + AnonymousLabelPrefix + booking.applicationId + ' (' + (booking.phaseName || 'interview') + ') on ' +
+              booking.interviewDate + ' at ' + booking.startTime + ' was released. Open Interviews and choose a replacement.' });
+        }
+      } catch (error) {
+        logger.LogWarn('Could not send a notice after releasing booking ' + booking.bookingId + ': ' + error.message);
+      }
+      logger.LogInfo('Interview booking ' + booking.bookingId + ' released because user ' + person.id + ' was deactivated.');
+    });
+    return released.length;
+  }
+
+  // Covers accounts deactivated before this existed: their upcoming seats are freed once, when the server starts.
+  function ReleaseBookingsOfDeactivatedInterviewers() {
+    return bookingStore.ListDeactivatedInterviewersWithUpcoming(FindTodayDate())
+      .reduce((total, person) => total + ReleaseInterviewerBookings(person), 0);
+  }
+
+  return { ReleaseInterviewerBookings, ReleaseBookingsOfDeactivatedInterviewers, ListInterviewsForCandidate, SuggestBooking, BookInterview, ListChoices, BookChosenInterviewer, PlanBulkBookings, ConfirmBulkBookings, ReplacePanelMember, ShrinkPanel, CancelBooking, AcceptBooking, DeclineBooking, ListBookablePhasesForHr, ListBookingsForHr, ListBookingsForInterviewer };
 }
 
 module.exports = { CreateInterviewBookingService };

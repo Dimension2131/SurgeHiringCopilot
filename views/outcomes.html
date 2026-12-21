@@ -59,7 +59,7 @@
 
     <section id="outcome-templates" class="panel-box" aria-labelledby="outcome-templates-title">
       <h2 id="outcome-templates-title">Outcome message templates</h2>
-      <p class="hint">Save wording you use often. Choosing a template on a draft only fills the subject and message; you can still edit it, and nothing is sent until you send it. <span id="template-name-marker"></span></p>
+      <p class="hint">Save wording you use often, for a specific outcome or for any outcome. A draft only offers templates for its own outcome plus the general ones. Choosing a template only fills the subject and message; you can still edit it, and nothing is sent until you send it. <span id="template-name-marker"></span></p>
       <p id="templates-status" class="hint" role="status"></p>
       <div id="templates-list"></div>
       <form id="template-form" novalidate autocomplete="off">
@@ -68,6 +68,17 @@
           <label for="template-name">Template name</label>
           <input id="template-name" type="text" maxlength="80" required aria-describedby="template-name-error">
           <p id="template-name-error" class="field-error" role="alert" hidden></p>
+        </div>
+        <div class="field">
+          <label for="template-kind">Use for</label>
+          <select id="template-kind" aria-describedby="template-kind-error">
+            <option value="GENERAL" selected>General (any outcome)</option>
+            <option value="HIRE">Hire</option>
+            <option value="NO_HIRE">No hire</option>
+            <option value="NOT_SELECTED_FILLED">Position filled</option>
+            <option value="VACANCY_WITHDRAWN">Vacancy withdrawn</option>
+          </select>
+          <p id="template-kind-error" class="field-error" role="alert" hidden></p>
         </div>
         <div class="field">
           <label for="template-subject">Subject</label>

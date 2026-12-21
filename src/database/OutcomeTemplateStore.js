@@ -1,10 +1,12 @@
 'use strict';
 
 
+const { AddColumnIfMissing } = require('./SchemaHelpers');
+
 function ConvertRowToTemplate(row) {
   if (!row) return undefined;
   return {
-    id: row.id, name: row.name, subject: row.subject, body: row.body,
+    id: row.id, name: row.name, kind: row.kind || 'GENERAL', subject: row.subject, body: row.body,
     createdBy: row.createdBy, createdAt: row.createdAt, updatedBy: row.updatedBy, updatedAt: row.updatedAt,
   };
 }
@@ -27,13 +29,15 @@ function CreateOutcomeTemplateStore(db) {
     ');'
   );
 
+  AddColumnIfMissing(db, 'outcome_message_templates', 'kind', "TEXT NOT NULL DEFAULT 'GENERAL'");
+
   const Now = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
-  const Columns = 'id, name, subject, body, created_by AS createdBy, created_at AS createdAt, updated_by AS updatedBy, updated_at AS updatedAt';
+  const Columns = 'id, name, kind, subject, body, created_by AS createdBy, created_at AS createdAt, updated_by AS updatedBy, updated_at AS updatedAt';
   const statements = {
     list: db.prepare('SELECT ' + Columns + ' FROM outcome_message_templates ORDER BY name COLLATE NOCASE, id'),
     find: db.prepare('SELECT ' + Columns + ' FROM outcome_message_templates WHERE id = ?'),
-    insert: db.prepare('INSERT INTO outcome_message_templates (name, subject, body, created_by, updated_by) VALUES (?, ?, ?, ?, ?)'),
-    update: db.prepare('UPDATE outcome_message_templates SET name = ?, subject = ?, body = ?, updated_by = ?, updated_at = ' + Now + ' WHERE id = ?'),
+    insert: db.prepare('INSERT INTO outcome_message_templates (name, kind, subject, body, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?)'),
+    update: db.prepare('UPDATE outcome_message_templates SET name = ?, kind = ?, subject = ?, body = ?, updated_by = ?, updated_at = ' + Now + ' WHERE id = ?'),
     remove: db.prepare('DELETE FROM outcome_message_templates WHERE id = ?'),
   };
 
@@ -46,9 +50,9 @@ function CreateOutcomeTemplateStore(db) {
       return ConvertRowToTemplate(statements.find.get(id));
     },
 
-    CreateTemplate({ name, subject, body }, userId) {
+    CreateTemplate({ name, kind = 'GENERAL', subject, body }, userId) {
       try {
-        const result = statements.insert.run(name, subject, body, userId, userId);
+        const result = statements.insert.run(name, kind, subject, body, userId, userId);
         return { ok: true, id: Number(result.lastInsertRowid) };
       } catch (error) {
         if (IsDuplicateNameError(error)) return { ok: false, reason: 'duplicate' };
@@ -56,9 +60,9 @@ function CreateOutcomeTemplateStore(db) {
       }
     },
 
-    UpdateTemplate(id, { name, subject, body }, userId) {
+    UpdateTemplate(id, { name, kind = 'GENERAL', subject, body }, userId) {
       try {
-        const result = statements.update.run(name, subject, body, userId, id);
+        const result = statements.update.run(name, kind, subject, body, userId, id);
         return Number(result.changes) === 1 ? { ok: true } : { ok: false, reason: 'missing' };
       } catch (error) {
         if (IsDuplicateNameError(error)) return { ok: false, reason: 'duplicate' };
