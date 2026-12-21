@@ -891,6 +891,7 @@ details.rubric-row { max-width: none; margin: 0; border-top: 1px solid var(--lin
 .filter-chip[aria-pressed="true"] .filter-chip-count { color: var(--red-ink-strong); background: var(--paper); }
 .filter-chip-divider { width: 1px; height: 1.5rem; background: var(--line); }
 .filter-summary { margin: 0 0 0 auto; font-size: var(--text-sm); color: var(--muted); }
+.filter-refresh { flex: none; }
 @media (pointer: coarse) { .filter-chip { height: 2.75rem; } }
 @media (max-width: 40rem) { .filter-bar { grid-template-columns: minmax(0, 1fr); padding: 1rem; } .filter-summary { margin-left: 0; width: 100%; } .filter-chip-divider { display: none; } }
 
@@ -1215,6 +1216,7 @@ details.activity-strip.needs-attention { background: var(--warn-bg); border-colo
   .sidebar-sheet-link { flex-direction: row; justify-content: flex-start; gap: 0.6rem; min-height: 3rem; padding: 0.5rem 0.75rem; font-size: var(--text-sm); text-align: left; }
   .sidebar-sheet-link[aria-current="page"]::before { left: 0.25rem; right: auto; top: 0.6rem; bottom: 0.6rem; width: 3px; height: auto; border-radius: 3px; }
   .sidebar-sheet-link > span { white-space: normal; }
+  .sidebar-sheet .sidebar-label-short { display: none; }
   .app-page .notice-region { bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)); }
 }
 @media (max-width: 52rem) {

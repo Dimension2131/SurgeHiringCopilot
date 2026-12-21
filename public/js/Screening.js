@@ -753,6 +753,7 @@
       picker.appendChild(option);
     });
     picker.disabled = false;
+    if (refreshButton) refreshButton.disabled = false;
     const params = Surge.PageState.Read();
     const wanted = params.get('vacancy');
     if (wanted && Array.from(picker.options).some((option) => option.value === wanted)) {
@@ -788,6 +789,48 @@
     }
   }
 
+  const refreshButton = document.getElementById('screening-refresh');
+  let previousActiveIds = new Set();
+  let reloadPending = false;
+  let reloadRunning = false;
+
+  function UserIsTypingInList() {
+    const element = document.activeElement;
+    return Boolean(element && rankedSection.contains(element) && /^(INPUT|TEXTAREA|SELECT)$/.test(element.tagName));
+  }
+
+  // Reloads the list when AI work finishes. If someone is typing in a card, it waits so their text is not wiped.
+  async function ReloadApplicationsQuietly() {
+    if (!picker.value || reloadRunning) return;
+    if (UserIsTypingInList()) { reloadPending = true; return; }
+    reloadPending = false;
+    reloadRunning = true;
+    try {
+      await LoadApplications(picker.value, true);
+    } finally {
+      reloadRunning = false;
+    }
+  }
+
+  if (refreshButton) {
+    refreshButton.addEventListener('click', async () => {
+      if (!picker.value) return;
+      refreshButton.disabled = true;
+      refreshButton.textContent = 'Refreshing…';
+      try {
+        if (window.SurgeProgressUI) window.SurgeProgressUI.RefreshAll();
+        await LoadApplications(picker.value, true);
+        LoadAssessmentQueueStatus().catch(() => {});
+      } catch (error) {
+        ShowError('I could not refresh the list. Please try again.');
+      } finally {
+        refreshButton.disabled = false;
+        refreshButton.textContent = 'Refresh';
+      }
+    });
+  }
+  document.addEventListener('focusout', () => { if (reloadPending) window.setTimeout(() => ReloadApplicationsQuietly().catch(() => {}), 0); });
+
   BuildFilterChips();
   UpdateFilterBar(0);
   assessmentQueueButton.addEventListener('click', () => {
@@ -812,6 +855,10 @@
     const detail = event.detail || {};
     progressCounts = { active: Number(detail.active) || 0, waitingRetry: Number(detail.waitingRetry) || 0, failed: Number(detail.failed) || 0 };
     UpdateActivityStrip();
+    const activeIds = new Set(Array.isArray(detail.activeIds) ? detail.activeIds : []);
+    const finishedSomething = Array.from(previousActiveIds).some((id) => !activeIds.has(id));
+    previousActiveIds = activeIds;
+    if (finishedSomething || reloadPending) ReloadApplicationsQuietly().catch(() => {});
   });
   LoadVacancies().catch(() => {
     SetLoading(false);

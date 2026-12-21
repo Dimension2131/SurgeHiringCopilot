@@ -186,7 +186,10 @@
       const count = (statuses) => selected.filter((operation) => statuses.includes(operation.status)).length;
       root.dispatchEvent(new globalObject.CustomEvent('surge:progress-rendered', {
         bubbles: true,
-        detail: { active: count(['QUEUED', 'RUNNING']), waitingRetry: count(['WAITING_RETRY']), failed: count(['FAILED']) },
+        detail: {
+          active: count(['QUEUED', 'RUNNING']), waitingRetry: count(['WAITING_RETRY']), failed: count(['FAILED']),
+          activeIds: selected.filter((operation) => ActiveStatuses.has(operation.status)).map((operation) => operation.id),
+        },
       }));
     }
 
